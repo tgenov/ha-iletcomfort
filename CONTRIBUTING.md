@@ -69,6 +69,20 @@ commit the updated `uv.lock`.
 
 CI runs the same suite on every PR via `.github/workflows/tests.yml`, plus `ruff`, `mypy`, `hassfest`, and `HACS` validation via `.github/workflows/validate.yml`.
 
+## Changing UI text
+
+Home Assistant shows a custom integration's config flow, options flow, selector
+and Repair text from `custom_components/iletcomfort/translations/en.json`. It does
+not read `strings.json`. Edit `strings.json`, then copy it:
+
+```bash
+cp custom_components/iletcomfort/strings.json custom_components/iletcomfort/translations/en.json
+```
+
+`tests/test_translations.py` fails if the two files differ, or if the code uses an
+error, step, form field, selector option, abort reason, placeholder or Repair issue
+key that has no text.
+
 ## Mandatory Pre-PR Self-Review (Clean Context)
 
 Before opening or pushing a PR for review, **always perform a self-review of the full diff in a fresh, clean context** (for AI agents: invoke an independent read-only subagent with zero shared session bias; for humans: review the complete `git diff main...HEAD` from scratch).
