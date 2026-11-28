@@ -32,6 +32,9 @@ from .views import (
     EntityCapabilities,
     EntitySupport,
     ViewContext,
+    dialect_context,
+    read_only_capabilities,
+    read_only_climate_view,
 )
 from .write import (
     FreshRead,
@@ -77,12 +80,13 @@ def project_entity_capabilities(
     """
     adapter = get_adapter(state.profile if state is not None else sn8)
     status = state.status if state is not None else None
-    caps = adapter.entity_capabilities(status, ctx)
-    if sn8 is not None:
-        return caps
-    for other in _ADAPTERS.values():
-        caps = caps.widen_possible(other.entity_capabilities(None, ctx))
-    return dataclasses.replace(caps, profile_settled=False)
+    dialect_ctx = dialect_context(ctx)
+    caps = adapter.entity_capabilities(status, dialect_ctx)
+    if sn8 is None:
+        for other in _ADAPTERS.values():
+            caps = caps.widen_possible(other.entity_capabilities(None, dialect_ctx))
+        caps = dataclasses.replace(caps, profile_settled=False)
+    return read_only_capabilities(caps, ctx)
 
 
 def project_climate_view(
@@ -90,7 +94,10 @@ def project_climate_view(
 ) -> ClimateView:
     """Project the main climate entity for a device (pure, #192)."""
     adapter = get_adapter(state.profile if state is not None else sn8)
-    return adapter.climate_view(state.status if state is not None else None, ctx)
+    view = adapter.climate_view(
+        state.status if state is not None else None, dialect_context(ctx)
+    )
+    return read_only_climate_view(view, ctx)
 
 
 def project_zone2_climate_view(
@@ -98,7 +105,10 @@ def project_zone2_climate_view(
 ) -> ClimateView:
     """Project the Zone-2 climate entity for a device (pure, #192)."""
     adapter = get_adapter(state.profile if state is not None else sn8)
-    return adapter.zone2_climate_view(state.status if state is not None else None, ctx)
+    view = adapter.zone2_climate_view(
+        state.status if state is not None else None, dialect_context(ctx)
+    )
+    return read_only_climate_view(view, ctx)
 
 
 def is_kjrh120l_dual_state(
