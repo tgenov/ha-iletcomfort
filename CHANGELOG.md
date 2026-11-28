@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.4](https://github.com/tgenov/ha-iletcomfort/compare/v0.35.3...v0.35.4) (2026-11-28)
+
+
+### Bug Fixes
+
+* show read-only entities in phone app coexistence mode ([#267](https://github.com/tgenov/ha-iletcomfort/issues/267)) ([b845ff1](https://github.com/tgenov/ha-iletcomfort/commit/b845ff102db22a0fbbf41c4d87acdbb73e7898ec)), closes [#266](https://github.com/tgenov/ha-iletcomfort/issues/266)
+
 ## [0.35.3](https://github.com/tgenov/ha-iletcomfort/compare/v0.35.2...v0.35.3) (2026-11-27)
 
 
