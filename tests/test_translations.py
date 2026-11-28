@@ -1,0 +1,123 @@
+"""UI text: Home Assistant reads translations/en.json, not strings.json."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+PACKAGE = Path(__file__).resolve().parents[1] / "custom_components" / "iletcomfort"
+STRINGS = PACKAGE / "strings.json"
+EN = PACKAGE / "translations" / "en.json"
+
+
+def _load(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_english_translation_matches_strings_json() -> None:
+    """strings.json is the source; translations/en.json is what HA loads.
+
+    After you edit strings.json, copy it to translations/en.json.
+    """
+    assert _load(EN) == _load(STRINGS), (
+        "translations/en.json differs from strings.json; copy strings.json to "
+        "translations/en.json"
+    )
+
+
+def test_no_core_only_key_references() -> None:
+    """``[%key:…%]`` references are resolved only by HA core tooling."""
+    assert "[%key:" not in EN.read_text(encoding="utf-8")
+
+
+def _const_value(name: str) -> str:
+    """Resolve a constant name from const.py or homeassistant.const."""
+    from homeassistant import const as ha_const
+
+    const_text = (PACKAGE / "const.py").read_text(encoding="utf-8")
+    match = re.search(rf'^{name}\s*=\s*"([^"]*)"', const_text, flags=re.M)
+    if match:
+        return match.group(1)
+    if hasattr(ha_const, name):
+        return str(getattr(ha_const, name))
+    raise AssertionError(f"unknown constant {name}")
+
+
+def _all_text(node: object) -> list[str]:
+    if isinstance(node, dict):
+        return [t for value in node.values() for t in _all_text(value)]
+    return [node] if isinstance(node, str) else []
+
+
+def test_form_fields_have_labels_and_descriptions_are_real_fields() -> None:
+    en = _load(EN)
+    flow = (PACKAGE / "config_flow.py").read_text(encoding="utf-8")
+    fields = {
+        _const_value(name)
+        for name in re.findall(r"vol\.(?:Required|Optional)\(\s*(\w+)", flow)
+    }
+    steps = list(en["config"]["step"].values()) + list(en["options"]["step"].values())
+    labels = {key for step in steps for key in step.get("data", {})}
+    described = {key for step in steps for key in step.get("data_description", {})}
+
+    assert fields, "no form fields found in config_flow.py"
+    assert fields <= labels, f"fields without a label: {sorted(fields - labels)}"
+    assert labels <= fields, f"labels for unknown fields: {sorted(labels - fields)}"
+    assert described <= fields, f"descriptions for unknown fields: {sorted(described - fields)}"
+
+
+def test_selector_options_match_the_code() -> None:
+    en = _load(EN)
+    flow = (PACKAGE / "config_flow.py").read_text(encoding="utf-8")
+    blocks = re.findall(
+        r"SelectSelectorConfig\((.*?)translation_key=\"(\w+)\"", flow, flags=re.S
+    )
+    assert blocks, "no translated selectors found in config_flow.py"
+    for body, key in blocks:
+        names = re.findall(r"options=\[(.*?)\]", body, flags=re.S)
+        assert names, f"selector {key}: options list not found"
+        values = {_const_value(n) for n in re.findall(r"\w+", names[0])}
+        assert set(en["selector"][key]["options"]) == values, key
+
+
+def test_placeholders_match_the_code() -> None:
+    en = _load(EN)
+    code = "".join(p.read_text(encoding="utf-8") for p in PACKAGE.glob("*.py"))
+    provided = set(
+        re.findall(
+            r"\"(\w+)\"\s*:",
+            "".join(
+                re.findall(
+                    r"(?:translation|description)_placeholders=\{(.*?)\}", code, flags=re.S
+                )
+            ),
+        )
+    )
+    used = {m for text in _all_text(en) for m in re.findall(r"\{(\w+)\}", text)}
+    assert used <= provided, f"placeholders without a value: {sorted(used - provided)}"
+    for issue, issue_text in en["issues"].items():
+        issue_used = set(re.findall(r"\{(\w+)\}", " ".join(_all_text(issue_text))))
+        assert issue_used <= provided, issue
+
+
+def test_keys_used_in_code_have_text() -> None:
+    en = _load(EN)
+    flow = (PACKAGE / "config_flow.py").read_text(encoding="utf-8")
+    coordinator = (PACKAGE / "coordinator.py").read_text(encoding="utf-8")
+
+    for error in set(re.findall(r'errors\["base"\] = "(\w+)"', flow)):
+        assert error in en["config"]["error"], error
+    for step in set(re.findall(r'step_id="(\w+)"', flow)):
+        assert step in en["config"]["step"] or step in en["options"]["step"], step
+    for selector in set(re.findall(r'translation_key="(\w+)"', flow)):
+        assert selector in en["selector"], selector
+    for issue in set(re.findall(r'translation_key="(\w+)"', coordinator)):
+        assert issue in en["issues"], issue
+    for reason in set(re.findall(r'async_abort\(\s*reason="(\w+)"', flow)):
+        assert reason in en["config"]["abort"], reason
+    if "_abort_if_unique_id_configured" in flow:
+        assert "already_configured" in en["config"]["abort"]
+    if "async_set_unique_id" in flow:
+        # Older HA raises this implicitly under the integration's domain.
+        assert "already_in_progress" in en["config"]["abort"]
