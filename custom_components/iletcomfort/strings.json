@@ -25,7 +25,8 @@
       "unknown": "An unexpected error occurred."
     },
     "abort": {
-      "already_configured": "This device is already configured."
+      "already_configured": "This device is already configured.",
+      "already_in_progress": "Setup for this heat pump is already in progress."
     }
   },
   "selector": {
