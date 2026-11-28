@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.36.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.35.4...v0.36.0) (2026-11-28)
+
+
+### Features
+
+* add read-only energy-statistics probe script ([#265](https://github.com/tgenov/ha-iletcomfort/issues/265)) ([#270](https://github.com/tgenov/ha-iletcomfort/issues/270)) ([fb1612f](https://github.com/tgenov/ha-iletcomfort/commit/fb1612f6f74b5fe89b020a1cb8622dd350b4043e))
+
+
+### Bug Fixes
+
+* add translations/en.json so Home Assistant shows the UI text ([#269](https://github.com/tgenov/ha-iletcomfort/issues/269)) ([bfc06b9](https://github.com/tgenov/ha-iletcomfort/commit/bfc06b9cf6c4517c6ac26ebf662c32a4b8a75957))
+
 ## [0.35.4](https://github.com/tgenov/ha-iletcomfort/compare/v0.35.3...v0.35.4) (2026-11-28)
 
 
