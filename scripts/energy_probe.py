@@ -36,6 +36,7 @@ import argparse
 import importlib
 import importlib.util
 import json
+import math
 import os
 import re
 import sys
@@ -45,7 +46,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 if sys.version_info < (3, 9):  # pragma: no cover - checked on the user's machine
     sys.exit("energy_probe.py needs Python 3.9 or later.")
@@ -147,15 +148,21 @@ _ENUM_KEYS = frozenset({"type", "unit", "yunit"})
 _DATE_KEYS = frozenset({"statisticaltime", "time", "date", "day", "starttime", "endtime"})
 
 _IDENTIFIER_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,47}")
-_LONG_DIGITS_IN_KEY = re.compile(r"\d{5,}")
-_SAFE_ENUM = re.compile(r"[A-Za-z][A-Za-z0-9_ ./%-]{0,23}")
-_LONG_DIGITS_IN_ENUM = re.compile(r"\d{4,}")
+#: Keys with more digits than this can be data (dates, codes, serials).
+_MAX_KEY_DIGITS = 3
+#: Keys this long that mix letters and digits look like ids (uid, nid, hex).
+_ID_LIKE_KEY_LEN = 16
+#: Enum values never contain digits, so an energy value cannot pass.
+_SAFE_ENUM = re.compile(r"[A-Za-z][A-Za-z_ /%-]{0,23}")
 _NUMERIC_STRING = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?")
 _SN8_CODE = re.compile(r"[0-9A-Z]{8}")
 _PATTERN_KEEP = set("-:/ .TZ+")
 # Free text from the server can echo identifiers we do not know about.
 _LONG_ALNUM = re.compile(r"[A-Za-z0-9]{16,}")
 _LONG_DIGITS = re.compile(r"\d{8,}")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_EMAIL = re.compile(r"[^\s@<>\"'(),;:]+(?:@|%40)[^\s@<>\"'(),;:]+", re.IGNORECASE)
+NUMBER_PLACEHOLDER = "<n>"
 
 #: Vendor codes seen on this service, with what they mean.
 _ERROR_NOTES: dict[int, str] = {
@@ -309,24 +316,56 @@ def post_endpoint(
 # Redaction and shape description
 # ---------------------------------------------------------------------------
 
-def redact_text(text: str, secrets: Iterable[str]) -> str:
-    """Remove known secrets and long identifier-like runs from free text."""
-    for secret in sorted((s for s in secrets if s), key=len, reverse=True):
-        text = text.replace(secret, REDACTED)
+def secret_variants(secrets: Iterable[str]) -> tuple[str, ...]:
+    """Return the lower-case forms of each secret, also URL-encoded.
+
+    The server can echo a value in another case (``John.Doe@...``) or
+    URL-encoded (``john.doe%40...``). Longest first, so that a long secret
+    is replaced before a short secret inside it.
+    """
+    found: set[str] = set()
+    for secret in secrets:
+        if not secret:
+            continue
+        for variant in (secret, quote(secret, safe=""), secret.replace("@", "%40")):
+            found.add(variant.lower())
+    return tuple(sorted(found, key=len, reverse=True))
+
+
+def _secret_pattern(secrets: Iterable[str]) -> re.Pattern[str] | None:
+    variants = secret_variants(secrets)
+    if not variants:
+        return None
+    # One pass, so that a secret cannot match inside an earlier placeholder.
+    return re.compile("|".join(re.escape(v) for v in variants), re.IGNORECASE)
+
+
+def redact_text(text: str, secrets: Iterable[str], *, keep_numbers: bool = False) -> str:
+    """Remove secrets, e-mail addresses, long ids and numbers from free text.
+
+    Every number becomes ``<n>``, so that no energy value or part of a serial
+    reaches the summary. ``keep_numbers`` keeps short numbers (for the vendor
+    code in a login error); runs of 8 or more digits are still removed.
+    """
+    pattern = _secret_pattern(secrets)
+    if pattern is not None:
+        text = pattern.sub(REDACTED, text)
+    text = _EMAIL.sub(REDACTED, text)
     text = _LONG_ALNUM.sub(REDACTED, text)
-    text = _LONG_DIGITS.sub(REDACTED, text)
+    if keep_numbers:
+        text = _LONG_DIGITS.sub(REDACTED, text)
+    else:
+        text = _NUMBER.sub(NUMBER_PLACEHOLDER, text)
     # Keep the text on one line and free of control characters.
     return "".join(ch if ch.isprintable() else " " for ch in text)
 
 
 def redact_deep(value: Any, secrets: Iterable[str]) -> Any:
-    """Return ``value`` with every secret replaced inside every string and key."""
-    ordered = sorted((s for s in secrets if s), key=len, reverse=True)
+    """Return ``value`` with every secret (any case) replaced in every string and key."""
+    pattern = _secret_pattern(secrets)
 
     def scrub(text: str) -> str:
-        for secret in ordered:
-            text = text.replace(secret, REDACTED)
-        return text
+        return text if pattern is None else pattern.sub(REDACTED, text)
 
     def walk(item: Any) -> Any:
         if isinstance(item, str):
@@ -340,24 +379,31 @@ def redact_deep(value: Any, secrets: Iterable[str]) -> Any:
     return walk(value)
 
 
-def _safe_key(key: Any, secrets: frozenset[str]) -> str:
+def _contains_secret(text: str, variants: tuple[str, ...]) -> bool:
+    lowered = text.lower()
+    return any(v in lowered for v in variants)
+
+
+def _safe_key(key: Any, variants: tuple[str, ...]) -> str:
     """Return a key that is safe to print, or :data:`OTHER_KEY`.
 
-    Keys can be data (dates, serials). Print only short identifier-like keys.
+    Keys can be data (dates, serials, hex ids). Print only short
+    identifier-like keys with few digits.
     """
     if not isinstance(key, str) or not _IDENTIFIER_KEY.fullmatch(key):
         return OTHER_KEY
-    if _LONG_DIGITS_IN_KEY.search(key) or any(s and s in key for s in secrets):
+    digits = sum(ch.isdigit() for ch in key)
+    if digits > _MAX_KEY_DIGITS:
+        return OTHER_KEY
+    if len(key) >= _ID_LIKE_KEY_LEN and digits and any(ch.isalpha() for ch in key):
+        return OTHER_KEY
+    if _contains_secret(key, variants):
         return OTHER_KEY
     return key
 
 
-def _safe_enum(value: str, secrets: frozenset[str]) -> str:
-    if (
-        _SAFE_ENUM.fullmatch(value)
-        and not _LONG_DIGITS_IN_ENUM.search(value)
-        and not any(s and s in value for s in secrets)
-    ):
+def _safe_enum(value: str, variants: tuple[str, ...]) -> str:
+    if _SAFE_ENUM.fullmatch(value) and not _contains_secret(value, variants):
         return value
     return OTHER_ENUM
 
@@ -401,7 +447,7 @@ def _number_is_zero(value: float) -> bool:
     return value == 0
 
 
-def _walk(value: Any, node: _Node, key: str | None, depth: int, secrets: frozenset[str]) -> None:
+def _walk(value: Any, node: _Node, key: str | None, depth: int, secrets: tuple[str, ...]) -> None:
     if depth > MAX_SHAPE_DEPTH:
         node.depth_limited = True
         return
@@ -514,7 +560,7 @@ def describe_shape(value: Any, *, secrets: frozenset[str], label: str = "data") 
     that tells if all numbers at a path are zero or null.
     """
     root = _Node()
-    _walk(value, root, None, 0, secrets)
+    _walk(value, root, None, 0, secret_variants(secrets))
     lines: list[str] = []
     _render(root, label, 0, lines)
     return lines
@@ -688,8 +734,8 @@ def _parse_args(argv: list[str] | None, today: date) -> tuple[argparse.Namespace
     host = urlsplit(args.host)
     if host.scheme != "https" or not host.hostname or host.query or host.fragment:
         parser.error("--host must be an https:// URL without a query")
-    if args.timeout <= 0:
-        parser.error("--timeout must be more than 0")
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be a finite number more than 0")
     defaults = default_dates(today)
     dates = ProbeDates(
         day=args.day or defaults.day,
@@ -731,6 +777,15 @@ def _login(client: Any, token_file: Path, credentials: tuple[str, str]) -> None:
     print(f"Logged in; cached the access token in {token_file}")
 
 
+_HTTP_AUTH_STATUSES = frozenset({401, 403})
+
+
+def _http_status(err: requests.HTTPError) -> int | None:
+    response = getattr(err, "response", None)
+    status = getattr(response, "status_code", None)
+    return status if isinstance(status, int) else None
+
+
 def _list_appliances(client: Any, args: argparse.Namespace, env: dict[str, str]) -> list[dict[str, Any]] | int:
     """Log in if necessary and list the appliances. Return an exit code on failure."""
     credentials = _credentials(env)
@@ -745,9 +800,12 @@ def _list_appliances(client: Any, args: argparse.Namespace, env: dict[str, str])
             _login(client, args.token_file, credentials)
         try:
             appliances = client.list_appliances()
-        except (AuthError, ApiError):
+        except (AuthError, ApiError, requests.HTTPError) as err:
             # A cached token can be stale, or come from the other region
-            # (that gives an ApiError, not an AuthError). Log in again once.
+            # (that gives an ApiError, not an AuthError), or get HTTP 401/403.
+            # Log in again once.
+            if isinstance(err, requests.HTTPError) and _http_status(err) not in _HTTP_AUTH_STATUSES:
+                raise
             if not from_cache:
                 raise
             if credentials is None:
@@ -760,10 +818,19 @@ def _list_appliances(client: Any, args: argparse.Namespace, env: dict[str, str])
             _login(client, args.token_file, credentials)
             appliances = client.list_appliances()
     except (AuthError, ApiError) as err:
-        print(f"Login failed: {redact_text(str(err), [])}", file=sys.stderr)
+        secrets = [*(credentials or ()), client.access_token or ""]
+        message = redact_text(str(err), secrets, keep_numbers=True)
+        print(f"Login failed: {message}", file=sys.stderr)
+        return 1
+    except requests.HTTPError as err:
+        print(f"Login failed: HTTP {_http_status(err)}", file=sys.stderr)
         return 1
     except requests.RequestException as err:
         print(f"Login failed: network error ({type(err).__name__})", file=sys.stderr)
+        return 1
+    except Exception as err:  # noqa: BLE001 - a malformed reply must not print a traceback
+        # The exception text can contain reply data; print only the class.
+        print(f"Login failed: unexpected reply ({type(err).__name__})", file=sys.stderr)
         return 1
     if not isinstance(appliances, list):
         print("Login failed: the appliance list has an unknown format", file=sys.stderr)
@@ -806,7 +873,7 @@ def main(
             f"{ENERGY_HOST}. Expect errorCode 3114016 for a US account."
         )
 
-    client = DollinCloudClient(api_base=REGION_URLS[args.region], timeout=int(args.timeout))
+    client = DollinCloudClient(api_base=REGION_URLS[args.region], timeout=args.timeout)
     listed = _list_appliances(client, args, environment)
     if isinstance(listed, int):
         return listed

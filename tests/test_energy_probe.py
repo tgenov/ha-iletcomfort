@@ -138,7 +138,7 @@ class _FakeResponse:
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            raise requests.HTTPError(f"HTTP {self.status_code}")
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
 
 
 @pytest.fixture(autouse=True)
@@ -159,13 +159,23 @@ def cloud(monkeypatch):
         "appliances": [_appliance(SERIAL_1, APPLIANCE_CODE_1)],
         "energy": _rich_responses(),
         "list_code": 0,
+        "list_http_status": 0,
+        "list_reply": None,
+        "login_reply": None,
     }
 
     def fake_post(self, url, **kwargs):
         state["calls"].append((url, kwargs))
         if url.endswith(LOGIN_PATH):
+            if state["login_reply"] is not None:
+                return _FakeResponse(state["login_reply"])
             return _FakeResponse({"code": 0, "data": {"accessToken": TOKEN, "uid": UID}})
         if url.endswith(LIST_PATH):
+            if state["list_http_status"]:
+                status, state["list_http_status"] = state["list_http_status"], 0
+                return _FakeResponse({"msg": "unauthorized"}, status=status)
+            if state["list_reply"] is not None:
+                return _FakeResponse(state["list_reply"])
             if state["list_code"]:
                 code, state["list_code"] = state["list_code"], 0
                 return _FakeResponse({"code": code, "msg": "token rejected"})
@@ -639,6 +649,11 @@ def _run_without_homeassistant(tmp_path, *args: str) -> subprocess.CompletedProc
     env = {k: v for k, v in os.environ.items() if not k.startswith("ILETCOMFORT_")}
     env["PYTHONPATH"] = str(REPO_ROOT)
     env["HOME"] = str(tmp_path)
+    # No network: every request goes to a closed local port.
+    for key in ("NO_PROXY", "no_proxy"):
+        env.pop(key, None)
+    for key in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY"):
+        env[key] = "http://127.0.0.1:9"
     return subprocess.run(
         [sys.executable, "-c", _BOOTSTRAP, str(SCRIPT), *args],
         cwd=tmp_path,
@@ -706,3 +721,163 @@ def test_default_token_file_is_per_region(monkeypatch, tmp_path) -> None:
 
     assert args.token_file == tmp_path / ".iletcomfort_energy_token_us.json"
     assert energy_probe.default_token_file("eu").name == ".iletcomfort_energy_token_eu.json"
+
+
+# --- review hardening -------------------------------------------------------------
+
+EMAIL = "John.Doe@Example.com"
+
+
+def _assert_no_email(text: str) -> None:
+    lowered = text.lower()
+    assert "john.doe" not in lowered
+    assert "example.com" not in lowered
+
+
+def test_login_failure_message_does_not_leak_the_account(tmp_path, cloud, capsys) -> None:
+    cloud["login_reply"] = {
+        "code": 14001,
+        "msg": "account John.Doe@Example.com / john.doe%40example.com / JOHN.DOE@EXAMPLE.COM not exist",
+    }
+
+    rc = _run(tmp_path, env={"ILETCOMFORT_ACCOUNT": "john.doe@example.com", "ILETCOMFORT_PASSWORD": PASSWORD})
+
+    assert rc == 1
+    captured = capsys.readouterr()
+    _assert_no_email(captured.out + captured.err)
+    assert "Login failed" in captured.err
+
+
+def test_error_message_secrets_match_case_and_url_encoding(tmp_path, cloud, capsys) -> None:
+    cloud["energy"]["getEnergyLatest"] = _envelope(
+        None, success=False, code=500,
+        msg=(
+            f"{SERIAL_1.lower()} {NAME.upper()} {EMAIL.upper()} "
+            "john.doe%40example.com"
+        ),
+    )
+
+    _run(tmp_path, env={"ILETCOMFORT_ACCOUNT": EMAIL, "ILETCOMFORT_PASSWORD": PASSWORD})
+
+    out = capsys.readouterr().out
+    assert SERIAL_1.lower() not in out.lower()
+    assert NAME.lower() not in out.lower()
+    _assert_no_email(out)
+
+
+def test_error_message_hides_every_number(tmp_path, cloud, capsys) -> None:
+    cloud["energy"]["getEnergyLatest"] = _envelope(
+        None, success=False, code=500,
+        msg=f"total 1234.56 kWh exceeds 999.9 for {SERIAL_1[-12:]}",
+    )
+
+    _run(tmp_path)
+
+    summary = _summary(capsys.readouterr().out)
+    line = next(ln for ln in summary.splitlines() if "exceeds" in ln)
+    message = line.split("errorMsg=", 1)[1]
+    assert not any(ch.isdigit() for ch in message)
+    assert "<n>" in message
+
+
+def test_enum_values_with_digits_or_secrets_in_any_case_are_hidden() -> None:
+    lines = energy_probe.describe_shape(
+        [{"type": NAME.lower()}, {"type": "heat"}, {"unit": "kWh 12.5"}, {"unit": "kWh"}],
+        secrets=frozenset({NAME}),
+    )
+    text = "\n".join(lines)
+
+    assert NAME.lower() not in text.lower()
+    assert "12.5" not in text
+    assert '"heat"' in text and '"kWh"' in text
+    assert energy_probe.OTHER_ENUM in text
+
+
+def test_keys_that_look_like_identifiers_or_secrets_are_collapsed() -> None:
+    hex_uid = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+    lines = energy_probe.describe_shape(
+        {hex_uid: 1, "abc1234": 2, "grandmas_pump": 3, "totalElectricity": 4, "dhw2": 5},
+        secrets=frozenset({"Grandmas_Pump"}),
+    )
+    text = "\n".join(lines)
+
+    assert hex_uid not in text
+    assert "abc1234" not in text
+    assert "grandmas_pump" not in text
+    assert "totalElectricity" in text
+    assert "dhw2" in text
+
+
+def test_fractional_timeout_is_passed_as_a_float(tmp_path, cloud) -> None:
+    assert _run(tmp_path, "--timeout", "0.5") == 0
+
+    for _url, kwargs in cloud["calls"]:
+        assert kwargs["timeout"] == 0.5
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "0.0"])
+def test_bad_timeout_is_refused(tmp_path, cloud, value) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        _run(tmp_path, "--timeout", value)
+    assert excinfo.value.code != 0
+    assert cloud["calls"] == []
+
+
+@pytest.mark.parametrize(
+    ("login_reply", "list_reply", "error_name"),
+    [
+        ({"code": 0, "data": None}, None, "TypeError"),
+        ({"code": 0, "data": {}}, None, "KeyError"),
+        (None, ["not", "an", "envelope"], "AttributeError"),
+    ],
+)
+def test_malformed_login_or_list_reply_exits_cleanly(
+    tmp_path, cloud, capsys, login_reply, list_reply, error_name,
+) -> None:
+    cloud["login_reply"] = login_reply
+    cloud["list_reply"] = list_reply
+
+    rc = _run(tmp_path)
+
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert error_name in err
+    assert "Traceback" not in err
+    assert _energy_calls(cloud) == []
+
+
+def test_list_reply_without_a_list_exits_cleanly(tmp_path, cloud, capsys) -> None:
+    cloud["list_reply"] = {"code": 0, "data": None}
+
+    assert _run(tmp_path) == 1
+    assert "unknown format" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_http_auth_error_on_a_cached_token_logs_in_again(tmp_path, cloud, status) -> None:
+    (tmp_path / "token.json").write_text(json.dumps({"access_token": "STALE"}), encoding="utf-8")
+    cloud["list_http_status"] = status
+
+    assert _run(tmp_path) == 0
+
+    assert any(u.endswith(LOGIN_PATH) for u, _ in cloud["calls"])
+    assert len(_energy_calls(cloud)) == 6
+
+
+def test_http_server_error_on_a_cached_token_does_not_log_in(tmp_path, cloud, capsys) -> None:
+    (tmp_path / "token.json").write_text(json.dumps({"access_token": "STALE"}), encoding="utf-8")
+    cloud["list_http_status"] = 500
+
+    assert _run(tmp_path) == 1
+    assert not any(u.endswith(LOGIN_PATH) for u, _ in cloud["calls"])
+
+
+def test_save_raw_redacts_the_account_in_any_case(tmp_path, cloud) -> None:
+    cloud["energy"]["getTotalDetail"] = _envelope({"owner": EMAIL.upper(), "token": TOKEN.lower()})
+    raw = tmp_path / "raw.json"
+
+    _run(tmp_path, "--save-raw", str(raw), env={"ILETCOMFORT_ACCOUNT": EMAIL, "ILETCOMFORT_PASSWORD": PASSWORD})
+
+    blob = raw.read_text(encoding="utf-8").lower()
+    assert EMAIL.lower() not in blob
+    assert TOKEN.lower() not in blob

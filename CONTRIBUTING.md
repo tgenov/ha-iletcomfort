@@ -195,6 +195,8 @@ Options:
 - `--start` / `--end YYYY-MM-DD`: the range for the daily list. The default is the 30 days up to yesterday.
 - `--host`: a different energy host. It must use `https://`.
 - `--save-raw PATH`: also write the full raw responses to `PATH` for your own check.
+- `--token-file PATH`: the cache file for the access token. The default is `~/.iletcomfort_energy_token_<region>.json`.
+- `--timeout SECONDS`: the timeout for each request. It must be a finite number more than 0. The default is 30.
 
 The script probes only the appliances on your own account. There is no option for a serial number.
 
@@ -202,19 +204,19 @@ The script probes only the appliances on your own account. There is no option fo
 
 The script prints a summary between the `BEGIN ENERGY PROBE SUMMARY` and `END ENERGY PROBE SUMMARY` lines. For each appliance it shows the `sn8` model code. For each endpoint it shows the HTTP status, `success`, `errorCode`, a short `errorMsg`, and the structure of `data`: keys, list lengths and value types. It does not show the values. Exceptions:
 
-- for `type`, `unit` and `yunit`, it shows short enum strings, for example `"heat"` or `"kWh"`;
+- for `type`, `unit` and `yunit`, it shows short enum strings without digits, for example `"heat"` or `"kWh"`. It shows other values as `<other>`;
 - for date keys, it shows only the format, for example `"9999-99-99"`;
 - for numbers, it shows if all the numbers at that position are zero or null. This tells "no data" from "data".
 
-The summary does not contain the account, the password, the access token, the serial number, the appliance code, the appliance name or energy values.
+The summary does not contain the account, the password, the access token, the serial number, the appliance code or the appliance name. The script also removes them when the server sends them in a different case or URL-encoded. In `errorMsg`, the script replaces every number with `<n>`, and it removes e-mail addresses and long letter-digit runs. Thus the summary contains no energy value. The only numbers in the summary are the HTTP status, `errorCode`, list lengths, value counts, the `sn8` model code, the length of the serial number and the dates that you asked for.
 
 ### Credentials, privacy, and the login war
 
 - The script reads the credentials **only** from `ILETCOMFORT_ACCOUNT` / `ILETCOMFORT_PASSWORD`. There is no command-line option for them.
-- The script keeps the access token in `--token-file` (default `~/.iletcomfort_energy_token_<region>.json`, mode `0600`). A second run does not log in again. If the cloud rejects the cached token, the script logs in again one time.
+- The script keeps the access token in `--token-file` (default `~/.iletcomfort_energy_token_<region>.json`, mode `0600`). A second run does not log in again. The script uses the cached token first to read the appliance list. If the cloud rejects the token at that step (a vendor error code, or HTTP 401 or 403), and both credentials are set, the script logs in again one time. If a credential is missing, the script stops with exit code 1.
 - **The cloud allows one active session for each account** (`AGENTS.md` §3). A login stops the session of the iLetComfort app *and* of a running Home Assistant instance. Use a separate account, or expect Home Assistant to log in again.
 - **Paste only the printed summary into the issue.** Do not paste the lines outside the summary: they can contain the path of your home directory.
-- **Never post the `--save-raw` file.** It contains your serial number and your energy values. The script removes the access token from that file, but nothing else.
+- **Never post the `--save-raw` file.** It contains your serial number and your energy values. The script removes the access token, the account and the password from that file (in any case), but nothing else.
 
 ## Extracting a semantic API catalogue
 
