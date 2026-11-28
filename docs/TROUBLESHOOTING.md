@@ -52,8 +52,15 @@ signed in to both Home Assistant and the official app.
 **Read-only alternative — leave the phone app connected.** In the integration's
 options, select **Leave the phone app connected (read-only push)**. Home Assistant
 logs in once during setup or restart to mint a session-independent MQTT
-certificate, then stops account polling and blocks control commands. After HA has
-loaded, sign back into the official app; real-time status continues over MQTT.
+certificate, then stops account polling and blocks control commands. In this mode
+the climate cards show the state only (no mode buttons or setpoint control), the hot
+water entity has no controls, and the opt-in C3 control entities are not offered
+(if you switch from HA primary mode with that option on, they stay in the entity
+list as unavailable, as when you turn the option off).
+Switches and selects that HA cannot show as read-only (for example Boost and Silent
+Mode) keep their state, and a change is refused with "Control is disabled in phone
+app coexistence mode". After HA has loaded, sign back into the official app;
+real-time status continues over MQTT.
 Valid C3 status pushes refresh an end-to-end liveness watchdog (observed roughly
 every 15 minutes while idle, with a 45-minute missed-cycle tolerance).
 Air-to-water units (`sn8 171H120F`) don't publish status on a schedule, only

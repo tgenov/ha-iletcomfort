@@ -440,6 +440,16 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   `sn8` is unknown, `exists` comes from the STANDARD default and anything any dialect could expose stays
   `possible` (`profile_settled=False`). Platforms add entities with `entity.async_add_supported` and
   must not import `ModelProfile` or call `resolve_profile` / `get_adapter(...).profile`.
+- **Phone app coexistence mode is read-only in the projections (#266):** `ViewContext.writes_allowed`
+  (from `SessionPolicy.allows_writes`) is False in that mode. `protocols.project_*` then pass the
+  dialect a context without the C3 opt-in (`views.dialect_context`), mark every `EntitySupport` not
+  `writable` (`read_only_capabilities`), and turn every `ClimateView` into a state-only card with
+  `read_only_reason = PHONE_APP_READ_ONLY` (`read_only_climate_view`). This is done once in
+  `protocols/__init__.py` for all dialects; do not repeat it in a dialect. The session refusal in
+  `coordinator.async_execute_command` stays as the final guard. Switches/selects/numbers that HA
+  cannot show as read-only (Boost, Silent Mode, KJRH-120L Zone-1 group) keep their state and are refused
+  by that guard. `REMOVABLE_CAPABILITIES` do not depend on the opt-in, so a mode change never
+  removes registry entries.
 - **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no write was ever captured for them
   (they sent DHW-OFF before #229 and refuse since). Because they used to be created for every model,
   `entity.async_remove_unsupported` removes exactly the `<code>_boost` / `<code>_mute` registry entries

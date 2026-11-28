@@ -24,10 +24,13 @@ class ViewContext:
     ``c3_basic_control`` is the options-flow opt-in for ATW C3 basic writes.
     ``kjrh120l_zone1_latched`` is the coordinator's latched (and
     profile-gated) observation that a KJRH-120L unit has a Zone 1.
+    ``writes_allowed`` is False in phone app coexistence mode, where the
+    session refuses every write (#266); the projections then show state only.
     """
 
     c3_basic_control: bool = False
     kjrh120l_zone1_latched: bool = False
+    writes_allowed: bool = True
 
 
 @dataclass(frozen=True)
@@ -126,6 +129,11 @@ ATW_CONTROL_DISABLED = (
 KJRH120L_ZONE1_READ_ONLY = (
     "Zone-1 control is unavailable because its write command has not "
     "been validated; use the DHW setpoint entity for hot water"
+)
+# Phone app coexistence mode; identical to the session policy refusal (#266).
+PHONE_APP_READ_ONLY = (
+    "Control is disabled in phone app coexistence mode; "
+    "switch to HA primary mode to send commands"
 )
 # Fallback range when a C3 basic zone reports zeroed or inverted limits.
 C3_FALLBACK_RANGE = (10.0, 40.0)
@@ -242,23 +250,74 @@ NO_ZONE2_VIEW = ClimateView(
 )
 
 
+
+
+# -- write policy (phone app coexistence mode, #266) -----------------------------
+
+
+def dialect_context(ctx: ViewContext) -> ViewContext:
+    """Return the context a dialect sees: no C3 opt-in when writes are off.
+
+    The C3 opt-in has no effect while the session refuses writes, so the ATW
+    dialect projects its read-only views and does not offer the opt-in
+    entities. ``REMOVABLE_CAPABILITIES`` never depend on the opt-in, so this
+    cannot make ``async_remove_unsupported`` delete registry entries.
+    """
+    if ctx.writes_allowed or not ctx.c3_basic_control:
+        return ctx
+    return replace(ctx, c3_basic_control=False)
+
+
+def read_only_climate_view(view: ClimateView, ctx: ViewContext) -> ClimateView:
+    """Show the climate state only when the session refuses writes."""
+    if ctx.writes_allowed:
+        return view
+    return replace(
+        view,
+        hvac_modes=(view.hvac_mode,),
+        supports_target_temperature=False,
+        supports_turn_on_off=False,
+        read_only_reason=PHONE_APP_READ_ONLY,
+        temperature_refusal=None,
+        settable_hvac_modes=(),
+    )
+
+
+def read_only_capabilities(
+    caps: EntityCapabilities, ctx: ViewContext
+) -> EntityCapabilities:
+    """Mark every optional entity not writable when the session refuses writes."""
+    if ctx.writes_allowed:
+        return caps
+    changes: dict[str, Any] = {}
+    for f in fields(caps):
+        value = getattr(caps, f.name)
+        if isinstance(value, EntitySupport) and value.writable:
+            changes[f.name] = replace(value, writable=False)
+    return replace(caps, **changes)
+
+
 __all__ = [
     "ATW_CONTROL_DISABLED",
     "C3_FALLBACK_RANGE",
     "ClimateView",
+    "dialect_context",
     "EntityCapabilities",
     "EntitySupport",
     "FAN_ONLY_TEMPERATURE_REFUSED",
     "HEAT_OFF_MODES",
     "KJRH120L_ZONE1_READ_ONLY",
     "LEGACY_BOOST_MUTE",
+    "legacy_climate_view",
     "LEGACY_HVAC_MODES",
     "NO_ZONE2_VIEW",
-    "REMOVABLE_CAPABILITIES",
-    "UNSUPPORTED",
-    "ViewContext",
-    "legacy_climate_view",
+    "PHONE_APP_READ_ONLY",
     "read_only_c3_hvac_modes",
+    "read_only_capabilities",
+    "read_only_climate_view",
+    "REMOVABLE_CAPABILITIES",
     "status_active_setpoint",
     "status_hvac_mode",
+    "UNSUPPORTED",
+    "ViewContext",
 ]

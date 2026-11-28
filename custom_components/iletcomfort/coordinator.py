@@ -312,6 +312,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         return ViewContext(
             c3_basic_control=self._c3_basic_control,
             kjrh120l_zone1_latched=self.kjrh120l_zone1_capable,
+            # Phone app coexistence mode refuses every write (#266).
+            writes_allowed=self.session.policy.allows_writes,
         )
 
     @property
