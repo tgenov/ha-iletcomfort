@@ -141,6 +141,10 @@ MAX_ITEMS_PER_LIST = 2000
 MAX_ENUM_VALUES = 12
 MAX_PATTERNS = 5
 MAX_ERROR_MSG = 120
+# Free text is cut to this size before redaction. The e-mail pattern is
+# quadratic on long text without spaces, so an uncut server message (stack
+# trace, base64) could stall the probe.
+MAX_REDACT_INPUT = 1024
 MAX_BODY_BYTES = 5 * 1024 * 1024
 MAX_RAW_TEXT = 64 * 1024
 
@@ -347,6 +351,10 @@ def redact_text(text: str, secrets: Iterable[str], *, keep_numbers: bool = False
     reaches the summary. ``keep_numbers`` keeps short numbers (for the vendor
     code in a login error); runs of 8 or more digits are still removed.
     """
+    if len(text) > MAX_REDACT_INPUT:
+        # Drop the last, possibly split, word so that the cut cannot leave
+        # part of an address or id that the patterns no longer match.
+        text = text[:MAX_REDACT_INPUT].rsplit(None, 1)[0] + " ..."
     pattern = _secret_pattern(secrets)
     if pattern is not None:
         text = pattern.sub(REDACTED, text)

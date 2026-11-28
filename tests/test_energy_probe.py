@@ -881,3 +881,24 @@ def test_save_raw_redacts_the_account_in_any_case(tmp_path, cloud) -> None:
     blob = raw.read_text(encoding="utf-8").lower()
     assert EMAIL.lower() not in blob
     assert TOKEN.lower() not in blob
+
+
+def test_redact_text_is_fast_on_a_long_message_without_spaces() -> None:
+    """A long server message (stack trace, base64) must not stall the probe."""
+    import time
+
+    text = "x" * 100_000
+    started = time.monotonic()
+    energy_probe.redact_text(text, [ACCOUNT])
+    energy_probe.redact_text(text, [ACCOUNT], keep_numbers=True)
+    assert time.monotonic() - started < 1.0
+
+
+def test_redact_text_cut_does_not_leave_part_of_an_email() -> None:
+    """The input cut must not split an address so that the regex misses it."""
+    cut = energy_probe.MAX_REDACT_INPUT
+    for offset in range(1, 30):
+        text = "x " * ((cut - offset) // 2) + "john.doe@example.com tail"
+        cleaned = energy_probe.redact_text(text, [], keep_numbers=True)
+        assert "john" not in cleaned
+        assert "example" not in cleaned
