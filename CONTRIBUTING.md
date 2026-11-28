@@ -172,6 +172,50 @@ python3 scripts/fetch_plugin.py --model 171000AU --region eu --metadata-only
 
 Downloads land in `plugin-bundles/`, which is gitignored. Keep it that way: the bundles are the vendor's proprietary app code and contain hardcoded third-party credentials.
 
+## Probing the energy-statistics API (#265)
+
+`scripts/energy_probe.py` checks if the vendor energy-statistics service has history for the heat pumps on your account. The iLetComfort app shows its energy screens from this service. The script sends the same read-only queries as the app. It does not change settings on the heat pump.
+
+This is a **development tool only**. Nothing under `custom_components/` imports it. It does not need Home Assistant.
+
+### Usage
+
+```bash
+python3 -m pip install requests cryptography
+export ILETCOMFORT_ACCOUNT='you@example.com'
+export ILETCOMFORT_PASSWORD='...'
+python3 scripts/energy_probe.py
+```
+
+The script needs Python 3.9 or later. Run the command from the root of a clone of this repository. The default region is `eu`. For a US account, add `--region us`. No US energy host is known, so expect `errorCode 3114016` for a US account.
+
+Options:
+
+- `--day YYYY-MM-DD`: the day for the hourly list. The default is yesterday.
+- `--start` / `--end YYYY-MM-DD`: the range for the daily list. The default is the 30 days up to yesterday.
+- `--host`: a different energy host. It must use `https://`.
+- `--save-raw PATH`: also write the full raw responses to `PATH` for your own check.
+
+The script probes only the appliances on your own account. There is no option for a serial number.
+
+### What it prints
+
+The script prints a summary between the `BEGIN ENERGY PROBE SUMMARY` and `END ENERGY PROBE SUMMARY` lines. For each appliance it shows the `sn8` model code. For each endpoint it shows the HTTP status, `success`, `errorCode`, a short `errorMsg`, and the structure of `data`: keys, list lengths and value types. It does not show the values. Exceptions:
+
+- for `type`, `unit` and `yunit`, it shows short enum strings, for example `"heat"` or `"kWh"`;
+- for date keys, it shows only the format, for example `"9999-99-99"`;
+- for numbers, it shows if all the numbers at that position are zero or null. This tells "no data" from "data".
+
+The summary does not contain the account, the password, the access token, the serial number, the appliance code, the appliance name or energy values.
+
+### Credentials, privacy, and the login war
+
+- The script reads the credentials **only** from `ILETCOMFORT_ACCOUNT` / `ILETCOMFORT_PASSWORD`. There is no command-line option for them.
+- The script keeps the access token in `--token-file` (default `~/.iletcomfort_energy_token_<region>.json`, mode `0600`). A second run does not log in again. If the cloud rejects the cached token, the script logs in again one time.
+- **The cloud allows one active session for each account** (`AGENTS.md` §3). A login stops the session of the iLetComfort app *and* of a running Home Assistant instance. Use a separate account, or expect Home Assistant to log in again.
+- **Paste only the printed summary into the issue.** Do not paste the lines outside the summary: they can contain the path of your home directory.
+- **Never post the `--save-raw` file.** It contains your serial number and your energy values. The script removes the access token from that file, but nothing else.
+
 ## Extracting a semantic API catalogue
 
 After fetching and unpacking an authorized bundle, use the development-only
