@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.36.0...v0.36.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* sign energy probe requests and use the iBUILDING hosts ([#265](https://github.com/tgenov/ha-iletcomfort/issues/265)) ([#273](https://github.com/tgenov/ha-iletcomfort/issues/273)) ([dca4248](https://github.com/tgenov/ha-iletcomfort/commit/dca4248c1d75d44a7d3c27ccbc4b6bb5fe6a30dc))
+
 ## [0.36.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.35.4...v0.36.0) (2026-11-28)
 
 
