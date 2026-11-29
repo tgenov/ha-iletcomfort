@@ -8,6 +8,8 @@ value or a name.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -252,19 +254,97 @@ def test_build_requests_match_the_app_calls() -> None:
     assert by_name["getStartDateForSn"].body == {"sn": "SN", "nid": "SN", "app": "iLetComfort"}
 
 
-def test_headers_carry_the_token_in_an_accesstoken_header_without_signing() -> None:
-    headers = energy_probe.build_headers("TOK")
+SIGNED_HEADER_NAMES = {
+    "random", "src", "appid", "language", "clienttype", "appvnum", "stamp",
+    "deviceid", "sign", "reqid", "accessToken", "Content-Type",
+}
+EU_HOSTS = ("https://eu.ibuildinghvac.com", "https://hbtapp-prod.mideaibp.com")
+US_HOST = "https://us.ibuildinghvac.com"
 
-    assert headers == {"Content-Type": "application/json", "accessToken": "TOK"}
+
+def _v1_sign(prefix: str, body: str, random_value: str) -> str:
+    cloud_module = energy_probe._cloud
+    return hmac.new(
+        cloud_module.APP_SECRET.encode("ascii"),
+        (prefix + body + random_value).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def test_headers_are_the_v1_app_key_set_with_the_access_token() -> None:
+    headers = energy_probe.build_headers('{"sn":"SN","app":"iLetComfort"}', "TOK")
+
+    assert set(headers) == SIGNED_HEADER_NAMES
+    assert headers["accessToken"] == "TOK"
+    assert headers["Content-Type"] == "application/json"
+    assert headers["src"] == "20"
+    assert headers["appid"] == energy_probe._cloud.APP_ID
+    assert headers["language"] == "en_US"
+    assert headers["clienttype"] == "2"
+    assert headers["appvnum"] == "1.6.4"
+    assert len(headers["stamp"]) == 14 and headers["stamp"].isdigit()
+    assert len(headers["deviceid"]) == 32
+    assert len(headers["reqid"]) == 32
+
+
+def test_headers_use_the_shared_sign_v1_with_the_app_key(monkeypatch) -> None:
+    seen: list = []
+
+    def spy(json_body, *, use_iot_key=False):
+        seen.append((json_body, use_iot_key))
+        return "SIG", "RND"
+
+    monkeypatch.setattr(energy_probe._cloud, "sign_v1", spy)
+
+    headers = energy_probe.build_headers("{}", "TOK")
+
+    assert seen == [("{}", False)]
+    assert headers["sign"] == "SIG"
+    assert headers["random"] == "RND"
+
+
+def test_headers_match_the_integration_v1_static_values(monkeypatch) -> None:
+    """Guard against drift from DollinCloudClient._v1_request."""
+    sent: dict = {}
+
+    def fake_post(self, url, **kwargs):
+        sent.update(kwargs)
+        return _FakeResponse({"code": 0})
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    client = energy_probe.DollinCloudClient(api_base="https://x.invalid", access_token="TOK")
+    client._v1_request("/p", {}, include_access_token=True)
+
+    ours = energy_probe.build_headers("{}", "TOK")
+    for name in ("src", "appid", "language", "clienttype", "appvnum", "accessToken"):
+        assert ours[name] == sent["headers"][name], name
+    assert set(sent["headers"]) | {"Content-Type"} == SIGNED_HEADER_NAMES
+
+
+def test_sent_body_is_the_signed_bytes_with_the_app_key(tmp_path, cloud) -> None:
+    assert _run(tmp_path) == 0
+
+    calls = _energy_calls(cloud)
+    assert calls
+    cloud_module = energy_probe._cloud
+    for _url, kwargs in calls:
+        data = kwargs["data"]
+        headers = kwargs["headers"]
+        assert type(data) is bytes
+        assert data == json.dumps(json.loads(data), separators=(",", ":")).encode("utf-8")
+        text = data.decode("utf-8")
+        assert headers["sign"] == _v1_sign(cloud_module.APP_KEY, text, headers["random"])
+        assert headers["sign"] != _v1_sign(cloud_module.IOT_KEY, text, headers["random"])
+        assert set(headers) == SIGNED_HEADER_NAMES
 
 
 def test_main_posts_every_endpoint_with_token_header_and_app_field(tmp_path, cloud) -> None:
     assert _run(tmp_path) == 0
 
     calls = _energy_calls(cloud)
-    assert len(calls) == 6
+    assert len(calls) == 12  # 6 endpoints on each of the two EU hosts
     for url, kwargs in calls:
-        assert url.startswith("https://hbtapp-prod.mideaibp.com/api/apps-oem/")
+        assert url.startswith(EU_HOSTS)
         assert kwargs["headers"]["accessToken"] == TOKEN
         assert kwargs["headers"]["Content-Type"] == "application/json"
         assert kwargs["allow_redirects"] is False
@@ -291,10 +371,35 @@ def test_main_rejects_a_start_after_the_end(tmp_path, cloud) -> None:
     assert excinfo.value.code != 0
 
 
-def test_main_uses_the_host_override(tmp_path, cloud) -> None:
+def test_main_uses_the_host_override(tmp_path, cloud, capsys) -> None:
     _run(tmp_path, "--host", "https://energy.example.invalid/")
 
-    assert all(u.startswith("https://energy.example.invalid/api/apps-oem/") for u, _ in _energy_calls(cloud))
+    calls = _energy_calls(cloud)
+    assert len(calls) == 6
+    assert all(u.startswith("https://energy.example.invalid/api/apps-oem/") for u, _ in calls)
+    summary = _summary(capsys.readouterr().out)
+    assert [ln for ln in summary.splitlines() if ln.startswith("host ")] == [
+        "host #1 energy.example.invalid",
+    ]
+
+
+def test_region_eu_probes_both_hosts_in_order(tmp_path, cloud, capsys) -> None:
+    assert _run(tmp_path, "--region", "eu") == 0
+
+    hosts = []
+    for url, _ in _energy_calls(cloud):
+        host = url.split("/api/apps-oem/")[0]
+        if not hosts or hosts[-1] != host:
+            hosts.append(host)
+    assert hosts == list(EU_HOSTS)
+    summary = _summary(capsys.readouterr().out)
+    assert [ln for ln in summary.splitlines() if ln.startswith("host ")] == [
+        "host #1 eu.ibuildinghvac.com",
+        "host #2 hbtapp-prod.mideaibp.com",
+    ]
+    # Each host block has its own appliance block and endpoint lines.
+    assert summary.count("appliance #1 (sn8 171H120F)") == 2
+    assert summary.count("getStartDateForSn:") == 2
 
 
 def test_main_refuses_a_host_that_is_not_https(tmp_path, cloud) -> None:
@@ -311,12 +416,17 @@ def test_default_region_is_eu(tmp_path, cloud) -> None:
     assert login_url.startswith("https://eu.dollin.net")
 
 
-def test_region_us_prints_a_note_and_still_tries_the_known_host(tmp_path, cloud, capsys) -> None:
+def test_region_us_probes_the_us_ibuilding_host(tmp_path, cloud, capsys) -> None:
     assert _run(tmp_path, "--region", "us") == 0
 
     out = capsys.readouterr().out
-    assert "no US energy host is known" in out
-    assert all(u.startswith("https://hbtapp-prod.mideaibp.com") for u, _ in _energy_calls(cloud))
+    assert "no US energy host is known" not in out
+    calls = _energy_calls(cloud)
+    assert len(calls) == 6
+    assert all(u.startswith(US_HOST + "/api/apps-oem/") for u, _ in calls)
+    assert [ln for ln in _summary(out).splitlines() if ln.startswith("host ")] == [
+        "host #1 us.ibuildinghvac.com",
+    ]
 
 
 # --- redaction ----------------------------------------------------------------
@@ -432,6 +542,16 @@ def test_region_mismatch_code_is_explained(tmp_path, cloud, capsys) -> None:
     assert "ok=no" in block
 
 
+def test_signature_rejection_code_is_explained(tmp_path, cloud, capsys) -> None:
+    cloud["energy"]["getEnergyLatest"] = {"success": False, "errorCode": 3014, "errorMsg": None}
+
+    _run(tmp_path)
+
+    block = _summary(capsys.readouterr().out).split("getEnergyLatest")[1].split("getTotalDetail")[0]
+    assert "errorCode=3014" in block
+    assert "note: request signature rejected (missing or wrong signing)" in block
+
+
 def test_ok_verdict_needs_success_and_code_200(tmp_path, cloud, capsys) -> None:
     _run(tmp_path)
 
@@ -499,7 +619,7 @@ def test_multiple_appliances_are_probed_and_labelled(tmp_path, cloud, capsys) ->
     assert "appliance #2 (sn8 17100003)" in out
     serials = {json.loads(k["data"])["sn"] for _, k in _energy_calls(cloud)}
     assert serials == {SERIAL_1, SERIAL_2}
-    assert len(_energy_calls(cloud)) == 12
+    assert len(_energy_calls(cloud)) == 24  # 2 appliances x 6 endpoints x 2 EU hosts
 
 
 def test_no_appliances_is_reported_with_success(tmp_path, cloud, capsys) -> None:
@@ -532,6 +652,52 @@ def test_save_raw_writes_full_responses_without_the_token(tmp_path, cloud, capsy
     assert "Do NOT post" in out
     # The path is outside the pasteable summary block.
     assert str(raw) not in _summary(out)
+
+
+def test_echoed_signature_is_removed_from_the_raw_file(tmp_path, cloud, monkeypatch, capsys) -> None:
+    fake_post = requests.Session.post
+
+    def echo_post(self, url, **kwargs):
+        response = fake_post(self, url, **kwargs)
+        if "/api/apps-oem/" in url:
+            sign = kwargs["headers"]["sign"]
+            return _FakeResponse(_envelope({"echo": sign}, success=False, code=3014, msg=f"bad {sign}"))
+        return response
+
+    monkeypatch.setattr(requests.Session, "post", echo_post)
+    raw = tmp_path / "raw.json"
+
+    assert _run(tmp_path, "--save-raw", str(raw)) == 0
+
+    signs = {k["headers"]["sign"] for _, k in _energy_calls(cloud)}
+    blob = raw.read_text(encoding="utf-8")
+    captured = capsys.readouterr()
+    assert signs
+    for sign in signs:
+        assert sign not in blob
+        assert sign not in captured.out + captured.err
+    assert energy_probe.REDACTED in blob
+
+
+def test_token_and_signature_never_reach_output_or_raw_file(tmp_path, cloud, capsys) -> None:
+    raw = tmp_path / "raw.json"
+
+    assert _run(tmp_path, "--save-raw", str(raw)) == 0
+
+    calls = _energy_calls(cloud)
+    signs = {k["headers"]["sign"] for _, k in calls}
+    randoms = {k["headers"]["random"] for _, k in calls}
+    assert signs and randoms
+    captured = capsys.readouterr()
+    blob = raw.read_text(encoding="utf-8")
+    for text in (captured.out, captured.err, blob):
+        assert TOKEN not in text
+        for value in signs | randoms:
+            assert value not in text
+        assert "accessToken" not in text
+    hosts = [entry["host"] for entry in json.loads(blob)["responses"]]
+    assert hosts[0] == "eu.ibuildinghvac.com"
+    assert hosts[-1] == "hbtapp-prod.mideaibp.com"
 
 
 # --- credentials and login ----------------------------------------------------------
@@ -597,7 +763,7 @@ def test_rejected_cached_token_logs_in_again(tmp_path, cloud) -> None:
     assert _run(tmp_path) == 0
 
     assert any(u.endswith(LOGIN_PATH) for u, _ in cloud["calls"])
-    assert len(_energy_calls(cloud)) == 6
+    assert len(_energy_calls(cloud)) == 6 * len(EU_HOSTS)
 
 
 def test_rejected_cached_token_without_credentials_exits_non_zero(tmp_path, cloud, capsys) -> None:
@@ -711,7 +877,7 @@ def test_cached_token_from_the_other_region_logs_in_again(tmp_path, cloud) -> No
     assert _run(tmp_path) == 0
 
     assert any(u.endswith(LOGIN_PATH) for u, _ in cloud["calls"])
-    assert len(_energy_calls(cloud)) == 6
+    assert len(_energy_calls(cloud)) == 6 * len(EU_HOSTS)
 
 
 def test_default_token_file_is_per_region(monkeypatch, tmp_path) -> None:
@@ -861,7 +1027,7 @@ def test_http_auth_error_on_a_cached_token_logs_in_again(tmp_path, cloud, status
     assert _run(tmp_path) == 0
 
     assert any(u.endswith(LOGIN_PATH) for u, _ in cloud["calls"])
-    assert len(_energy_calls(cloud)) == 6
+    assert len(_energy_calls(cloud)) == 6 * len(EU_HOSTS)
 
 
 def test_http_server_error_on_a_cached_token_does_not_log_in(tmp_path, cloud, capsys) -> None:
