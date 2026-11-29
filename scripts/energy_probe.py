@@ -16,7 +16,12 @@ account data or appliance names. Exceptions: for the keys ``type`` / ``unit`` /
 ``yunit`` it shows short enum strings (``"heat"``, ``"kWh"``), and for date keys
 it shows only the date format (``"9999-99-99"``).
 
-The script is read-only. It sends only the queries that the app sends.
+The script is read-only. It sends only the queries that the app sends. It
+signs each request like the app: v1 signing with the app key, plus the access
+token in an ``accessToken`` header. The signing code is in ``cloud.py``.
+
+For an EU account the script asks two hosts, because we do not know which host
+an EU account must use. The summary has one block for each host.
 
 Usage::
 
@@ -33,13 +38,16 @@ client from its files and does not run the integration package
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
 import importlib.util
 import json
 import math
 import os
+import random
 import re
 import sys
+import time
 import types
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -111,9 +119,13 @@ REGION_US: str = _const.REGION_US
 # Constants
 # ---------------------------------------------------------------------------
 
-#: Host of the vendor energy service, found in the 0xC3 Weex bundle. The EU
-#: account answers on it; a US token gets errorCode 3114016.
-ENERGY_HOST = "https://hbtapp-prod.mideaibp.com"
+#: Hosts of the vendor energy service for each account region, in probe order.
+#: The US host is verified with a US account. Both EU hosts have the routes,
+#: but we do not know which one an EU account must use, so the script asks both.
+ENERGY_HOSTS: dict[str, tuple[str, ...]] = {
+    REGION_US: ("https://us.ibuildinghvac.com",),
+    REGION_EU: ("https://eu.ibuildinghvac.com", "https://hbtapp-prod.mideaibp.com"),
+}
 API_PREFIX = "/api/apps-oem"
 APP_NAME = "iLetComfort"
 
@@ -171,9 +183,10 @@ NUMBER_PLACEHOLDER = "<n>"
 #: Vendor codes seen on this service, with what they mean.
 _ERROR_NOTES: dict[int, str] = {
     3010: "the request had no token",
+    3014: "request signature rejected (missing or wrong signing)",
     3114016: (
-        "the token is from the other region "
-        "(the account region does not match this energy host)"
+        "this host does not accept a token from this account's region; "
+        "with two EU hosts, one of them can be the wrong host"
     ),
     500: "server error (a bogus token also gives this)",
 }
@@ -259,9 +272,42 @@ def build_requests(sn: str, dates: ProbeDates) -> list[EndpointRequest]:
     ]
 
 
-def build_headers(access_token: str) -> dict[str, str]:
-    """The service takes the Dollin token in an ``accessToken`` header. No signing."""
-    return {"Content-Type": "application/json", "accessToken": access_token}
+def encode_body(body: dict[str, Any]) -> str:
+    """Return the compact JSON text that is signed and sent."""
+    return json.dumps(body, separators=(",", ":"))
+
+
+def build_headers(json_body: str, access_token: str) -> dict[str, str]:
+    """Return the v1 headers, signed with the APP key, plus the ``accessToken`` header.
+
+    The service rejects a request without this signature (errorCode 3014). The
+    header set is the same as ``DollinCloudClient._v1_request`` in
+    ``cloud.py``, but with the app key (not the iot key) and the token always
+    set. ``json_body`` must be the exact text that is sent.
+    """
+    # Look up sign_v1 at call time, so that signing stays in cloud.py.
+    signature: str
+    random_value: str
+    signature, random_value = _cloud.sign_v1(json_body, use_iot_key=False)
+    return {
+        "Content-Type": "application/json",
+        "User-Agent": _cloud.APP_USER_AGENT,
+        "random": random_value,
+        "src": "20",
+        "appid": _cloud.APP_ID,
+        "language": "en_US",
+        "clienttype": "2",
+        "appvnum": "1.6.4",
+        "stamp": time.strftime("%Y%m%d%H%M%S"),
+        "deviceid": hashlib.sha256(
+            f"iletcomfort-py-{int(time.time())}".encode()
+        ).hexdigest()[:32].upper(),
+        "sign": signature,
+        "reqid": hashlib.md5(
+            f"{time.time()}-{random.random()}".encode()
+        ).hexdigest(),
+        "accessToken": access_token,
+    }
 
 
 @dataclass
@@ -274,6 +320,8 @@ class EndpointResult:
     is_json: bool = False
     error: str | None = None
     raw_text: str | None = field(default=None, repr=False)
+    #: The signature that was sent. Only for redaction; never print or save it.
+    sent_sign: str = field(default="", repr=False)
 
 
 def post_endpoint(
@@ -284,22 +332,34 @@ def post_endpoint(
     *,
     timeout: float,
 ) -> EndpointResult:
-    """POST one call. Never raises for network, HTTP or JSON errors."""
+    """POST one call. Never raises for network, HTTP or JSON errors.
+
+    The signature is over the JSON text, and the same text goes out as UTF-8
+    bytes. (requests encodes a ``str`` body as Latin-1.)
+    """
+    sent_sign = ""
     try:
+        json_body = encode_body(request.body)
+        headers = build_headers(json_body, access_token)
+        sent_sign = headers["sign"]
         response = http.post(
             host.rstrip("/") + request.path,
-            data=json.dumps(request.body, separators=(",", ":")),
-            headers=build_headers(access_token),
+            data=json_body.encode("utf-8"),
+            headers=headers,
             timeout=timeout,
             # requests forwards custom headers (the token) to a redirect target.
             allow_redirects=False,
         )
-    except requests.RequestException as err:
-        # The exception text can contain the URL; print only the class.
-        return EndpointResult(error=f"request failed: {type(err).__name__}")
+    except Exception as err:  # noqa: BLE001 - one bad endpoint must not stop the run
+        # RequestException and also unexpected errors (for example
+        # UnicodeEncodeError). The exception text can contain the URL or
+        # the serial; print only the class.
+        return EndpointResult(error=f"request failed: {type(err).__name__}", sent_sign=sent_sign)
 
     content = response.content or b""
-    result = EndpointResult(http_status=response.status_code, byte_count=len(content))
+    result = EndpointResult(
+        http_status=response.status_code, byte_count=len(content), sent_sign=sent_sign,
+    )
     if len(content) > MAX_BODY_BYTES:
         result.error = "response too large; not parsed"
         return result
@@ -693,12 +753,19 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--region", default=REGION_EU, choices=sorted(REGION_URLS),
-        help="region of your account (default: %(default)s)",
+        "--region", default=REGION_EU, choices=sorted(ENERGY_HOSTS),
+        help=(
+            "region of your account (default: %(default)s). The script asks "
+            "us.ibuildinghvac.com for us, and both eu.ibuildinghvac.com and "
+            "hbtapp-prod.mideaibp.com for eu"
+        ),
     )
     parser.add_argument(
-        "--host", default=ENERGY_HOST,
-        help="energy service host; must use https (default: %(default)s)",
+        "--host", default=None,
+        help=(
+            "ask only this energy service host, not the hosts of the region; "
+            "must use https"
+        ),
     )
     parser.add_argument(
         "--day", type=_iso_date, default=None,
@@ -739,9 +806,10 @@ def build_parser() -> argparse.ArgumentParser:
 def _parse_args(argv: list[str] | None, today: date) -> tuple[argparse.Namespace, ProbeDates]:
     parser = build_parser()
     args = parser.parse_args(argv)
-    host = urlsplit(args.host)
-    if host.scheme != "https" or not host.hostname or host.query or host.fragment:
-        parser.error("--host must be an https:// URL without a query")
+    if args.host is not None:
+        host = urlsplit(args.host)
+        if host.scheme != "https" or not host.hostname or host.query or host.fragment:
+            parser.error("--host must be an https:// URL without a query")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be a finite number more than 0")
     defaults = default_dates(today)
@@ -862,6 +930,62 @@ def _write_raw(path: Path, entries: list[dict[str, Any]], secrets: set[str], tod
     os.chmod(path, 0o600)
 
 
+def _probe_appliance(
+    http: requests.Session,
+    host: str,
+    hostname: str,
+    index: int,
+    appliance: dict[str, Any],
+    dates: ProbeDates,
+    token: str,
+    secrets: frozenset[str],
+    raw_entries: list[dict[str, Any]],
+    sent_signs: set[str],
+    *,
+    timeout: float,
+) -> None:
+    """Ask every endpoint on one host for one appliance and print the summary lines."""
+    sn8 = safe_sn8(appliance)
+    sn = appliance.get("sn")
+    print(f"appliance #{index} (sn8 {sn8})")
+    print(f"  {describe_serial(sn)}")
+    if not isinstance(sn, str) or not sn:
+        print("  skipped: the appliance has no serial")
+        return
+    for request in build_requests(sn, dates):
+        result = post_endpoint(http, host, request, token, timeout=timeout)
+        # The server can echo the signature; remove it from the raw file too.
+        sent_signs.add(result.sent_sign)
+        # Also remove an echoed signature from the summary (defence in depth).
+        endpoint_secrets = secrets | {result.sent_sign} if result.sent_sign else secrets
+        try:
+            lines = summarize_result(request.name, result, endpoint_secrets)
+        except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
+            lines = [f"{request.name}: summary failed ({type(err).__name__})"]
+        print("\n".join("  " + line for line in lines), flush=True)
+        # Never put the request headers (token, signature) in this entry.
+        raw_entries.append({
+            "host": hostname,
+            "appliance": index,
+            "sn8": sn8,
+            "endpoint": request.name,
+            "path": request.path,
+            "request": request.body,
+            "http_status": result.http_status,
+            "bytes": result.byte_count,
+            "error": result.error,
+            "json": result.payload if result.is_json else None,
+            "text": None if result.is_json else result.raw_text,
+        })
+
+
+def energy_hosts(args: argparse.Namespace) -> list[str]:
+    """Return the hosts to probe, in order: the ``--host`` value, or the region hosts."""
+    if args.host is not None:
+        return [args.host.rstrip("/")]
+    return [h.rstrip("/") for h in ENERGY_HOSTS[args.region]]
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -872,14 +996,9 @@ def main(
     today = today or date.today()
     args, dates = _parse_args(argv, today)
     environment = dict(os.environ if env is None else env)
-    host = args.host.rstrip("/")
+    hosts = energy_hosts(args)
 
     print(LOGIN_WAR_WARNING)
-    if args.region == REGION_US:
-        print(
-            "Note: no US energy host is known. The script still tries "
-            f"{ENERGY_HOST}. Expect errorCode 3114016 for a US account."
-        )
 
     client = DollinCloudClient(api_base=REGION_URLS[args.region], timeout=args.timeout)
     listed = _list_appliances(client, args, environment)
@@ -892,47 +1011,31 @@ def main(
     secrets = frozenset({s for s in log_secrets if s} | _appliance_secrets(appliances))
 
     raw_entries: list[dict[str, Any]] = []
+    sent_signs: set[str] = set()
     print(SUMMARY_BEGIN)
     print(
-        f"region={args.region} host={urlsplit(host).hostname} "
+        f"region={args.region} hosts={len(hosts)} "
         f"day={dates.day.isoformat()} range={dates.start.isoformat()}..{dates.end.isoformat()}"
     )
     if not appliances:
         print("No appliances on this account.")
 
     with requests.Session() as http:
-        for index, appliance in enumerate(appliances, start=1):
-            sn8 = safe_sn8(appliance)
-            sn = appliance.get("sn")
-            print(f"appliance #{index} (sn8 {sn8})")
-            print(f"  {describe_serial(sn)}")
-            if not isinstance(sn, str) or not sn:
-                print("  skipped: the appliance has no serial")
-                continue
-            for request in build_requests(sn, dates):
-                result = post_endpoint(http, host, request, token, timeout=args.timeout)
-                try:
-                    lines = summarize_result(request.name, result, secrets)
-                except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
-                    lines = [f"{request.name}: summary failed ({type(err).__name__})"]
-                print("\n".join("  " + line for line in lines), flush=True)
-                raw_entries.append({
-                    "appliance": index,
-                    "sn8": sn8,
-                    "endpoint": request.name,
-                    "path": request.path,
-                    "request": request.body,
-                    "http_status": result.http_status,
-                    "bytes": result.byte_count,
-                    "error": result.error,
-                    "json": result.payload if result.is_json else None,
-                    "text": None if result.is_json else result.raw_text,
-                })
+        for host_index, host in enumerate(hosts if appliances else [], start=1):
+            hostname = urlsplit(host).hostname
+            print(f"host #{host_index} {hostname}")
+            for index, appliance in enumerate(appliances, start=1):
+                _probe_appliance(
+                    http, host, str(hostname), index, appliance, dates, token,
+                    secrets, raw_entries, sent_signs, timeout=args.timeout,
+                )
     print(SUMMARY_END)
 
     if args.save_raw is not None:
         try:
-            _write_raw(args.save_raw, raw_entries, {s for s in log_secrets if s}, today)
+            _write_raw(
+                args.save_raw, raw_entries, {s for s in log_secrets | sent_signs if s}, today,
+            )
         except OSError as err:
             print(f"Could not write the raw file ({type(err).__name__})", file=sys.stderr)
         else:
