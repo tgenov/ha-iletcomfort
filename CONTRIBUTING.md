@@ -208,7 +208,7 @@ The energy host depends on the region of your account:
 - `us`: the script asks `us.ibuildinghvac.com`.
 - `eu`: the script asks `eu.ibuildinghvac.com` and then `hbtapp-prod.mideaibp.com`. Both hosts have the energy routes, but we do not know which host an EU account must use. The summary has one block for each host, so one run gives the result for the two hosts.
 
-The script signs each request like the app: v1 signing with the app key (from `cloud.py`), and the access token in an `accessToken` header. If the service rejects the signature, the summary shows `errorCode=3014`. If the token is from a different region, the summary shows `errorCode=3114016`.
+The script signs each request like the app: v1 signing with the app key (from `cloud.py`), and the access token in an `accessToken` header. If the service rejects the signature, the summary shows `errorCode=3014`. If the token's region does not match the host, the summary shows `errorCode=3114016`. With the two EU hosts, this code on one host can tell that it is the wrong host.
 
 Options:
 

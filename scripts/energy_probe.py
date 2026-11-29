@@ -185,8 +185,8 @@ _ERROR_NOTES: dict[int, str] = {
     3010: "the request had no token",
     3014: "request signature rejected (missing or wrong signing)",
     3114016: (
-        "the token is from the other region "
-        "(the account region does not match this energy host)"
+        "this host does not accept a token from this account's region; "
+        "with two EU hosts, one of them can be the wrong host"
     ),
     500: "server error (a bogus token also gives this)",
 }
@@ -291,6 +291,7 @@ def build_headers(json_body: str, access_token: str) -> dict[str, str]:
     signature, random_value = _cloud.sign_v1(json_body, use_iot_key=False)
     return {
         "Content-Type": "application/json",
+        "User-Agent": _cloud.APP_USER_AGENT,
         "random": random_value,
         "src": "20",
         "appid": _cloud.APP_ID,
@@ -336,9 +337,11 @@ def post_endpoint(
     The signature is over the JSON text, and the same text goes out as UTF-8
     bytes. (requests encodes a ``str`` body as Latin-1.)
     """
-    json_body = encode_body(request.body)
-    headers = build_headers(json_body, access_token)
+    sent_sign = ""
     try:
+        json_body = encode_body(request.body)
+        headers = build_headers(json_body, access_token)
+        sent_sign = headers["sign"]
         response = http.post(
             host.rstrip("/") + request.path,
             data=json_body.encode("utf-8"),
@@ -347,15 +350,15 @@ def post_endpoint(
             # requests forwards custom headers (the token) to a redirect target.
             allow_redirects=False,
         )
-    except requests.RequestException as err:
-        # The exception text can contain the URL; print only the class.
-        return EndpointResult(
-            error=f"request failed: {type(err).__name__}", sent_sign=headers["sign"],
-        )
+    except Exception as err:  # noqa: BLE001 - one bad endpoint must not stop the run
+        # RequestException and also unexpected errors (for example
+        # UnicodeEncodeError). The exception text can contain the URL or
+        # the serial; print only the class.
+        return EndpointResult(error=f"request failed: {type(err).__name__}", sent_sign=sent_sign)
 
     content = response.content or b""
     result = EndpointResult(
-        http_status=response.status_code, byte_count=len(content), sent_sign=headers["sign"],
+        http_status=response.status_code, byte_count=len(content), sent_sign=sent_sign,
     )
     if len(content) > MAX_BODY_BYTES:
         result.error = "response too large; not parsed"
@@ -953,8 +956,10 @@ def _probe_appliance(
         result = post_endpoint(http, host, request, token, timeout=timeout)
         # The server can echo the signature; remove it from the raw file too.
         sent_signs.add(result.sent_sign)
+        # Also remove an echoed signature from the summary (defence in depth).
+        endpoint_secrets = secrets | {result.sent_sign} if result.sent_sign else secrets
         try:
-            lines = summarize_result(request.name, result, secrets)
+            lines = summarize_result(request.name, result, endpoint_secrets)
         except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
             lines = [f"{request.name}: summary failed ({type(err).__name__})"]
         print("\n".join("  " + line for line in lines), flush=True)

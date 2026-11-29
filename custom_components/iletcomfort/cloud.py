@@ -34,6 +34,11 @@ CLIENT_SECRET = "35b965531383ce9f37f829a19712bf3a"
 ENCRYPT_KEY = "4dbc9ff6c15944d78eebb581c2b23de3"
 APP_ID = "8010"
 API_BASE = "https://us.dollin.net"
+#: User-Agent of the iLetComfort iOS app. The energy probe script uses it too.
+APP_USER_AGENT = (
+    "iLetComfort/1.6.4 (com.btri.OEMPlus; build:308; iOS 26.3.0) "
+    "Alamofire/5.5.0"
+)
 
 
 class ApiError(Exception):
@@ -131,10 +136,7 @@ class DollinCloudClient:
         self._session = requests.Session()
         self._session.headers.update({
             "Content-Type": "application/json",
-            "User-Agent": (
-                "iLetComfort/1.6.4 (com.btri.OEMPlus; build:308; iOS 26.3.0) "
-                "Alamofire/5.5.0"
-            ),
+            "User-Agent": APP_USER_AGENT,
             "language": "en_US",
         })
 

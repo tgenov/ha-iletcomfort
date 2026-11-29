@@ -256,7 +256,7 @@ def test_build_requests_match_the_app_calls() -> None:
 
 SIGNED_HEADER_NAMES = {
     "random", "src", "appid", "language", "clienttype", "appvnum", "stamp",
-    "deviceid", "sign", "reqid", "accessToken", "Content-Type",
+    "deviceid", "sign", "reqid", "accessToken", "Content-Type", "User-Agent",
 }
 EU_HOSTS = ("https://eu.ibuildinghvac.com", "https://hbtapp-prod.mideaibp.com")
 US_HOST = "https://us.ibuildinghvac.com"
@@ -285,6 +285,14 @@ def test_headers_are_the_v1_app_key_set_with_the_access_token() -> None:
     assert len(headers["stamp"]) == 14 and headers["stamp"].isdigit()
     assert len(headers["deviceid"]) == 32
     assert len(headers["reqid"]) == 32
+    assert headers["User-Agent"] == energy_probe._cloud.APP_USER_AGENT
+    assert headers["User-Agent"].startswith("iLetComfort/")
+
+
+def test_integration_client_session_uses_the_shared_user_agent() -> None:
+    client = energy_probe.DollinCloudClient(api_base="https://x.invalid")
+
+    assert client._session.headers["User-Agent"] == energy_probe._cloud.APP_USER_AGENT
 
 
 def test_headers_use_the_shared_sign_v1_with_the_app_key(monkeypatch) -> None:
@@ -304,21 +312,32 @@ def test_headers_use_the_shared_sign_v1_with_the_app_key(monkeypatch) -> None:
 
 
 def test_headers_match_the_integration_v1_static_values(monkeypatch) -> None:
-    """Guard against drift from DollinCloudClient._v1_request."""
-    sent: dict = {}
+    """Guard against drift from DollinCloudClient._v1_request.
+
+    Compare what goes on the wire: the session headers merged with the
+    request headers, for the integration client and for the probe.
+    """
+    sent: list[dict[str, str]] = []
 
     def fake_post(self, url, **kwargs):
-        sent.update(kwargs)
+        merged = {k.lower(): v for k, v in self.headers.items()}
+        merged.update({k.lower(): v for k, v in kwargs["headers"].items()})
+        sent.append(merged)
         return _FakeResponse({"code": 0})
 
     monkeypatch.setattr(requests.Session, "post", fake_post)
     client = energy_probe.DollinCloudClient(api_base="https://x.invalid", access_token="TOK")
     client._v1_request("/p", {}, include_access_token=True)
+    request = energy_probe.EndpointRequest("x", "/p", {})
+    with requests.Session() as http:
+        energy_probe.post_endpoint(http, "https://x.invalid", request, "TOK", timeout=5)
 
-    ours = energy_probe.build_headers("{}", "TOK")
-    for name in ("src", "appid", "language", "clienttype", "appvnum", "accessToken"):
-        assert ours[name] == sent["headers"][name], name
-    assert set(sent["headers"]) | {"Content-Type"} == SIGNED_HEADER_NAMES
+    theirs, ours = sent
+    assert set(ours) == set(theirs)
+    dynamic = {"random", "stamp", "deviceid", "sign", "reqid"}
+    for name in set(ours) - dynamic:
+        assert ours[name] == theirs[name], name
+    assert ours["user-agent"] == energy_probe._cloud.APP_USER_AGENT
 
 
 def test_sent_body_is_the_signed_bytes_with_the_app_key(tmp_path, cloud) -> None:
@@ -538,8 +557,47 @@ def test_region_mismatch_code_is_explained(tmp_path, cloud, capsys) -> None:
     summary = _summary(capsys.readouterr().out)
     block = summary.split("getSummaryDetail")[1].split("getHourInfoList")[0]
     assert "errorCode=3114016" in block
-    assert "other region" in block
+    assert (
+        "note: this host does not accept a token from this account's region; "
+        "with two EU hosts, one of them can be the wrong host"
+    ) in block
     assert "ok=no" in block
+
+
+def test_echoed_signature_is_redacted_in_the_summary(tmp_path, cloud, monkeypatch, capsys) -> None:
+    # A short signature is not caught by the long-id pattern, so only the
+    # signature secret can remove it.
+    monkeypatch.setattr(
+        energy_probe._cloud, "sign_v1", lambda _body, *, use_iot_key=False: ("zqsig", "1"),
+    )
+    cloud["energy"]["getEnergyLatest"] = _envelope(
+        {"zqsig": 1}, success=False, code=3014, msg="bad zqsig",
+    )
+
+    _run(tmp_path)
+
+    captured = capsys.readouterr()
+    assert "zqsig" not in captured.out + captured.err
+    block = _summary(captured.out).split("getEnergyLatest")[1].split("getTotalDetail")[0]
+    assert energy_probe.REDACTED in block
+    assert energy_probe.OTHER_KEY in block
+
+
+def test_unexpected_endpoint_error_does_not_stop_the_run(tmp_path, cloud, capsys) -> None:
+    cloud["energy"]["getEnergyLatest"] = UnicodeEncodeError("latin-1", SERIAL_1, 0, 1, SERIAL_1)
+    raw = tmp_path / "raw.json"
+
+    assert _run(tmp_path, "--save-raw", str(raw)) == 0
+
+    out = capsys.readouterr().out
+    assert SERIAL_1 not in _summary(out)
+    summary = _summary(out)
+    assert summary.count("getEnergyLatest: request failed: UnicodeEncodeError") == 2
+    assert "host #2 hbtapp-prod.mideaibp.com" in summary
+    assert summary.count("getStartDateForSn:") == 2
+    entries = json.loads(raw.read_text(encoding="utf-8"))["responses"]
+    assert len(entries) == 12
+    assert entries[0]["error"] == "request failed: UnicodeEncodeError"
 
 
 def test_signature_rejection_code_is_explained(tmp_path, cloud, capsys) -> None:
