@@ -19,7 +19,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -261,7 +275,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -503,7 +531,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -744,7 +786,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -985,7 +1041,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -1227,7 +1297,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -1469,7 +1553,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -1737,7 +1835,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2005,7 +2117,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2203,7 +2329,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2401,7 +2541,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2599,7 +2753,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2797,7 +2965,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3102,7 +3284,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3407,7 +3603,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3714,7 +3924,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4021,7 +4245,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4216,7 +4454,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4411,7 +4663,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4607,7 +4873,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4803,7 +5083,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5071,7 +5365,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5339,7 +5647,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5534,7 +5856,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5729,7 +6065,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5997,7 +6347,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6265,7 +6629,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6533,7 +6911,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6801,7 +7193,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7069,7 +7475,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7337,7 +7757,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7644,7 +8078,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7951,7 +8399,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8256,7 +8718,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8561,7 +9037,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8829,7 +9319,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -9097,7 +9601,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -9387,7 +9905,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -9677,7 +10209,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -9918,7 +10464,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10159,7 +10719,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10400,7 +10974,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10641,7 +11229,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10882,7 +11484,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -11123,7 +11739,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "standard",
@@ -11365,7 +11995,21 @@
    "repair_issued": false,
    "last_status_update": null,
    "last_status_source": null,
-   "last_energy_update": null
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   }
   },
   "protocol": {
    "resolved_profile": "standard",
