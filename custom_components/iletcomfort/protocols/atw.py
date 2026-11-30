@@ -31,6 +31,7 @@ from ..api import (
     STATUS_MODE_HEAT,
     STATUS_MODE_OFF,
     ITSSensors,
+    valid_u16_counter,
     ITSStatus,
 )
 from ..c3_basic import (
@@ -501,6 +502,10 @@ def apply_atw_hmi_params(
     if len(body) < ATW_HMI_PARAMS_MIN_LEN or body[0] != ATW_HMI_PARAMS_SUBTYPE:
         return status
     comp_total_run_hours = (body[4] << 8) | body[5]
+    # TOTAL_INCREASING sensor: 0 and 0xFFFF are not readings (#234). Keep the
+    # previous value, as the 0x10 energy counters do.
+    if not valid_u16_counter(comp_total_run_hours):
+        return status
     return dataclasses.replace(status, comp_total_run_hours=comp_total_run_hours)
 
 

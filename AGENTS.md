@@ -569,6 +569,8 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   report energy here. Run hours are 22, 850 and 168. Fan run hours (`body[48..49]`, not exposed) are
   0 on all three. No frame has shown `0xFFFF` or a wrap, and no app value confirms the energy unit.
   Do not add wrap tracking without such a capture; HA's own reset handling covers a real wrap.
+  The same filter applies to the ATW `0x0A` run hours (`apply_atw_hmi_params`): a raw `0` or
+  `0xFFFF` keeps the previous value.
 
 ### Entity routing (important)
 - Entities read **only domain-named `HeatPumpState` properties** (`protocols/base.py`), never

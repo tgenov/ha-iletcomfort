@@ -222,7 +222,7 @@ class ITSStatus:
     raw_body: bytes = field(default_factory=bytes, repr=False)
 
 
-def _valid_u16_counter(value: int) -> bool:
+def valid_u16_counter(value: int) -> bool:
     """Return whether a 16-bit ITS cumulative counter is a real reading (#234)."""
     return 0 < value < 0xFFFF
 
@@ -304,10 +304,10 @@ def decode_its_status(body: bytearray) -> ITSStatus:
         # or a spike in HA statistics (#234, #252). No real frame has shown a
         # wrap at 0xFFFF; HA's own reset handling covers one if it happens.
         total_kwh = (body[d + 43] << 8) | body[d + 44]
-        if _valid_u16_counter(total_kwh):
+        if valid_u16_counter(total_kwh):
             status.total_kwh = total_kwh
         comp_hours = (body[d + 45] << 8) | body[d + 46]
-        if _valid_u16_counter(comp_hours):
+        if valid_u16_counter(comp_hours):
             status.comp_total_run_hours = comp_hours
         status.fan_total_run_hours = (body[d + 47] << 8) | body[d + 48]
 
