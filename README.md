@@ -256,6 +256,7 @@ data:
 The integration refuses the action when:
 
 - the integration entry is not loaded;
+- the integration entry did not start the import yet (try again when the entry is loaded);
 - the start date is after the end date;
 - the end date is today or later (the hourly update covers today and the
   2 days before it);
@@ -278,13 +279,52 @@ an import is running, the new import starts after it. The action does
 not show errors that occur later. To see them, look at the log and at the
 `energy_history` block in the diagnostics.
 
+### See the state of the import
+
+When the import is on, the heat pump device has two diagnostic sensors.
+
+**Energy history status** shows the state of the import:
+
+| State | Meaning |
+|---|---|
+| Idle | The import waits for the next run. |
+| Running | The import reads the last 3 days again. |
+| Importing old days | The first import of the history (the backfill) is in progress. |
+| Error | The last run failed. The next run tries again. |
+| Stopped | The energy service refused the requests: code `3014` (signature), or `3114016` on all hosts (region). A repair issue tells you this. The import stops until you restart Home Assistant or reload the integration entry. |
+| Not running | The import cannot run. The `reason` attribute tells you why: `recorder_not_loaded` (the recorder is not loaded) or `no_serial` (the cloud did not send the serial of the unit). |
+
+The attributes of this sensor are:
+
+| Attribute | Meaning |
+|---|---|
+| Last imported old day (`last_backfill_day`) | The last old day that the import completed. |
+| Skipped days (`skipped_days`) | The number of old days that failed 3 times and were skipped. |
+| Last error type, Last error code (`last_error_kind`, `last_error_code`) | The type and the code of the last error. |
+| Reason (`reason`) | Why the import does not run, or why it skipped the old days (`no_start_date`, `start_date_unparsable`). |
+| Host (`host`) | The energy server that answered. |
+| Schedule (`schedule`) | Every hour (HA primary mode) or At setup only (phone app coexistence mode). |
+
+The history keeps only the state of this sensor, not its attributes, because
+the attributes change after each imported day. The sensor never shows energy
+values, the serial number or the token.
+
+**Energy history last success** shows the time of the last run without an
+error. It is unknown after each restart until the first good run, because
+Home Assistant does not keep this time.
+
+If you added the same heat pump with two accounts, only the entry that does the
+import (the first entry with the option on) gets these sensors.
+
 ### Turn off the import
 
 1. Go to **Settings → Devices & Services → iLetComfort Heat Pump**.
 2. Click **Configure**.
 3. Turn off **Import energy history**.
 
-The stored statistics stay. The integration forgets the import progress. If you turn on the
+The stored statistics stay. The integration forgets the import progress. The two
+energy history sensors become unavailable. Home Assistant keeps them so that your
+settings stay; you can delete them by hand. If you turn on the
 option again, the integration imports the full history again and replaces the
 stored hours.
 

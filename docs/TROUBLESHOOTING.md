@@ -252,6 +252,14 @@ phone app coexistence mode, the integration does not log in again: the import
 continues at the next restart or reload. Refer to
 [the "login war"](#2-heat-pump-keeps-dropping-offline-the-login-war).
 
+### Check the energy history sensors
+
+First look at the **Energy history status** sensor on the heat pump device
+(refer to [See the state of the import](../README.md#see-the-state-of-the-import)).
+Its state and its `last_error_kind`, `last_error_code` and `reason` attributes
+answer most questions. **Energy history last success** shows when the last good
+run ended. For more detail, read the diagnostics.
+
 ### Read the `energy_history` diagnostics
 
 Download diagnostics (see [section 3](#3-download-diagnostics-preferred)).
