@@ -669,7 +669,7 @@ def test_decode_push_energy_payload_hyundai_issue129():
 
 
 async def test_push_client_dispatches_0x04_energy_callback(hass, fake_paho):
-    received_energy: list[bytes] = []
+    received_energy: list[tuple[bytes, bool]] = []
     api = MagicMock()
     api.create_app_cert.return_value = _cert()
     client = ILetComfortPushClient(
@@ -678,7 +678,7 @@ async def test_push_client_dispatches_0x04_energy_callback(hass, fake_paho):
         region="eu",
         appliance_code="APPL1",
         on_status=lambda *_: None,
-        on_energy=received_energy.append,
+        on_energy=lambda body, retain: received_energy.append((body, retain)),
         on_connected_change=lambda *_: None,
     )
     await client.async_start()
@@ -687,10 +687,17 @@ async def test_push_client_dispatches_0x04_energy_callback(hass, fake_paho):
     msg.payload = json.dumps(
         {"messageType": "status", "data": {"commandHex": HYUNDAI_MQTT_0X04_HEX}}
     ).encode()
+    msg.retain = False
+    client._on_message(client._mqtt, None, msg)
+    # paho 1.6 gives the retain flag as an int.
+    msg.retain = 1
+    client._on_message(client._mqtt, None, msg)
+    # An unknown flag counts as not retained.
+    msg.retain = None
     client._on_message(client._mqtt, None, msg)
 
-    assert len(received_energy) == 1
-    assert received_energy[0][0] == 0x04
+    assert [retain for _, retain in received_energy] == [False, True, False]
+    assert received_energy[0][0][0] == 0x04
     await client.async_stop()
 
 

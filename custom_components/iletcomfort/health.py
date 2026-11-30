@@ -370,9 +370,6 @@ class AcquisitionHealthStateMachine:
         received_at: datetime | None = None,
     ) -> tuple[AcquisitionTransition, ITSStatus]:
         """Apply a pushed 0x01 status frame while retaining cached sensors/subtypes."""
-        if received_at is not None:
-            self._status_received_at = received_at
-            self._status_source = "push"
         adapter = get_adapter(sn8)
         self._health = replace(
             self._health,
@@ -386,6 +383,9 @@ class AcquisitionHealthStateMachine:
                 status,
             )
 
+        if received_at is not None:
+            self._status_received_at = received_at
+            self._status_source = "push"
         decoded_status = adapter.decode_status(status)
         raw_frames = dict(cached_state.raw_frames)
         if decoded_status.raw_body:
@@ -419,7 +419,11 @@ class AcquisitionHealthStateMachine:
         cached_state: HeatPumpState | None,
         received_at: datetime | None = None,
     ) -> AcquisitionTransition:
-        """Apply an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129)."""
+        """Apply an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).
+
+        ``received_at`` is None for a retained (broker replay) frame: the
+        values apply, but the Last Energy Update time does not change.
+        """
         adapter = get_adapter(sn8)
         self._health = replace(
             self._health,

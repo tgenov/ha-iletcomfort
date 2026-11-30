@@ -144,10 +144,15 @@ changes. The integration reads these flags from it:
 | **DHW Active** (binary sensor) | The unit heats the hot water tank now (for example during disinfection). This is the operation, not the DHW on/off setting. Unknown until the first energy frame arrives. |
 | **Last Energy Update** (diagnostic) | When the last energy frame arrived. |
 
-**Fault codes.** The unit sends a status frame when a fault starts and when it
-clears. **Error Code** and **Error** show the fault (for example `69` = panel
-`E8`, water flow fault). Some faults, such as E8, clear without help after
-about 5 minutes, so the fault can show for a short time only.
+**Fault codes.** **Error Code** and **Error** show the fault code from the
+status frame (for example `69` = panel `E8`, water flow fault). In phone app
+mode the value changes only when a status frame arrives. On one unit (#129) a
+status frame arrived when an E8 fault started and another when it cleared. This
+was seen only once, and the official app was opened near that time, so it is
+not known if every unit sends a frame for each fault. Some faults, such as E8,
+clear without help after about 5 minutes, so the fault can show for a short
+time only. Limit: when the unit is in **Auto** mode, the status frame does not
+match the decoded layout, and the error code shows `0`.
 
 **How old is a value?** The **Last Status Update** diagnostic sensor (all
 models) shows when the last status frame arrived. Its `source` attribute is

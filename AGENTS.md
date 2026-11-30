@@ -227,7 +227,10 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - ATW reads `error_code` from `body[23]` only when the frame matches the C3 basic layout, else 0.
   It is 0 in every corpus capture. #129 (Hyundai HPSI-Split) pushed `0x45` (69 = panel E8, water flow
   fault) and then `0x00` five minutes later (corpus cases `atw_hyundai_25byte_e8_*_push_issue129`).
-  Before #129 the ATW dialect forced it to 0, so the fault never showed.
+  Before #129 the ATW dialect forced it to 0, so the fault never showed. Known limit:
+  `decode_c3_basic` returns None in Auto mode (`[4]` not 2/3), so `error_code` stays 0 in Auto mode,
+  also when the unit has a fault. Do not decode `[23]` without a C3 basic match until a capture
+  confirms the layout in Auto mode.
 - ATW sets `comp_running=None` (no confirmed running signal in any 0x01 layout; only 0x10 sets it).
 - `decode_atw_status(body)` implements this. Uncertain HVAC mode/action is left conservative — validate
   on hardware before adding.

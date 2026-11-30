@@ -839,21 +839,25 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """Marshal a status push from paho's thread onto the event loop."""
         self.hass.loop.call_soon_threadsafe(self._apply_push_status, status)
 
-    def _push_energy_threadsafe(self, energy_body: bytes) -> None:
+    def _push_energy_threadsafe(self, energy_body: bytes, retain: bool = False) -> None:
         """Marshal a subtype-0x04 energy push from paho's thread onto the event loop."""
-        self.hass.loop.call_soon_threadsafe(self._apply_push_energy, energy_body)
+        self.hass.loop.call_soon_threadsafe(self._apply_push_energy, energy_body, retain)
 
     def _push_connected_threadsafe(self, connected: bool) -> None:
         self.hass.loop.call_soon_threadsafe(self._apply_push_connected, connected)
 
-    def _apply_push_energy(self, energy_body: bytes) -> None:
-        """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129)."""
+    def _apply_push_energy(self, energy_body: bytes, retain: bool = False) -> None:
+        """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).
+
+        A retained frame is a broker replay, not a new frame from the unit:
+        its values are applied, but it does not set the receive time.
+        """
         transition = self.health_machine.on_push_energy(
             energy_body,
             sn8=self.sn8,
             now=time.monotonic(),
             cached_state=self.data,
-            received_at=dt_util.utcnow(),
+            received_at=None if retain else dt_util.utcnow(),
         )
         self._apply_transition(transition)
 

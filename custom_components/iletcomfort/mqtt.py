@@ -56,7 +56,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 StatusCallback = Callable[[ITSStatus], None]
-EnergyCallback = Callable[[bytes], None]
+# (0x04 body, MQTT retain flag). A retained frame is a broker replay (#129).
+EnergyCallback = Callable[[bytes, bool], None]
 ConnectedCallback = Callable[[bool], None]
 
 _HEX_FRAME = re.compile(r"(?:[0-9a-fA-F]{2}){1,512}")
@@ -94,6 +95,13 @@ def _extract_push_frame(payload: str) -> tuple[int, bytearray] | None:
         return None
 
 
+def _message_retain(msg: object) -> bool | None:
+    """Return the MQTT retain flag of ``msg``, or None when it is not known."""
+    # paho 2.x gives a bool, paho 1.6 an int (0/1); return True/False for both.
+    raw_retain = getattr(msg, "retain", None)
+    return bool(raw_retain) if isinstance(raw_retain, (bool, int)) else None
+
+
 def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
     """Debug-log a push frame that the integration decodes and applies.
 
@@ -105,9 +113,7 @@ def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
     """
     if not _LOGGER.isEnabledFor(logging.DEBUG):
         return
-    # paho 2.x gives a bool, paho 1.6 an int (0/1); log True/False for both.
-    raw_retain = getattr(msg, "retain", None)
-    retain = bool(raw_retain) if isinstance(raw_retain, (bool, int)) else None
+    retain = _message_retain(msg)
     try:
         message = json.loads(payload)
         data = message.get("data") if isinstance(message, dict) else None
@@ -283,7 +289,7 @@ class MqttBrokerTransport:
             energy_body = decode_push_energy_payload(payload)
             if energy_body is not None and self._on_energy is not None:
                 _log_handled_push_frame("energy", msg, payload)
-                self._on_energy(energy_body)
+                self._on_energy(energy_body, _message_retain(msg) is True)
                 return
             try:
                 message = json.loads(payload)

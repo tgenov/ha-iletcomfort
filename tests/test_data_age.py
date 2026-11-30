@@ -211,6 +211,56 @@ async def test_diagnostics_show_the_frame_receive_times(hass: HomeAssistant) -> 
     ).state
 
     result = await async_get_config_entry_diagnostics(hass, coord.entry)
-    assert result["coordinator"]["last_status_update"] == T_POLL.isoformat()
-    assert result["coordinator"]["last_status_source"] == "poll"
-    assert result["coordinator"]["last_energy_update"] == T_ENERGY.isoformat()
+    block = result["coordinator"]
+    for key in ("last_status_update", "last_status_source", "last_energy_update"):
+        assert isinstance(block[key], str) and block[key], key
+    # Populated ISO 8601 values that parse back to the stamped times.
+    assert datetime.fromisoformat(block["last_status_update"]) == T_POLL
+    assert datetime.fromisoformat(block["last_energy_update"]) == T_ENERGY
+    assert block["last_status_source"] == "poll"
+
+
+def test_dropped_status_push_leaves_the_stamps_unchanged() -> None:
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8=SN8
+    )
+    polled = _poll(sm, T_POLL)
+    # No cached snapshot: the push is not applied, so it must not be stamped.
+    dropped, _ = sm.on_push_status(
+        decode_its_status(bytearray(STATUS_E8_SET)),
+        sn8=SN8,
+        now=1.0,
+        cached_state=None,
+        received_at=T_PUSH,
+    )
+    assert dropped.state is None
+    later = sm.on_push_energy(
+        ENERGY_IDLE, sn8=SN8, now=2.0, cached_state=polled, received_at=T_ENERGY
+    ).state
+    assert later is not None
+    assert later.last_status_update == T_POLL
+    assert later.last_status_source == "poll"
+
+
+async def test_retained_energy_push_applies_values_without_a_new_time(
+    hass: HomeAssistant,
+) -> None:
+    coord = setup_coordinator(hass, OPERATION_MODE_PHONE_APP, SN8)
+    with patch(
+        "custom_components.iletcomfort.coordinator.dt_util.utcnow",
+        return_value=T_ENERGY,
+    ):
+        coord._apply_push_energy(ENERGY_IDLE, retain=False)
+    assert coord.data.last_energy_update == T_ENERGY
+
+    replay = bytearray(ENERGY_IDLE)
+    replay[1] = 0x14  # DHW + IBH
+    with patch(
+        "custom_components.iletcomfort.coordinator.dt_util.utcnow",
+        return_value=T_PUSH,
+    ):
+        coord._apply_push_energy(bytes(replay), retain=True)
+    # The broker replay is applied, but it is not a new frame from the unit.
+    assert coord.data.ibh_running is True
+    assert coord.data.dhw_active is True
+    assert coord.data.last_energy_update == T_ENERGY
