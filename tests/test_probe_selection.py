@@ -89,6 +89,8 @@ ENERGY_0X04 = bytes([0x04, 0x00, 0, 0, 0x03, 0xE8, 0, 0, 0x0B, 0xB8, 0x0A])
 # main @ 67082de before the #110 close-out refactor.
 EXPECTED_ALL_OK: dict[str, list[str]] = {
     "atw_italtherm_25byte_issue22": ["silent", "eco"],
+    "atw_hyundai_25byte_e8_fault_push_issue129": ["silent", "eco"],
+    "atw_hyundai_25byte_e8_cleared_push_issue129": ["silent", "eco"],
     "atw_galmet_27byte_placeholder_issue38": ["unit", "hmi", "silent", "eco"],
     "atw_nordis_27byte_with_0x10_and_0x0a_issue120_132": [
         "unit", "hmi", "silent", "eco",
@@ -350,6 +352,8 @@ def test_options_flow_without_loaded_coordinator_does_not_offer() -> None:
 # Diagnostics atw_0x02_placeholder per corpus capture (None = not applicable).
 EXPECTED_PLACEHOLDER_FLAG: dict[str, bool | None] = {
     "atw_italtherm_25byte_issue22": None,
+    "atw_hyundai_25byte_e8_fault_push_issue129": None,
+    "atw_hyundai_25byte_e8_cleared_push_issue129": None,
     "atw_galmet_27byte_placeholder_issue38": True,
     "atw_nordis_27byte_with_0x10_and_0x0a_issue120_132": True,
     "atw_nordis_75byte_active_schedule_issue120": True,

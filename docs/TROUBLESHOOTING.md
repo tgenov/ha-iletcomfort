@@ -66,6 +66,11 @@ every 15 minutes while idle, with a 45-minute missed-cycle tolerance).
 Air-to-water units (`sn8 171H120F`) don't publish status on a schedule, only
 when something changes, so for them availability follows the MQTT connection
 alone, and values may go a long time between updates while the unit is idle.
+Use the **Last Status Update** diagnostic sensor to see the age of the DHW tank
+temperature, the setpoints and the fault code. Use **Last Energy Update** for
+the energy counters, **IBH Running** and **DHW Active**. These two binary
+sensors come only from the push frames, so they are unknown until the first
+push frame arrives.
 Live compressor, flow and water temperatures need **HA is the primary client**
 mode. If
 Home Assistant stays running until the certificate nears its X.509 expiry, it

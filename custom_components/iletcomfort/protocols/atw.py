@@ -9,8 +9,10 @@ C3BasicBody layout (see ``c3_basic.py``):
   byte[8]  DHW setpoint in °C (direct value).
   byte[22] DHW tank current temp in °C (direct value, routed to th_temp);
            unavailable when byte[2] lacks the 0x04 DHW capability (#138).
-  byte[23] error_code (byte[24] is a flags byte, see c3_basic.py; byte[24..]
-           are not an error code).
+  byte[23] error_code, decoded only when the frame matches the C3 basic
+           layout (#129: 0x45 = 69 = panel E8 on a Hyundai HPSI-Split, then
+           0x00 five minutes later). byte[24] is a flags byte, see c3_basic.py;
+           byte[24..] are not an error code.
 
 ``comp_running`` / ``comp_frq`` / cumulative counters / pressures are None in
 0x01 and overlaid from subtype 0x10 / 0x0A / MQTT 0x04 when supported.
@@ -154,12 +156,18 @@ ATW_SILENT_FULL_LEN = 7
 # ATW MQTT unsolicited subtype 0x04 ("C3EnergyBody", issue #129)
 ATW_ENERGY_NOTIFY_SUBTYPE = 0x04
 ATW_ENERGY_NOTIFY_MIN_LEN = 11
+ATW_ENERGY_NOTIFY_FLAGS_INDEX = 1
+ATW_ENERGY_FLAG_DHW = 0x04
+ATW_ENERGY_FLAG_TBH = 0x08
+ATW_ENERGY_FLAG_IBH = 0x10
 
 
 @dataclasses.dataclass(frozen=True)
 class AtwFeatureStatus:
-    """ATW Silent / ECO state from subtypes 0x05 and 0x07 (``ITSStatus.atw``, #139/#188).
+    """ATW feature state (``ITSStatus.atw``).
 
+    Silent / ECO come from subtypes 0x05 and 0x07 (#139/#188). The operation
+    flags come from the MQTT 0x04 push ``body[1]`` (``C3EnergyBody``, #129).
     ``None`` means no frame reported the field. ``ITSStatus.atw`` is ``None``
     while every field is ``None``.
     """
@@ -169,6 +177,14 @@ class AtwFeatureStatus:
     silent_super_selected: bool | None = None  # raw bit 3 (retained even when OFF)
     eco_mode: bool | None = None
     eco_timer: bool | None = None
+    # MQTT 0x04 body[1] (midea-local C3EnergyBody status byte): 0x01 heating,
+    # 0x02 cooling, 0x04 DHW, 0x08 TBH, 0x10 IBH. The raw byte is kept for
+    # diagnostics. The 0x01/0x02 bits are not decoded: it is not known if they
+    # show heating demand or compressor operation (#129). IBH (0x10) goes to
+    # ``ITSStatus.ibh_running``.
+    operation_flags: int | None = None
+    dhw_active: bool | None = None
+    tbh_running: bool | None = None  # never observed set on hardware
 
 
 _NO_ATW_FEATURES = AtwFeatureStatus()
@@ -215,6 +231,9 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
     # ATW subtype 0x01 never carries cumulative energy, compressor run hours,
     # compressor frequency, EXV or refrigerant pressures: they keep the
     # ITSStatus default None until 0x10 / 0x0A / MQTT 0x04 overlay them.
+    # Only the MQTT 0x04 push carries an IBH signal on ATW (#129): unknown
+    # until one arrives, never False.
+    status.ibh_running = None
     body_len = len(body)
 
     if body_len <= ATW_DHW_TANK_TEMP_INDEX:
@@ -229,6 +248,11 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
 
     basic = decode_c3_basic(body)
     status.c3_basic = basic
+    if basic is not None:
+        # body[23] is the C3 basic error code (midea-local C3BasicBody). It
+        # is 0 in every corpus capture; #129 shows 69 (E8) set, then cleared.
+        # Without a C3 basic match there is no evidence for body[23].
+        status.error_code = basic.error_code
     # A C3 basic unit without DHW (cap_dhw False) still fills body[22] with a
     # non-reading (#138: 0xf1 = 241 °C; #47/#123/#139: constant 0x19), so the
     # tank is unavailable. Without a C3 match there is no capability evidence.
@@ -523,8 +547,15 @@ def apply_atw_energy_notify(
     total_thermal = (body[6] << 24) | (body[7] << 16) | (body[8] << 8) | body[9]
     if valid_energy_counter(total_thermal):
         status_updates["total_thermal_kwh"] = total_thermal
-    if status_updates:
-        status = dataclasses.replace(status, **status_updates)
+    flags = body[ATW_ENERGY_NOTIFY_FLAGS_INDEX]
+    status_updates["ibh_running"] = bool(flags & ATW_ENERGY_FLAG_IBH)
+    status = dataclasses.replace(status, **status_updates)
+    status = _replace_atw_features(
+        status,
+        operation_flags=flags,
+        dhw_active=bool(flags & ATW_ENERGY_FLAG_DHW),
+        tbh_running=bool(flags & ATW_ENERGY_FLAG_TBH),
+    )
 
     outdoor = _atw_unit_s8(body[10])
     if sensors is not None and outdoor is not None:
@@ -1064,6 +1095,13 @@ class AtwAdapter:
             ),
             fast_dhw=EntitySupport(
                 exists=fast_dhw, possible=c3_possible, available=control, writable=fast_dhw
+            ),
+            # The 0x04 push is the only source; it arrives only while the
+            # session listens for MQTT push frames (#129).
+            push_operation=EntitySupport(
+                exists=ctx.receives_push,
+                possible=ctx.receives_push,
+                available=ctx.receives_push,
             ),
         )
 

@@ -26,11 +26,14 @@ class ViewContext:
     profile-gated) observation that a KJRH-120L unit has a Zone 1.
     ``writes_allowed`` is False in phone app coexistence mode, where the
     session refuses every write (#266); the projections then show state only.
+    ``receives_push`` is True when the session listens for MQTT push frames
+    (phone app coexistence mode). Only then can the ATW 0x04 frame arrive.
     """
 
     c3_basic_control: bool = False
     kjrh120l_zone1_latched: bool = False
     writes_allowed: bool = True
+    receives_push: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,6 +78,9 @@ class EntityCapabilities:
     # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint
     # and Zone 1 Target.
     kjrh120l_zone1: EntitySupport = UNSUPPORTED
+    # Read-only entities fed only by the MQTT 0x04 push (#129): DHW Active and
+    # Last Energy Update.
+    push_operation: EntitySupport = UNSUPPORTED
     profile_settled: bool = True
 
     def widen_possible(self, other: EntityCapabilities) -> EntityCapabilities:

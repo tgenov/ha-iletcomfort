@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 import requests
 
 from .api import (
@@ -319,6 +320,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             kjrh120l_zone1_latched=self.kjrh120l_zone1_capable,
             # Phone app coexistence mode refuses every write (#266).
             writes_allowed=self.session.policy.allows_writes,
+            # Only phone app mode listens for MQTT push frames (0x04, #129).
+            receives_push=self._push_enabled,
         )
 
     @property
@@ -440,6 +443,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             status: ITSStatus = await self.hass.async_add_executor_job(
                 self.client.query_status, self.appliance_code, sn8,
             )
+            status_received_at = dt_util.utcnow()
             self._apply_transition(
                 self.health_machine.record_query_result("status", succeeded=True),
                 publish=False,
@@ -450,6 +454,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             if cached is None:
                 raise
             status = cached.status
+            status_received_at = None
             self._apply_transition(
                 self.health_machine.record_query_result(
                     "status", succeeded=False, error=err
@@ -546,6 +551,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             status=status,
             sensors=sensors,
             raw_frames=raw_frames,
+            status_received_at=status_received_at,
         )
         self._apply_transition(transition, publish=False)
         assert transition.state is not None
@@ -833,20 +839,25 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """Marshal a status push from paho's thread onto the event loop."""
         self.hass.loop.call_soon_threadsafe(self._apply_push_status, status)
 
-    def _push_energy_threadsafe(self, energy_body: bytes) -> None:
+    def _push_energy_threadsafe(self, energy_body: bytes, retain: bool = False) -> None:
         """Marshal a subtype-0x04 energy push from paho's thread onto the event loop."""
-        self.hass.loop.call_soon_threadsafe(self._apply_push_energy, energy_body)
+        self.hass.loop.call_soon_threadsafe(self._apply_push_energy, energy_body, retain)
 
     def _push_connected_threadsafe(self, connected: bool) -> None:
         self.hass.loop.call_soon_threadsafe(self._apply_push_connected, connected)
 
-    def _apply_push_energy(self, energy_body: bytes) -> None:
-        """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129)."""
+    def _apply_push_energy(self, energy_body: bytes, retain: bool = False) -> None:
+        """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).
+
+        A retained frame is a broker replay, not a new frame from the unit:
+        its values are applied, but it does not set the receive time.
+        """
         transition = self.health_machine.on_push_energy(
             energy_body,
             sn8=self.sn8,
             now=time.monotonic(),
             cached_state=self.data,
+            received_at=None if retain else dt_util.utcnow(),
         )
         self._apply_transition(transition)
 
@@ -857,6 +868,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             sn8=self.sn8,
             now=time.monotonic(),
             cached_state=self.data,
+            received_at=dt_util.utcnow(),
         )
         if transition.publish_state:
             self._observe_kjrh120l_zone1(decoded_status)

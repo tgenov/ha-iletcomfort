@@ -10,6 +10,7 @@ decoded status/sensors fields, and the entry/coordinator context. See
 from __future__ import annotations
 
 from dataclasses import asdict, is_dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -56,6 +57,10 @@ def _sensors_temperature_scan(raw_body: bytes) -> dict[int, float | None]:
         )
         for i, raw_byte in enumerate(raw_body)
     }
+
+
+def _isoformat(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
 
 
 def _format_hex(raw: bytes) -> str:
@@ -153,6 +158,17 @@ async def async_get_config_entry_diagnostics(
             "status_degraded": health.status_degraded,
             "sensors_degraded": health.sensors_degraded,
             "repair_issued": health.repair_issued,
+            # Frame receive times (#129): how old the 0x01 status values and
+            # the MQTT 0x04 values are.
+            "last_status_update": _isoformat(
+                state.last_status_update if state is not None else None
+            ),
+            "last_status_source": (
+                state.last_status_source if state is not None else None
+            ),
+            "last_energy_update": _isoformat(
+                state.last_energy_update if state is not None else None
+            ),
         },
         "protocol": {
             "resolved_profile": adapter.profile.value,
