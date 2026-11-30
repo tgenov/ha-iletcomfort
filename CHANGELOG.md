@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.7](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.6...v0.41.7) (2026-11-30)
+
+
+### Bug Fixes
+
+* keep availability on polling and gate push-only data on the MQTT link ([#315](https://github.com/tgenov/ha-iletcomfort/issues/315)) ([#338](https://github.com/tgenov/ha-iletcomfort/issues/338)) ([425a527](https://github.com/tgenov/ha-iletcomfort/commit/425a527a99b139c6dbdd0862c107acf2e4bec01d))
+
 ## [0.41.6](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.5...v0.41.6) (2026-11-30)
 
 
