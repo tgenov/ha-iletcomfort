@@ -140,12 +140,23 @@ class AcquisitionHealthStateMachine:
         """Return the overlay context for a snapshot build (#314).
 
         None in phone app mode, which keeps the merge rules from before #314.
+
+        Only a latched counter source reaches the overlay (#344). Until the
+        source latches (an unlatched "push" candidate, or no decision yet),
+        the overlay sees "undecided": no counters from 0x04. Otherwise a
+        retained 0x04 replay could publish counters that a later confirmed
+        0x10 source replaces with lower ones.
         """
         if not self._regular_polling:
             return None
+        source: CounterSource = (
+            self._counter_source
+            if self._counter_source_latched and self._counter_source is not None
+            else "undecided"
+        )
         return OverlayContext(
             regular_polling=True,
-            counter_source=self._counter_source,
+            counter_source=source,
             reused_subtypes=self._reused_subtypes,
             energy_flags_stale=self._energy_flags_stale,
         )

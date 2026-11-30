@@ -178,8 +178,10 @@ user to do hard work — re-read the whole thread and check the new signal again
     | not asked this poll, undecided | `push` | once a *live* `0x04` arrived |
 
     `poll`: `0x04` sets only its flags, and t4 only when the `0x10` frame has no t4. `push`: `0x10`
-    sets no counters. `undecided`: no `0x04` counters. Phone app mode passes no context and keeps
-    the rule before #314 (the newest `0x04` counters win). An invalid or short optional reply
+    sets no counters. `undecided`: no `0x04` counters. Only a latched source reaches the overlay
+    (#344): until the source latches, the overlay sees `undecided`, so a retained `0x04` replay
+    never publishes counters that a later confirmed `0x10` could lower. Phone app mode passes no
+    context and keeps the rule before #314 (the newest `0x04` counters win). An invalid or short optional reply
     before any valid one disables that probe for the session, like an `ApiError`. A restart can
     pick the other source; both are the unit's own counters.
   - **Reused frames:** when `0x10` is confirmed and a poll does not ask for it (its `0x02` was not a
