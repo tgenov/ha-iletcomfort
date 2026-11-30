@@ -12,7 +12,10 @@ that has the shape of the #265 responses. The windows are built as the sync
 builds them (``RequestWindow.local_day(day, rule.tz)``). The tests pin what
 each candidate does, so they stay correct when #281 selects one.
 
-A ``--day 2026-03-29`` run decides: 24 labels mean FIXED, 23 labels mean DST.
+A ``--day 2026-03-29`` run decides: 23 labels mean DST. 24 labels mean FIXED
+only if the ``02:00`` value is real energy from a unit that ran that night
+(a DST vendor can fill the missing hour with a zero); otherwise the run is
+inconclusive.
 """
 
 from __future__ import annotations

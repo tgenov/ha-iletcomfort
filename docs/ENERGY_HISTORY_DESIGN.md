@@ -307,13 +307,32 @@ constants in `energy_sync.py`:
 Steps:
 
 1. Get a `--day 2026-03-29` run from a unit with history before April (#281).
-   24 labels: choose `CANDIDATE_RULE_FIXED_UTC1`. 23 labels: choose
-   `CANDIDATE_RULE_EUROPE_WARSAW`.
+   - 23 labels: choose `CANDIDATE_RULE_EUROPE_WARSAW`.
+   - 24 labels: choose `CANDIDATE_RULE_FIXED_UTC1` only if the `02:00` hour has
+     real energy (non-zero and close to the hours next to it) from a unit that
+     ran that night. A vendor clock with DST can fill the missing spring hour
+     with a zero. The app's hourly chart for that day shows the `02:00` bar.
+   - Otherwise the run is inconclusive. Get another unit or another check.
 2. Set `LABEL_TIME_RULE` to that candidate and remove the TODO.
-3. Update `test_the_time_rule_has_no_default` in `tests/test_energy_sync.py`
-   and the tests that assert `LABEL_TIME_RULE is None`.
+3. Update the tests that assert `LABEL_TIME_RULE is None`:
+   - `test_the_time_rule_has_no_default` in `tests/test_energy_sync.py`;
+   - `tests/test_energy_sync_integration.py` (around line 82);
+   - `tests/test_energy_history_sensors.py` (around line 147, and the
+     docstrings at lines 6 and 146).
+
+   `test_no_time_rule_means_no_sync` in `tests/test_energy_sync.py` patches
+   `None` itself and can stay.
 4. Merge the docs PR #292 after you remove its two
    `<!-- REMOVE when LABEL_TIME_RULE is set (#281) -->` notes.
 
-Note: with the FIXED rule, the diagnostics `time_zone` shows `Etc/GMT-1`. That
-zone is UTC+1, not UTC−1.
+Notes:
+
+- With the FIXED rule, the diagnostics `time_zone` shows `Etc/GMT-1`. That
+  zone is UTC+1, not UTC−1.
+- With the Europe/Warsaw rule, the autumn change day has one hour without a
+  point and no parse issue, so diagnostics show nothing. If the vendor merges
+  the repeated hour into one label, its energy is still in the sum.
+- `hacs.json` raises the minimum to Home Assistant 2025.11.0. HACS then stops
+  offering updates to users on older versions. Say "Requires Home Assistant
+  2025.11.0" in the release notes (use a `BREAKING CHANGE` footer when you
+  squash-merge).
