@@ -10,9 +10,10 @@ and the Home Assistant (HA) version findings. The epic is #275.
 | `energy_history.py` | Converts the `data` object of `getHourInfoList` / `getAllInfoList` (`DAY`) into `EnergyPoint(start_utc, metric, category, kwh)`. `parse_hourly(data, window, rule)`, `parse_daily(data, first_day, last_day, rule)`, `merge_results`, `RequestWindow`, `first_instant_of_day`. | None (stdlib only) |
 | `energy_statistics.py` | `statistic_id`, `plan_rows`, `plan_reimport`, `build_metadata` (low-level: `reimport_delta`, `rebase_following`). | Only in `detect_metadata_form` / `_version_dependent_fields`, and types under `TYPE_CHECKING` |
 
-## Decisions that are still open
+## Decisions from the `--checks` results (#281)
 
-These decisions need the `--checks` results (#281). The code does not decide them.
+The items marked **decided** use the first `--checks` results. The code does not decide the
+other items yet.
 
 - **Time zone and label position.** The caller must give a `TimeRule`. There is
   no default. The candidates are `TimeRule.local_start(tz)`,
@@ -30,22 +31,23 @@ These decisions need the `--checks` results (#281). The code does not decide the
   lost on each DST day: in autumn the next hour gets the later value with a
   `DUPLICATE` issue, and in spring the label `02` does not exist. The
   `--checks` results must show which layout the vendor uses.
-- **Thermal field.** The parser keeps the three fields as three metrics:
-  `thermal_all_produce` (`allEnergyProduce`), `thermal_produce`
-  (`energyProduce`) and `thermal_reproduce` (`energyReProduce`). The name
-  `energyReProduce` may mean renewable (ambient) heat, not produced heat. The
-  sync chooses which metrics become statistics. Their statistic ID tokens are
-  **PROVISIONAL**: `statistic_id` refuses them unless `allow_provisional=True`.
-  #278 must not write a thermal statistic before #281 answers this.
+- **Thermal field (decided, #281).** The parser keeps the three fields as three
+  metrics: `thermal_all_produce` (`allEnergyProduce`), `thermal_produce`
+  (`energyProduce`) and `thermal_reproduce` (`energyReProduce`). The first
+  `--checks` run (#265, `17100003`) showed that `allEnergyProduce` is always
+  `energyProduce` + `energyReProduce` (96 of 96 hourly and 120 of 120 daily
+  points). `allEnergyProduce` is therefore the thermal total, and it is the only
+  thermal metric that #278 imports. `energyReProduce` is often zero and is
+  probably the renewable (ambient) heat. The two parts stay **PROVISIONAL**:
+  `statistic_id` refuses them unless `allow_provisional=True`.
 - **Label layout.** Is it `day 00:00` to `day 23:00`, or `day 01:00` to
   `day+1 00:00`? Under an end-of-hour rule the parser accepts both. The label
   `24:00:00` is refused (`BAD_LABEL`); add it if the vendor uses it.
-- **Statistic ID token of thermal energy.** The tokens are in
+- **Statistic ID token of thermal energy (decided).** The tokens are in
   `METRIC_ID_TOKENS` / `CATEGORY_ID_TOKENS`, separate from the enum values. A
-  golden test lists every ID string. The thermal tokens (for example
-  `..._thermal_produce_heat`, not the `..._thermal_heat` of the epic) are
-  provisional. Statistic IDs are permanent, so #278 must fix the thermal
-  token before the first write.
+  golden test lists every ID string. The thermal total has the token `thermal`
+  (`..._thermal_heat`, as in the epic). Statistic IDs are permanent, so do not
+  change a token after the first write.
 
 ## Parser rules
 
