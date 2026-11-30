@@ -13,6 +13,7 @@ import logging
 import subprocess
 import sys
 import textwrap
+import traceback
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -660,19 +661,52 @@ def test_default_size_cap_is_five_mebibytes() -> None:
     assert energy_cloud.MAX_RESPONSE_BYTES == 5 * 1024 * 1024
 
 
-def test_error_while_reading_the_body_is_a_transport_error() -> None:
+def _broken_response(error: Exception) -> FakeResponse:
     class Broken(FakeResponse):
         def iter_content(self, chunk_size: int = 1, decode_unicode: bool = False):
-            raise requests.exceptions.ChunkedEncodingError("cut")
-            yield b""  # pragma: no cover
+            yield b'{"success":'
+            raise error
 
-    response = Broken(_envelope(data={}))
+    return Broken(_envelope(data={}))
+
+
+READ_FAILURES = [
+    requests.exceptions.ChunkedEncodingError("cut"),
+    requests.ConnectionError("reset"),
+    requests.ReadTimeout("slow"),
+]
+
+
+@pytest.mark.parametrize("error", READ_FAILURES)
+def test_read_failure_moves_to_the_next_host(error) -> None:
+    response = _broken_response(error)
+    session = FakeSession({EU_HOST_1: [response], EU_HOST_2: [_envelope(data={"e": 5})]})
+    client = _client(session, REGION_EU)
+
+    assert client.get_energy_latest(SERIAL) == {"e": 5}
+    assert session.hosts_called() == [EU_HOST_1, EU_HOST_2]
+    assert client.active_host == EU_HOST_2
+    assert response.closed
+
+
+@pytest.mark.parametrize("error", READ_FAILURES)
+def test_read_failure_on_the_last_host_is_a_transport_error(error) -> None:
+    response = _broken_response(error)
+    session = FakeSession({US_HOST: [response]})
+
+    with pytest.raises(EnergyTransportError):
+        _client(session, REGION_US).get_energy_latest(SERIAL)
+    assert session.hosts_called() == [US_HOST]
+    assert response.closed
+
+
+def test_content_decoding_error_does_not_fall_back() -> None:
+    response = _broken_response(requests.exceptions.ContentDecodingError("gzip"))
     session = FakeSession({EU_HOST_1: [response], EU_HOST_2: [_envelope(data={})]})
 
     with pytest.raises(EnergyTransportError):
         _client(session, REGION_EU).get_energy_latest(SERIAL)
     assert session.hosts_called() == [EU_HOST_1]
-    assert response.closed
 
 
 def test_successful_response_is_closed() -> None:
@@ -719,6 +753,13 @@ def test_logs_and_errors_never_contain_secrets(caplog) -> None:
         {EU_HOST_1: [_envelope(3114016)], EU_HOST_2: [_envelope(3114016)]},
         {EU_HOST_1: [requests.ConnectionError(f"{SERIAL} {TOKEN}")],
          EU_HOST_2: [FakeResponse(content=f"bad {SERIAL}".encode())]},
+        {EU_HOST_1: [requests.ConnectionError(f"{SERIAL} {TOKEN}")],
+         EU_HOST_2: [requests.ReadTimeout(f"{SERIAL} {TOKEN}")]},
+        {EU_HOST_1: [requests.TooManyRedirects(f"{SERIAL} {TOKEN}")],
+         EU_HOST_2: [_envelope(data={})]},
+        {EU_HOST_1: [_broken_response(requests.ConnectionError(f"{SERIAL} {TOKEN}"))],
+         EU_HOST_2: [_broken_response(requests.exceptions.ContentDecodingError(
+             f"{SERIAL} {TOKEN}"))]},
     ]
     texts: list[str] = []
     signatures: list[str] = []
@@ -727,7 +768,7 @@ def test_logs_and_errors_never_contain_secrets(caplog) -> None:
         try:
             _client(session, REGION_EU).fetch(EnergyQuery.hour_info(SERIAL, DAY))
         except EnergyCloudError as err:
-            texts.extend([str(err), repr(err)])
+            texts.extend([str(err), repr(err), "".join(traceback.format_exception(err))])
         signatures.extend(kwargs["headers"]["sign"] for _u, kwargs in session.calls)
 
     texts.append(caplog.text)

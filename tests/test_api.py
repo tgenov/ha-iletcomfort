@@ -531,6 +531,78 @@ def test_v1_request_includes_access_token_header_when_requested():
     assert "accessToken" not in captured["headers"]
 
 
+# Pinned from DollinCloudClient._v1_request before build_v1_headers existed
+# (origin/main 06ce319), with the clock and random values frozen as in
+# _freeze_v1_clock. A change inside build_v1_headers must fail this test.
+_FROZEN_V1_COMMON = [
+    ("random", "202311142213204242"),
+    ("src", "20"),
+    ("appid", "8010"),
+    ("language", "en_US"),
+    ("clienttype", "2"),
+    ("appvnum", "1.6.4"),
+    ("stamp", "20231114221320"),
+    ("deviceid", "2C24D7A681F6214A512153AA970B5A0C"),
+]
+_FROZEN_V1_REQID = ("reqid", "235cd2d91011fd5517819929a8d5da6c")
+_FROZEN_APP_SIGN = "2516ed39fea0a52128bc78b7c1187d0f9384e13a13f6744f2b26ba9d2a1f0549"
+_FROZEN_IOT_SIGN = "e8f80fd15ed2a48df902b3d8ed7b0615aed3fa5180a4a12679622edb5beb1278"
+
+
+def _freeze_v1_clock(monkeypatch) -> None:
+    import time as real_time
+    import types
+
+    from custom_components.iletcomfort import cloud
+
+    frozen = 1_700_000_000.5
+    monkeypatch.setattr(cloud, "time", types.SimpleNamespace(
+        time=lambda: frozen,
+        localtime=lambda t=None: real_time.gmtime(frozen if t is None else t),
+        strftime=lambda fmt, t=None: real_time.strftime(
+            fmt, real_time.gmtime(frozen) if t is None else t,
+        ),
+    ))
+    monkeypatch.setattr(cloud, "random_module", types.SimpleNamespace(
+        randint=lambda _a, _b: 4242, random=lambda: 0.25,
+    ))
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_tail"),
+    [
+        ({"use_iot_key": False}, [("sign", _FROZEN_APP_SIGN), _FROZEN_V1_REQID]),
+        ({"use_iot_key": True}, [("sign", _FROZEN_IOT_SIGN), _FROZEN_V1_REQID]),
+        (
+            {"use_iot_key": True, "include_access_token": True},
+            [("sign", _FROZEN_IOT_SIGN), _FROZEN_V1_REQID, ("accessToken", "TOKENVALUE")],
+        ),
+    ],
+)
+def test_v1_request_headers_are_pinned_with_a_frozen_clock(
+    monkeypatch, kwargs, expected_tail,
+) -> None:
+    _freeze_v1_clock(monkeypatch)
+    client = _make_client()
+    client.access_token = "TOKENVALUE"
+    captured: dict = {}
+
+    class _Resp:
+        def raise_for_status(self): ...
+        def json(self): return {"code": 0, "data": {}}
+
+    def fake_post(url, data=None, headers=None, timeout=None):
+        captured["headers"] = headers
+        captured["data"] = data
+        return _Resp()
+
+    with patch.object(client._session, "post", side_effect=fake_post):
+        client._v1_request("/x", {"a": 1}, **kwargs)
+
+    assert captured["data"] == '{"a":1}'
+    assert list(captured["headers"].items()) == _FROZEN_V1_COMMON + expected_tail
+
+
 # --- KJRH-120L Zone 1 writes ------------------------------------------------
 # Command strings pinned from the iOS app capture (2026-11-12, 2026-11-14).
 

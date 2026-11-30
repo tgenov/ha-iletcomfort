@@ -113,7 +113,9 @@ class EnergyAuthError(AuthError, EnergyCloudError):
     """The token is missing or rejected (``14005``/``12001``).
 
     It is a :class:`session.AuthError`, so the re-auth path of the session
-    manager logs in again and repeats the call once.
+    manager logs in again and repeats the call once. This service was not
+    seen to send ``14005``/``12001``: a bogus token gave ``errorCode 500``
+    (an :class:`EnergyApiError`, which must not start a login).
     """
 
 
@@ -368,8 +370,13 @@ def energy_hosts(region: str) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 
 #: Errors after which the client tries the next host. A read-only POST is
-#: safe to send again.
-_FALLBACK_TRANSPORT_ERRORS = (requests.ConnectionError, requests.Timeout)
+#: safe to send again. The same errors can occur when the client reads the
+#: streamed body; a cut chunked body is a ``ChunkedEncodingError``.
+_FALLBACK_TRANSPORT_ERRORS = (
+    requests.ConnectionError,
+    requests.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+)
 
 
 class EnergyCloudClient:
@@ -500,16 +507,17 @@ class EnergyCloudClient:
                 allow_redirects=False,
                 stream=True,
             )
+        # The text of a requests exception can contain the URL or data from
+        # the server, so the chain is cut (``from None``) and only the class
+        # name is kept.
         except _FALLBACK_TRANSPORT_ERRORS as err:
-            transport_error = EnergyTransportError(
-                f"Energy request failed: {type(err).__name__}"
-            )
-            transport_error.__cause__ = err
-            raise _RetryableTransportError(transport_error) from err
+            raise _RetryableTransportError(
+                EnergyTransportError(f"Energy request failed: {type(err).__name__}")
+            ) from None
         except requests.RequestException as err:
             raise EnergyTransportError(
                 f"Energy request failed: {type(err).__name__}"
-            ) from err
+            ) from None
         try:
             status = int(response.status_code)
             body = _read_capped(response, self._max_bytes, status)
@@ -521,7 +529,10 @@ class EnergyCloudClient:
 
 
 class _RetryableTransportError(Exception):
-    """Internal: a connection error or timeout; the client tries the next host."""
+    """Internal: a connection error or timeout (also while reading the body).
+
+    The client then tries the next host.
+    """
 
     def __init__(self, error: EnergyTransportError) -> None:
         super().__init__(str(error))
@@ -544,10 +555,14 @@ def _read_capped(response: requests.Response, max_bytes: int, status: int) -> by
                     "Energy service response is too large", http_status=status,
                 )
             chunks.append(chunk)
+    except _FALLBACK_TRANSPORT_ERRORS as err:
+        raise _RetryableTransportError(
+            EnergyTransportError(f"Energy response read failed: {type(err).__name__}")
+        ) from None
     except requests.RequestException as err:
         raise EnergyTransportError(
             f"Energy response read failed: {type(err).__name__}"
-        ) from err
+        ) from None
     return b"".join(chunks)
 
 

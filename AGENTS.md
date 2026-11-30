@@ -101,7 +101,9 @@ user to do hard work — re-read the whole thread and check the new signal again
   `accessToken` header. A good response has `success: true` and `errorCode: 200`; `data: null` means
   "no statistics" and is not an error. Codes: `3014` signature rejected, `3010` no token, `3114016`
   token from another region (try the next host), `500` also for a bogus token. Only `14005`/`12001`
-  start a re-auth. `energy_cloud.py` implements this; the details are in #275.
+  start a re-auth (`EnergyAuthError`), but this service was **not** seen to send them: a bogus token
+  gave `errorCode 500`. A stale token therefore most likely shows as `EnergyApiError` (`500`). Do not
+  start a login on `500` (login war). `energy_cloud.py` implements this; the details are in #275.
 
 ---
 
