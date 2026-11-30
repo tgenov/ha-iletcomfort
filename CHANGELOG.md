@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.0...v0.41.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* mask the KJR-86T3 unit serial in diagnostics and logs ([#130](https://github.com/tgenov/ha-iletcomfort/issues/130)) ([#318](https://github.com/tgenov/ha-iletcomfort/issues/318)) ([d6488d9](https://github.com/tgenov/ha-iletcomfort/commit/d6488d9e5ea842634431bd944a3841e4e6df2817))
+
 ## [0.41.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.40.0...v0.41.0) (2026-11-30)
 
 
