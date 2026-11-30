@@ -20,9 +20,18 @@ Some heat pumps can *also* be controlled by other vendor apps — for example **
 
 ### Manual
 
-1. Download or clone this repository.
-2. Copy the `custom_components/iletcomfort` folder into your Home Assistant `config/custom_components/` directory.
+1. Download `iletcomfort.zip` from the latest [release](https://github.com/tgenov/ha-iletcomfort/releases).
+2. Unzip it into a new folder `config/custom_components/iletcomfort/` in your Home Assistant configuration.
 3. Restart Home Assistant.
+
+### Help us see which versions are in use
+
+The integration sends no telemetry. To help us see how many installations use
+each version, turn on analytics in Home Assistant: go to **Settings → System →
+Analytics**, turn on **Basic analytics**, and then turn on **Usage analytics**.
+Home Assistant then sends the names and versions of your custom integrations,
+without personal data. Only aggregated totals are published, at
+[Home Assistant analytics](https://analytics.home-assistant.io/).
 
 ## Configuration
 
