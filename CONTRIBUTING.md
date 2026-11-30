@@ -201,14 +201,14 @@ export ILETCOMFORT_PASSWORD='...'
 python3 scripts/energy_probe.py
 ```
 
-The script needs Python 3.9 or later. Run the command from the root of a clone of this repository. The default region is `eu`. For a US account, add `--region us`.
+The script needs Python 3.11 or later. Run the command from the root of a clone of this repository. The default region is `eu`. For a US account, add `--region us`.
 
 The energy host depends on the region of your account:
 
 - `us`: the script asks `us.ibuildinghvac.com`.
 - `eu`: the script asks `eu.ibuildinghvac.com` and then `hbtapp-prod.mideaibp.com`. Both hosts have the energy routes, but we do not know which host an EU account must use. The summary has one block for each host, so one run gives the result for the two hosts.
 
-The script signs each request like the app: v1 signing with the app key (from `cloud.py`), and the access token in an `accessToken` header. If the service rejects the signature, the summary shows `errorCode=3014`. If the token's region does not match the host, the summary shows `errorCode=3114016`. With the two EU hosts, this code on one host can tell that it is the wrong host.
+The script signs each request like the app: v1 signing with the app key, and the access token in an `accessToken` header. The request bodies, the signed headers and the hosts come from the integration module `energy_cloud.py` (the signing code is in `cloud.py`), so the script and the integration send the same requests. The script does not use the host fallback of `EnergyCloudClient`: it asks every host of the region. If the service rejects the signature, the summary shows `errorCode=3014`. If the token's region does not match the host, the summary shows `errorCode=3114016`. With the two EU hosts, this code on one host can tell that it is the wrong host.
 
 Options:
 
