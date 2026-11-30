@@ -1,0 +1,17 @@
+import_energy_history:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: iletcomfort
+    start:
+      required: true
+      example: "2026-06-01"
+      selector:
+        date:
+    end:
+      required: true
+      example: "2026-06-30"
+      selector:
+        date:

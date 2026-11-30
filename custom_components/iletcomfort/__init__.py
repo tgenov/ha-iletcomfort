@@ -8,12 +8,23 @@ from pathlib import Path
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.typing import ConfigType
 
+from . import energy_sync
 from .const import CONF_APPLIANCE_CODE, CONF_REGION, DEFAULT_REGION, DOMAIN, PLATFORMS
 from .coordinator import OFFLINE_REPAIR_ID, ILetComfortCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration services."""
+    energy_sync.async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -26,6 +37,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # After the setup login: in phone app mode this is the only sync (#278).
+    coordinator.energy_sync = await energy_sync.async_setup_entry_sync(
+        hass, entry, coordinator,
+    )
     return True
 
 
@@ -48,9 +64,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if unload_ok:
         coordinator = hass.data[DOMAIN].pop(entry.entry_id)
         await coordinator.async_stop_push()
+        if coordinator.energy_sync is not None:
+            await coordinator.energy_sync.async_stop()
         ir.async_delete_issue(
             hass, DOMAIN, OFFLINE_REPAIR_ID.format(entry_id=entry.entry_id),
         )
+        energy_sync.async_delete_repairs(hass, entry.entry_id)
     return unload_ok
 
 

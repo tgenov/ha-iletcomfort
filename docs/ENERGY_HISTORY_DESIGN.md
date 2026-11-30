@@ -201,3 +201,40 @@ Reasons:
 Before you set the new minimum, find the HA release that has recorder schema 52
 (read `SCHEMA_VERSION` in `recorder/db_schema.py` of each release). This note
 does not state it, because it was not verified.
+
+## Sync and recorder writes (#278)
+
+`energy_sync.py` connects the client, the parser and the planner to the
+recorder. The session rules are in AGENTS.md §3.
+
+- **Time rule.** `energy_sync.LABEL_TIME_RULE` is `None` (TODO #281). While it
+  is `None`, the options flow does not show "Import energy history", the
+  service refuses, and no sync runs. The request day is the local day in the
+  zone of the rule (`RequestWindow.local_day(day, rule.tz)`), and "today" is
+  today in that zone.
+- **Backfill.** From the start date to `today − LOOKBACK_DAYS`, one day per
+  request, oldest first. The lookback pass of the same run covers the last
+  three days. `getAllInfoList` is not used: the hourly sums are equal to the
+  daily values (#281), so the daily fallback of the epic is not implemented.
+- **Progress.** The last completed day is in `entry.data`
+  (`energy_backfill_day`). Reasons: the repository already keeps a latched
+  observation there (`CONF_KJRH120L_ZONE1_CAPABLE`), Home Assistant saves
+  config entries with a delay (many updates make few file writes), the value
+  goes away with the entry, and it needs no extra file or migration. The
+  update listener does not reload the entry for a data-only change. The day is
+  saved only after the recorder committed its rows.
+- **Writes.** Each range (one backfill day, or the three lookback days joined
+  with `merge_results`) is written with `plan_reimport`. The later rows are
+  moved with `Recorder.async_adjust_statistics` when `adjust_from` is not
+  `None`; `plan.rows_after` is never written as well. Reasons: one database
+  UPDATE instead of a rewrite of every later row (a re-import of an old day
+  can have years of rows after it), and the recorder does the same for a sum
+  adjustment from the UI. An hour that has not ended is not written.
+- **Stored rows.** The recorder has no "last row before a time" query. The
+  store reads the newest row with `get_last_statistics`. When it is before the
+  range (the usual backfill case), it is the baseline. Otherwise the store
+  reads the rows in the range, and the first row after it, with
+  `statistics_during_period`; the baseline sum is the `sum − state` of the
+  first stored row at or after the range start.
+- **Lookback.** `LOOKBACK_DAYS = 3` (today and the two days before). The
+  late-change behaviour of the vendor is not known (#281).

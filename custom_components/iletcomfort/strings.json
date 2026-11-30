@@ -47,6 +47,14 @@
     "device_offline": {
       "title": "Heat pump appears offline",
       "description": "Home Assistant has been receiving empty responses from device `{appliance_code}` for several minutes, so entities are showing the last known values. This usually means the heat pump has lost its connection to the iLetComfort cloud, or has been powered off. Check the device in the official iLetComfort / BTRI mobile app — if it shows as offline there too, the issue is on the device or vendor cloud side, not Home Assistant. The card will clear automatically once the device starts responding again."
+    },
+    "energy_signature_rejected": {
+      "title": "Energy service refused the request signature",
+      "description": "The iLetComfort energy service refused the signed requests of the energy history import (code 3014). The vendor possibly changed the signature. The import stops until Home Assistant starts again. The other entities are not affected. Update the integration when a new version is available."
+    },
+    "energy_region_rejected": {
+      "title": "Energy service refused the account region",
+      "description": "No energy-service host of your account region accepted the account token (code 3114016). The energy history import stops until Home Assistant starts again. The other entities are not affected. Make sure that the region of the integration is the region of your iLetComfort account."
     }
   },
   "options": {
@@ -56,12 +64,66 @@
         "description": "Choose which client owns the cloud account session. HA primary keeps the existing polling and control behavior. Phone app coexistence is read-only: after an initial login to mint its MQTT certificate, HA stops account polling and blocks control commands, so the official app can remain signed in. If MQTT disconnects, entities become unavailable instead of HA taking the phone's session.",
         "data": {
           "operation_mode": "Operation mode",
-          "c3_basic_control": "Enable standard Midea C3 control (sn8 171H120F)"
+          "c3_basic_control": "Enable standard Midea C3 control (sn8 171H120F)",
+          "energy_history_import": "Import energy history"
         },
         "data_description": {
-          "c3_basic_control": "Experimental. Validated on a Rotenso Aquami: Zone-1 (and Zone-2 on dual-zone units) heating on/off and water or room (0.5 °C) setpoint (Heat mode only), hot water on/off, setpoint and Fast DHW, weather curve, Silent (Off / Level 1 / Level 2) and ECO mode. Enable it only if the displayed setpoint ('zone1_water_target' in water mode, or 'room_target' in room mode) matches the official app. Cooling and operating-mode changes are not supported. It has no effect in the read-only phone app mode."
+          "c3_basic_control": "Experimental. Validated on a Rotenso Aquami: Zone-1 (and Zone-2 on dual-zone units) heating on/off and water or room (0.5 °C) setpoint (Heat mode only), hot water on/off, setpoint and Fast DHW, weather curve, Silent (Off / Level 1 / Level 2) and ECO mode. Enable it only if the displayed setpoint ('zone1_water_target' in water mode, or 'room_target' in room mode) matches the official app. Cooling and operating-mode changes are not supported. It has no effect in the read-only phone app mode.",
+          "energy_history_import": "Import the hourly energy history of the iLetComfort app into the Home Assistant long-term statistics (electricity and thermal energy for each category). The first import reads one day of history every 2 seconds, from the first day that the cloud has. After that, HA reads the last 3 days again every hour. In the phone app mode, the import runs one time only, when HA starts or loads the integration."
         }
       }
+    }
+  },
+  "services": {
+    "import_energy_history": {
+      "name": "Import energy history",
+      "description": "Imports the hourly energy history of a date range again from the iLetComfort cloud and replaces the stored hours. The import runs in the background, one day every 2 seconds.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Heat pump",
+          "description": "The iLetComfort integration entry to import for."
+        },
+        "start": {
+          "name": "Start date",
+          "description": "The first day to import (in the time zone of the vendor cloud)."
+        },
+        "end": {
+          "name": "End date",
+          "description": "The last day to import. It must be before today."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "time_rule_unknown": {
+      "message": "The energy history import is not available yet: the time zone of the vendor data is not confirmed."
+    },
+    "entry_not_loaded": {
+      "message": "The iLetComfort entry is not loaded."
+    },
+    "phone_app_mode": {
+      "message": "The energy history import is not available in the phone app mode. In this mode, Home Assistant uses the account only when it starts."
+    },
+    "energy_history_disabled": {
+      "message": "Turn on \"Import energy history\" in the integration options first."
+    },
+    "energy_history_stopped": {
+      "message": "The energy history import stopped after an error from the energy service. Look at the repair issue, then restart Home Assistant."
+    },
+    "invalid_range": {
+      "message": "The start date must be on or before the end date."
+    },
+    "end_not_before_today": {
+      "message": "The end date must be before today. The hourly sync updates today and the 2 days before it."
+    },
+    "range_too_long": {
+      "message": "The date range is too long. Import at most 366 days in one call."
+    },
+    "before_start_date": {
+      "message": "The start date is before the first day of the energy history in the cloud."
+    },
+    "start_date_failed": {
+      "message": "Could not read the first day of the energy history from the cloud. Try again later."
     }
   }
 }
