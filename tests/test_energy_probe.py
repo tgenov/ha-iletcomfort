@@ -1142,7 +1142,7 @@ ELEC_COMPONENTS = ("cool", "dhw", "heat", "ibh", "others", "tbh")
 
 # Planted energy values. None of them (or their sums) may reach the output.
 HEAT_HOUR = 4321.987
-DHW_HOUR = "0.5"
+DHW_HOUR = "0.50"  # 2 places: the rounding tolerance of 24 values is 0.12
 HEAT_ENERGY = "9876.543"
 DHW_ENERGY_ALL, DHW_ENERGY_PRODUCE, DHW_ENERGY_REPRODUCE = "8765.25", "8000.125", "765.125"
 COP_VALUE = "3.141"
@@ -1245,12 +1245,19 @@ def _daily_data(start: date, end: date, *, skip_start: bool = True, dhw_factor: 
 
 def _checks_responses(*, recheck_changes: int = 0) -> dict:
     defaults = energy_probe.default_dates(TODAY)
-    state = {"requested_calls": 0}
+    state = {"requested_calls": 0, "today_calls": 0}
 
     def hourly(body: dict):
         day = date.fromisoformat(body["day"])
         if day == NOW.date():
-            return _envelope(_hour_data(day, broken_hour=None, null_from=14, zero_hour=13))
+            state["today_calls"] += 1
+            data = _hour_data(day, broken_hour=None, null_from=14, zero_hour=13)
+            if state["today_calls"] > 1:
+                points = data["electricityInfoDTOS"][0]["electricityInfoListDTOS"]
+                points[14]["value"] = "2.5"  # a new value
+                points[3]["value"] = "3.5"  # a changed value
+                points[0]["value"] = None  # a removed value
+            return _envelope(data)
         state["requested_calls"] += 1
         data = _hour_data(day)
         if state["requested_calls"] > 1:
@@ -1400,12 +1407,12 @@ def test_checks_hourly_vs_daily(tmp_path, cloud, capsys) -> None:
 
     out = capsys.readouterr().out
     lines = _checks_lines(out)
-    assert "hourly vs daily electricity heat: equal within 0.01 kWh: yes" in lines
-    assert "hourly vs daily electricity all: equal within 0.01 kWh: yes" in lines
-    assert "hourly vs daily electricity dhw: equal within 0.01 kWh: no, difference -8%" in lines
-    assert "hourly vs daily electricity cool: equal within 0.01 kWh: yes" in lines
-    assert "hourly vs daily energy all: equal within 0.01 kWh: no, difference >999%" in lines
-    assert "hourly vs daily energy heat: equal within 0.01 kWh: no, difference >999%" in lines
+    assert "hourly vs daily electricity heat: equal: yes" in lines
+    assert "hourly vs daily electricity all: equal: yes" in lines
+    assert "hourly vs daily electricity dhw: equal: no, difference -8%" in lines
+    assert "hourly vs daily electricity cool: equal: yes" in lines
+    assert "hourly vs daily energy all: equal: no, difference >999%" in lines
+    assert "hourly vs daily energy heat: equal: no, difference >999%" in lines
     assert "hourly vs daily COP: skipped (ratio)" in lines
     _assert_no_planted_values(out)
 
@@ -1422,7 +1429,7 @@ def test_checks_hourly_vs_daily_tiny_denominator_does_not_echo_a_value(tmp_path,
 
     out = capsys.readouterr().out
     lines = _checks_lines(out)
-    assert "hourly vs daily electricity heat: equal within 0.01 kWh: no, difference >999%" in lines
+    assert "hourly vs daily electricity heat: equal: no, difference >999%" in lines
     _assert_no_planted_values(out)
 
 
@@ -1438,7 +1445,7 @@ def test_checks_hourly_vs_daily_zero_daily_value_is_unknown(tmp_path, cloud, cap
 
     lines = _checks_lines(capsys.readouterr().out)
     assert (
-        "hourly vs daily electricity heat: equal within 0.01 kWh: no, difference unknown (daily value is zero)"
+        "hourly vs daily electricity heat: equal: no, difference unknown (daily value is zero)"
     ) in lines
 
 
@@ -1463,11 +1470,11 @@ def test_checks_thermal_fields(tmp_path, cloud, capsys) -> None:
     # 4 types x 24 points; heat hour 3 is broken; reProduce is zero for all but dhw.
     assert (
         "thermal fields hourly (allEnergyProduce = energyProduce + energyReProduce): "
-        "yes 95, no 1, not checked 0, energyReProduce zero 72"
+        "yes 95, within rounding 0, no 1, not checked 0, energyReProduce zero 72"
     ) in lines
     assert (
         "thermal fields daily (allEnergyProduce = energyProduce + energyReProduce): "
-        "yes 116, no 0, not checked 0, energyReProduce zero 87"
+        "yes 116, within rounding 0, no 0, not checked 0, energyReProduce zero 87"
     ) in lines
 
 
@@ -1477,10 +1484,10 @@ def test_checks_category_sums(tmp_path, cloud, capsys) -> None:
     _run_checks(tmp_path, "--checks", "--host", "https://energy.example.invalid")
 
     lines = _checks_lines(capsys.readouterr().out)
-    assert "category sums hourly electricity (all = sum of 6 other types): yes 23, no 1, not checked 0" in lines
-    assert "category sums daily electricity (all = sum of 6 other types): yes 28, no 1, not checked 0" in lines
-    assert "category sums hourly energy (all = heat + dhw + cool): yes 24, no 0, not checked 0" in lines
-    assert "category sums daily energy (all = heat + dhw + cool): yes 29, no 0, not checked 0" in lines
+    assert "category sums hourly electricity (all = sum of 6 other types): yes 23, within rounding 0, no 1, not checked 0" in lines
+    assert "category sums daily electricity (all = sum of 6 other types): yes 28, within rounding 0, no 1, not checked 0" in lines
+    assert "category sums hourly energy (all = sum of 3 parts: heat, dhw, cool): yes 24, within rounding 0, no 0, not checked 0" in lines
+    assert "category sums daily energy (all = sum of 3 parts: heat, dhw, cool): yes 29, within rounding 0, no 0, not checked 0" in lines
 
 
 def test_checks_daily_range(tmp_path, cloud, capsys) -> None:
@@ -1498,7 +1505,7 @@ def test_checks_hidden_key_name_and_unit(tmp_path, cloud, capsys) -> None:
     _run_checks(tmp_path, "--checks", "--host", "https://energy.example.invalid")
 
     lines = _checks_lines(capsys.readouterr().out)
-    assert f'other data key: {HIDDEN_KEY}, points 24, units ["℃"]' in lines
+    assert f'other data key: {HIDDEN_KEY}, items 24, points 24, units ["℃"]' in lines
 
 
 def test_checks_hidden_key_that_looks_like_an_id_is_not_printed(tmp_path, cloud, capsys) -> None:
@@ -1515,8 +1522,8 @@ def test_checks_hidden_key_that_looks_like_an_id_is_not_printed(tmp_path, cloud,
 
     out = capsys.readouterr().out
     lines = _checks_lines(out)
-    assert 'other data key: <data key>, points 24, units ["<other>"]' in lines
-    assert 'other data key: <data key>, points 1, units ["kWh"]' in lines
+    assert 'other data key: <data key>, items 24, points 24, units ["<other>"]' in lines
+    assert 'other data key: <data key>, items 1, points 1, units ["kWh"]' in lines
     assert "a1b2c3d4e5f6a7b8" not in out
     assert "x9z" not in out
     assert SERIAL_1 not in out
@@ -1599,16 +1606,22 @@ def test_recheck_waits_once_and_counts_changed_points(tmp_path, cloud, capsys) -
 
     assert _run_checks(tmp_path, "--checks", "--recheck-minutes", "7", sleep=sleeper) == 0
 
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
     assert sleeper.calls == [7 * 60]
-    assert "Waiting 7 minutes" in out
+    # The progress line is not part of the pasteable summary.
+    assert "Waiting 7 minutes" in captured.err
+    assert "Waiting" not in out
     summary = _summary(out)
-    assert "recheck after 7 min, host #1 appliance #1: changed electricity all points 3 of 24" in summary
+    assert (
+        "recheck after 7 min, host #1 appliance #1, requested day: labels before 24, now 24, "
+        "new values 0, changed values 3, removed values 0"
+    ) in summary
     # The fixture changes every requested-day reply after the first one, so
     # host #2 compares two changed replies.
-    assert "recheck after 7 min, host #2 appliance #1:" in summary
-    # 6 + today + recheck for each host.
-    assert len(_energy_calls(cloud)) == 8 * len(EU_HOSTS)
+    assert "recheck after 7 min, host #2 appliance #1, requested day:" in summary
+    # 6 + today + two rechecks (requested day and today) for each host.
+    assert len(_energy_calls(cloud)) == 9 * len(EU_HOSTS)
     _assert_no_planted_values(out)
 
 
@@ -1618,9 +1631,9 @@ def test_recheck_without_changes_counts_zero(tmp_path, cloud, capsys) -> None:
     _run_checks(tmp_path, "--checks", "--recheck-minutes", "1", "--host", "https://energy.example.invalid")
 
     assert (
-        "recheck after 1 min, host #1 appliance #1: changed electricity all points 0 of 24"
-        in capsys.readouterr().out
-    )
+        "recheck after 1 min, host #1 appliance #1, requested day: labels before 24, now 24, "
+        "new values 0, changed values 0, removed values 0"
+    ) in capsys.readouterr().out
 
 
 def test_recheck_with_a_failed_refetch_prints_unknown(tmp_path, cloud, capsys) -> None:
@@ -1641,7 +1654,7 @@ def test_recheck_with_a_failed_refetch_prints_unknown(tmp_path, cloud, capsys) -
     _run_checks(tmp_path, "--checks", "--recheck-minutes", "1", "--host", "https://energy.example.invalid")
 
     out = capsys.readouterr().out
-    assert "recheck after 1 min, host #1 appliance #1: unknown (" in out
+    assert "recheck after 1 min, host #1 appliance #1, requested day: unknown (" in out
 
 
 @pytest.mark.parametrize("value", ["31", "-1", "x", "1.5"])
@@ -1752,3 +1765,321 @@ def test_broken_token_file_logs_in_without_printing_the_folder(tmp_path, cloud, 
     captured = capsys.readouterr()
     assert PLANTED_USER not in captured.out + captured.err
     assert any(u.endswith(LOGIN_PATH) for u, _ in cloud["calls"])
+
+
+
+# --- review hardening ------------------------------------------------------------
+
+def _single(tmp_path, *extra, **kwargs) -> int:
+    return _run_checks(tmp_path, "--checks", "--host", "https://energy.example.invalid", *extra, **kwargs)
+
+
+def test_recheck_also_counts_the_today_list(tmp_path, cloud, capsys) -> None:
+    cloud["energy"] = _checks_responses()
+
+    _single(tmp_path, "--recheck-minutes", "2")
+
+    assert (
+        "recheck after 2 min, host #1 appliance #1, today: labels before 24, now 24, "
+        "new values 1, changed values 1, removed values 1"
+    ) in _summary(capsys.readouterr().out)
+
+
+def test_recheck_denominator_counts_labels_before_and_now(tmp_path, cloud, capsys) -> None:
+    responses = _checks_responses()
+    calls = {"n": 0}
+
+    def hourly(body):
+        if body["day"] != REQ_DAY.isoformat():
+            return _envelope(_hour_data(NOW.date()))
+        calls["n"] += 1
+        points = [{"statisticalTime": _stamp(REQ_DAY, h), "value": "1.0"} for h in range(2 if calls["n"] == 1 else 5)]
+        return _envelope({"electricityInfoDTOS": [{"type": "all", "electricityInfoListDTOS": points}]})
+
+    responses["getHourInfoList"] = hourly
+    cloud["energy"] = responses
+
+    _single(tmp_path, "--recheck-minutes", "1")
+
+    assert (
+        "requested day: labels before 2, now 5, new values 3, changed values 0, removed values 0"
+    ) in capsys.readouterr().out
+
+
+def test_time_differences_are_clamped_and_hide_the_date(tmp_path, cloud, capsys) -> None:
+    responses = _checks_responses()
+    hourly = responses["getHourInfoList"]
+
+    def old_today(body):
+        if body["day"] == NOW.date().isoformat():
+            return _envelope(_hour_data(date(2025, 1, 1)))
+        return hourly(body)
+
+    responses["getHourInfoList"] = old_today
+    responses["getEnergyLatest"] = _envelope({"electricityDTO": {"statisticalTime": "2025-01-01 00:00:00"}})
+    cloud["energy"] = responses
+
+    _single(tmp_path)
+
+    out = capsys.readouterr().out
+    lines = _checks_lines(out)
+    assert (
+        "time zone: today hourly, latest label with a value 23:00:00, "
+        "now local minus label >48 h, now UTC minus label >48 h"
+    ) in lines
+    assert (
+        "time zone: getEnergyLatest electricity time, now local minus time >1440 min, "
+        "now UTC minus time >1440 min"
+    ) in lines
+    assert "1002" not in out
+
+
+def test_time_differences_clamp_in_the_future(tmp_path, cloud, capsys) -> None:
+    responses = _checks_responses()
+    responses["getEnergyLatest"] = _envelope({"electricityDTO": {"statisticalTime": "2027-06-01 00:00:00"}})
+    cloud["energy"] = responses
+
+    _single(tmp_path)
+
+    lines = _checks_lines(capsys.readouterr().out)
+    assert (
+        "time zone: getEnergyLatest electricity time, now local minus time <-1440 min, "
+        "now UTC minus time <-1440 min"
+    ) in lines
+
+
+def test_latest_label_reports_a_bad_label_format(tmp_path, cloud, capsys) -> None:
+    responses = _checks_responses()
+    hourly = responses["getHourInfoList"]
+
+    def bad_today(body):
+        if body["day"] == NOW.date().isoformat():
+            return _envelope({"electricityInfoDTOS": [{"type": "all", "electricityInfoListDTOS": [
+                {"statisticalTime": "28.11.2026 13h", "value": "1.0"}]}]})
+        return hourly(body)
+
+    responses["getHourInfoList"] = bad_today
+    cloud["energy"] = responses
+
+    _single(tmp_path)
+
+    lines = _checks_lines(capsys.readouterr().out)
+    assert (
+        "time zone: today hourly, latest label with a value: unknown (a label is not YYYY-MM-DD HH:MM:SS)"
+    ) in lines
+
+
+def _sum_case(hourly_values: list[str], daily_value) -> dict:
+    hourly = {"electricityInfoDTOS": [{"type": "heat", "electricityInfoListDTOS": [
+        {"statisticalTime": _stamp(REQ_DAY, h), "value": v} for h, v in enumerate(hourly_values)
+    ]}]}
+    daily = {"electricityInfoDTOS": [{"type": "heat", "electricityInfoListDTOS": [
+        {"statisticalTime": REQ_DAY.isoformat(), "value": daily_value},
+    ]}]}
+    return {"hourly": hourly, "daily": daily}
+
+
+@pytest.mark.parametrize(
+    ("hourly_values", "daily_value", "expected"),
+    [
+        (["0.01"] * 24, "0.30", "equal: within rounding"),
+        (["0.01"] * 24, "0.24", "equal: yes"),
+        (["0.01"] * 24, "0.40", "equal: no, difference -40%"),
+        (["0.1"] * 3, "0.3", "equal: yes"),
+        (["0.25", "0.25"], "0.5", "equal: yes"),
+        (["0.25", "0.25"], "0.51", "equal: within rounding"),
+        (["0.25", "0.25"], "0.52", "equal: no, difference -4%"),
+        ([0.1, 0.2], "0.3", "equal: yes"),  # float noise must not count
+    ],
+)
+def test_hourly_vs_daily_rounding(hourly_values, daily_value, expected) -> None:
+    case = _sum_case(hourly_values, daily_value)
+    dates = energy_probe.ProbeDates(REQ_DAY, REQ_DAY, REQ_DAY)
+
+    lines = energy_probe.check_hourly_vs_daily(case["hourly"], case["daily"], dates)
+
+    assert f"electricity heat: {expected}" in lines
+
+
+@pytest.mark.parametrize(
+    ("daily_value", "expected"),
+    [
+        (1e-310, ">999%"),  # subnormal float
+        ("1e-310", ">999%"),
+        ("-1e-310", ">999%"),  # the base is the absolute daily value
+        ("1e999999999", "-100%"),  # no Decimal overflow
+    ],
+)
+def test_percent_handles_subnormal_and_huge_values(daily_value, expected) -> None:
+    case = _sum_case(["1.0"], daily_value)
+    dates = energy_probe.ProbeDates(REQ_DAY, REQ_DAY, REQ_DAY)
+
+    lines = energy_probe.check_hourly_vs_daily(case["hourly"], case["daily"], dates)
+
+    assert f"electricity heat: equal: no, difference {expected}" in lines
+
+
+def test_overflow_in_one_type_does_not_stop_the_other_types() -> None:
+    case = _sum_case(["1.0"], "1.0")
+    for container in (case["hourly"], case["daily"]):
+        group = json.loads(json.dumps(container["electricityInfoDTOS"][0]))
+        group["type"] = "dhw"
+        container["electricityInfoDTOS"].insert(0, group)
+    case["hourly"]["electricityInfoDTOS"][0]["electricityInfoListDTOS"][0]["value"] = "1e999999999"
+    case["daily"]["electricityInfoDTOS"][0]["electricityInfoListDTOS"][0]["value"] = "-1e999999999"
+    dates = energy_probe.ProbeDates(REQ_DAY, REQ_DAY, REQ_DAY)
+
+    lines = energy_probe.check_hourly_vs_daily(case["hourly"], case["daily"], dates)
+
+    assert "electricity heat: equal: yes" in lines
+    assert any(ln.startswith("electricity dhw: ") for ln in lines)
+
+
+def test_category_and_thermal_sums_accept_rounding() -> None:
+    hourly = {
+        "electricityInfoDTOS": [
+            {"type": "all", "electricityInfoListDTOS": [{"statisticalTime": "t", "value": "0.07"}]},
+            {"type": "heat", "electricityInfoListDTOS": [{"statisticalTime": "t", "value": "0.03"}]},
+            {"type": "dhw", "electricityInfoListDTOS": [{"statisticalTime": "t", "value": "0.03"}]},
+        ],
+        "energyInfoListDTOS": [
+            {"type": t, "energyInfoListDTOS": [{
+                "statisticalTime": "t", "allEnergyProduce": "0.07",
+                "energyProduce": "0.03", "energyReProduce": "0.03",
+            }]} for t in ("all", "heat", "dhw")
+        ],
+    }
+
+    category = energy_probe.check_category_sums(hourly, "hourly")
+    thermal = energy_probe.check_thermal_fields(hourly)
+
+    assert (
+        "hourly electricity (all = sum of 2 other types): yes 0, within rounding 1, no 0, not checked 0"
+    ) in category
+    # L3: `cool` is missing; the parts that are present are summed.
+    assert (
+        "hourly energy (all = sum of 2 parts: heat, dhw): yes 0, within rounding 0, no 1, not checked 0"
+    ) in category
+    assert thermal.startswith("yes 0, within rounding 3, no 0, not checked 0")
+
+
+def test_empty_strings_in_the_all_series_are_no_value(tmp_path, cloud, capsys) -> None:
+    responses = _checks_responses()
+    data = _hour_data(REQ_DAY)
+    for point in data["electricityInfoDTOS"][0]["electricityInfoListDTOS"]:
+        point["value"] = ""
+    responses["getHourInfoList"] = lambda body: _envelope(data)
+    cloud["energy"] = responses
+
+    _single(tmp_path)
+
+    lines = _checks_lines(capsys.readouterr().out)
+    assert "hourly vs daily electricity all: unknown (no hourly values)" in lines
+    assert (
+        "category sums hourly electricity (all = sum of 6 other types): "
+        "yes 0, within rounding 0, no 0, not checked 24"
+    ) in lines
+
+
+def test_other_key_units_are_read_one_level_deeper(tmp_path, cloud, capsys) -> None:
+    responses = _checks_responses()
+    data = _hour_data(REQ_DAY)
+    data["outdoorTemp"] = [
+        {"type": "all", "points": [{"statisticalTime": "x", "value": "1", "unit": "°C"}] * 3},
+        {"type": "heat", "points": [{"statisticalTime": "x", "value": "1", "unit": "q7"}] * 2},
+    ]
+    responses["getHourInfoList"] = lambda body: _envelope(data)
+    cloud["energy"] = responses
+
+    _single(tmp_path)
+
+    lines = _checks_lines(capsys.readouterr().out)
+    assert 'other data key: outdoorTemp, items 2, points 5, units ["<other>", "°C"]' in lines
+
+
+def test_clock_is_read_after_the_today_fetch(tmp_path, cloud, capsys) -> None:
+    cloud["energy"] = _checks_responses()
+    reads: list[int] = []
+
+    def clock():
+        reads.append(len(_energy_calls(cloud)))
+        return NOW
+
+    energy_probe.main(
+        ["--token-file", str(tmp_path / "token.json"), "--checks", "--host", "https://energy.example.invalid"],
+        env=_env(), today=TODAY, now=clock, sleep=_Sleeper(),
+    )
+
+    # The clock used for the differences is read after the 7th call (today).
+    assert reads[-1] == 7
+
+
+def test_ctrl_c_during_the_wait_exits_130_without_a_traceback(tmp_path, cloud, capsys) -> None:
+    cloud["energy"] = _checks_responses()
+    folder = tmp_path / PLANTED_USER
+    folder.mkdir()
+
+    def interrupted(_seconds):
+        raise KeyboardInterrupt
+
+    rc = energy_probe.main(
+        ["--token-file", str(folder / "token.json"), "--checks", "--recheck-minutes", "5",
+         "--host", "https://energy.example.invalid"],
+        env=_env(), today=TODAY, now=lambda: NOW, sleep=interrupted,
+    )
+
+    captured = capsys.readouterr()
+    assert rc == 130
+    assert "Stopped" in captured.err
+    assert "Traceback" not in captured.out + captured.err
+    assert PLANTED_USER not in captured.out + captured.err
+
+
+def test_unexpected_error_exits_1_with_the_class_name_only(tmp_path, cloud, capsys, monkeypatch) -> None:
+    def boom(*_args, **_kwargs):
+        raise RuntimeError(f"/home/{PLANTED_USER}/x {SERIAL_1}")
+
+    monkeypatch.setattr(energy_probe, "_probe_appliance", boom)
+
+    rc = _run(tmp_path)
+
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "RuntimeError" in captured.err
+    assert PLANTED_USER not in captured.out + captured.err
+    assert SERIAL_1 not in captured.out + captured.err
+
+
+def test_unreadable_token_file_is_reported_by_name(tmp_path, cloud, capsys) -> None:
+    folder = tmp_path / PLANTED_USER
+    folder.mkdir()
+    token_file = folder / "token.json"
+    token_file.write_bytes(b"\xff\xfe not utf-8")
+
+    energy_probe.main(["--token-file", str(token_file)], env=_env(), today=TODAY)
+
+    out = capsys.readouterr().out
+    assert "could not read the cached token in token.json (UnicodeDecodeError); logging in again" in out
+    assert out.index("could not read") < out.index("Logged in")
+
+
+def test_a_crash_in_one_type_does_not_stop_the_other_types(monkeypatch) -> None:
+    case = _sum_case(["1.0"], "1.0")
+    group = json.loads(json.dumps(case["daily"]["electricityInfoDTOS"][0]))
+    group["type"] = "dhw"
+    group["electricityInfoListDTOS"][0]["value"] = "9.0"
+    case["daily"]["electricityInfoDTOS"].insert(0, group)
+    hgroup = json.loads(json.dumps(case["hourly"]["electricityInfoDTOS"][0]))
+    hgroup["type"] = "dhw"
+    case["hourly"]["electricityInfoDTOS"].insert(0, hgroup)
+
+    def overflow(*_args, **_kwargs):
+        raise OverflowError("1.0e308")
+
+    monkeypatch.setattr(energy_probe, "_percent", overflow)
+    dates = energy_probe.ProbeDates(REQ_DAY, REQ_DAY, REQ_DAY)
+
+    lines = energy_probe.check_hourly_vs_daily(case["hourly"], case["daily"], dates)
+
+    assert "electricity dhw: unknown (check failed: OverflowError)" in lines
+    assert "electricity heat: equal: yes" in lines

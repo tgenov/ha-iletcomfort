@@ -57,6 +57,7 @@ import types
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -743,8 +744,11 @@ COP_POINTS = "copInfoListDTOS"
 KNOWN_DATA_KEYS = frozenset({ELECTRICITY_LIST, ENERGY_LIST, COP_LIST})
 ENERGY_PARTS = ("heat", "dhw", "cool")
 
-#: Values closer than this (kWh) are equal.
-EQUAL_TOLERANCE = 0.01
+#: Wide limits, so that no sum or ratio of server values overflows.
+_EXACT = Context(prec=60, Emax=999_999_999_999, Emin=-999_999_999_999)
+#: Larger time differences print as ">48 h" / ">1440 min": they could tell a date.
+MAX_HOURS_DIFF = 48
+MAX_MINUTES_DIFF = 1440
 #: A larger relative difference prints as ">999%": a tiny denominator must
 #: not echo an energy value.
 MAX_PERCENT = 999
@@ -765,19 +769,6 @@ def response_data(result: EndpointResult | None) -> Any:
     if result is None or not result.is_json or not isinstance(result.payload, dict):
         return None
     return result.payload.get("data")
-
-
-def _number(value: Any) -> float | None:
-    """Return a finite number from a number or a numeric string; else ``None``."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        number = float(value)
-    elif isinstance(value, str) and _NUMERIC_STRING.fullmatch(value.strip()):
-        number = float(value)
-    else:
-        return None
-    return number if math.isfinite(number) else None
 
 
 def _hour_label(value: Any) -> datetime | None:
@@ -831,8 +822,24 @@ def _all_series(data: Any, list_key: str, points_key: str) -> list[dict[str, Any
     return series
 
 
-def _floor_div(seconds: float, unit: int) -> int:
-    return math.floor(seconds / unit)
+def _clamped(value: int, limit: int, unit: str) -> str:
+    """Return ``value unit``, or ``>limit unit`` / ``<-limit unit``.
+
+    A large difference is clamped, so that it cannot tell the date of a label.
+    """
+    if value > limit:
+        return f">{limit} {unit}"
+    if value < -limit:
+        return f"<-{limit} {unit}"
+    return f"{value} {unit}"
+
+
+def _hours_text(delta: timedelta) -> str:
+    return _clamped(math.floor(delta.total_seconds() / 3600), MAX_HOURS_DIFF, "h")
+
+
+def _minutes_text(delta: timedelta) -> str:
+    return _clamped(math.floor(delta.total_seconds() / 60), MAX_MINUTES_DIFF, "min")
 
 
 def format_utc_offset(offset: timedelta | None) -> str:
@@ -845,15 +852,83 @@ def format_utc_offset(offset: timedelta | None) -> str:
     return f"{sign}{minutes // 60:02d}:{minutes % 60:02d}"
 
 
-def _percent(diff: float, base: float) -> str:
+@dataclass(frozen=True)
+class _Value:
+    """An exact value and its rounding: half a unit of its last decimal place."""
+
+    number: Decimal
+    rounding: Decimal
+
+
+def _value(raw: Any) -> _Value | None:
+    """Parse a number or numeric string exactly; ``None`` for null, "" and others.
+
+    A string keeps its decimal places (``"0.30"`` has 2). A JSON number uses
+    its shortest text (``0.1`` has 1), so float noise does not count. A zero
+    counts as exact: the service sends ``"0"`` for no use.
+    """
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        if isinstance(raw, float) and not math.isfinite(raw):
+            return None
+        text = repr(raw)
+    elif isinstance(raw, str) and _NUMERIC_STRING.fullmatch(raw.strip()):
+        text = raw.strip()
+    else:
+        return None
+    try:
+        number = Decimal(text)
+    except InvalidOperation:
+        return None
+    if not number.is_finite():
+        return None
+    exponent = number.as_tuple().exponent
+    places = -exponent if isinstance(exponent, int) and exponent < 0 else 0
+    rounding = Decimal(0) if number == 0 else Decimal(5) * Decimal(10) ** (-places - 1)
+    return _Value(number, rounding)
+
+
+def _compare(left: list[_Value], right: list[_Value]) -> tuple[str, Decimal, Decimal]:
+    """Compare ``sum(left)`` with ``sum(right)``.
+
+    Return ``("yes" | "within rounding" | "no", difference, right sum)``. The
+    rounding tolerance is the sum of the rounding of every term.
+    """
+    with localcontext(_EXACT):
+        total_left = sum((v.number for v in left), Decimal(0))
+        total_right = sum((v.number for v in right), Decimal(0))
+        diff = total_left - total_right
+        tolerance = sum((v.rounding for v in (*left, *right)), Decimal(0))
+        if diff == 0:
+            return "yes", diff, total_right
+        if abs(diff) <= tolerance:
+            return "within rounding", diff, total_right
+        return "no", diff, total_right
+
+
+def _percent(diff: Decimal, base: Decimal) -> str:
+    """Return the whole percent ``diff / |base|``, clamped to +-999."""
     if base == 0:
         return "unknown (daily value is zero)"
-    percent = round(diff / abs(base) * 100)
-    if percent > MAX_PERCENT:
-        return f">{MAX_PERCENT}%"
-    if percent < -MAX_PERCENT:
-        return f"<-{MAX_PERCENT}%"
+    with localcontext(_EXACT):
+        ratio = diff / abs(base) * 100
+        if not ratio.is_finite():
+            return "unknown (no finite ratio)"
+        # Clamp before rounding: a tiny base gives a very large ratio.
+        if ratio > MAX_PERCENT:
+            return f">{MAX_PERCENT}%"
+        if ratio < -MAX_PERCENT:
+            return f"<-{MAX_PERCENT}%"
+        percent = int(ratio.to_integral_value(rounding=ROUND_HALF_EVEN))
     return f"{percent:+d}%" if percent else "0%"
+
+
+def _verdict(left: list[_Value], right: list[_Value]) -> str:
+    result, diff, base = _compare(left, right)
+    if result != "no":
+        return result
+    return f"no, difference {_percent(diff, base)}"
 
 
 def check_hour_labels(hourly: Any, day: date) -> list[str]:
@@ -879,28 +954,36 @@ def _yes(flag: bool) -> str:
 
 
 def _latest_label(points: list[dict[str, Any]], *, non_zero: bool) -> datetime | None:
+    """Return the latest label with a value (or a non-zero value).
+
+    Raise :class:`CheckUnknown` when no label has the expected format.
+    """
     latest: datetime | None = None
+    parsed_any = False
     for point in points:
         label = _hour_label(point.get("statisticalTime"))
-        value = _number(point.get("value"))
-        if label is None or value is None or (non_zero and value == 0):
+        if label is None:
+            continue
+        parsed_any = True
+        value = _value(point.get("value"))
+        if value is None or (non_zero and value.number == 0):
             continue
         if latest is None or label > latest:
             latest = label
+    if not parsed_any and points:
+        raise CheckUnknown("a label is not YYYY-MM-DD HH:MM:SS")
     return latest
 
 
 def check_time_zone(today_hourly: Any, latest: Any, now: datetime) -> list[str]:
-    """Check 2: the time of the newest data against the machine clock."""
+    """Check 2: the time of the newest data against the machine clock.
+
+    The labels have no time zone. The differences use the wall time, so on a
+    day with a daylight-saving change they can be 1 hour wrong.
+    """
     now_local = now.replace(tzinfo=None)
     now_utc = now.astimezone(timezone.utc).replace(tzinfo=None)
     lines = [f"machine UTC offset {format_utc_offset(now.utcoffset())}"]
-
-    def hours(label: datetime) -> str:
-        return (
-            f"now local minus label {_floor_div((now_local - label).total_seconds(), 3600)} h, "
-            f"now UTC minus label {_floor_div((now_utc - label).total_seconds(), 3600)} h"
-        )
 
     try:
         points = _all_series(today_hourly, ELECTRICITY_LIST, ELECTRICITY_POINTS)
@@ -908,12 +991,19 @@ def check_time_zone(today_hourly: Any, latest: Any, now: datetime) -> list[str]:
         lines.append(f"today hourly: unknown ({err})")
     else:
         for non_zero, text in ((False, "a value"), (True, "a non-zero value")):
-            label = _latest_label(points, non_zero=non_zero)
+            head = f"today hourly, latest label with {text}"
+            try:
+                label = _latest_label(points, non_zero=non_zero)
+            except CheckUnknown as err:
+                lines.append(f"{head}: unknown ({err})")
+                continue
             if label is None:
-                lines.append(f"today hourly, latest label with {text}: unknown (no such label)")
+                lines.append(f"{head}: unknown (no such label)")
             else:
                 lines.append(
-                    f"today hourly, latest label with {text} {label.strftime('%H:%M:%S')}, {hours(label)}"
+                    f"{head} {label.strftime('%H:%M:%S')}, "
+                    f"now local minus label {_hours_text(now_local - label)}, "
+                    f"now UTC minus label {_hours_text(now_utc - label)}"
                 )
 
     dto = latest.get("electricityDTO") if isinstance(latest, dict) else None
@@ -923,23 +1013,31 @@ def check_time_zone(today_hourly: Any, latest: Any, now: datetime) -> list[str]:
     else:
         lines.append(
             "getEnergyLatest electricity time, "
-            f"now local minus time {_floor_div((now_local - stamp).total_seconds(), 60)} min, "
-            f"now UTC minus time {_floor_div((now_utc - stamp).total_seconds(), 60)} min"
+            f"now local minus time {_minutes_text(now_local - stamp)}, "
+            f"now UTC minus time {_minutes_text(now_utc - stamp)}"
         )
     return lines
 
 
-def _sum_values(points: list[dict[str, Any]], key: str) -> float | None:
-    values = [_number(p.get(key)) for p in points]
-    present = [v for v in values if v is not None]
-    return math.fsum(present) if present else None
+def _values(points: list[dict[str, Any]], key: str) -> list[_Value]:
+    return [v for v in (_value(p.get(key)) for p in points) if v is not None]
 
 
-def _daily_value(points: list[dict[str, Any]], day: date, key: str) -> float | None:
+def _daily_value(points: list[dict[str, Any]], day: date, key: str) -> _Value | None:
     for point in points:
         if _day_label(point.get("statisticalTime")) == day:
-            return _number(point.get(key))
+            return _value(point.get(key))
     return None
+
+
+def _compare_one(points: list[dict[str, Any]], daily: list[dict[str, Any]], day: date, key: str) -> str:
+    values = _values(points, key)
+    value = _daily_value(daily, day, key)
+    if not values:
+        return "unknown (no hourly values)"
+    if value is None:
+        return "unknown (no daily value for the day)"
+    return f"equal: {_verdict(values, [value])}"
 
 
 def _compare_lines(
@@ -949,19 +1047,10 @@ def _compare_lines(
     lines = []
     for kind in sorted(set(hourly) & set(daily)):
         label = f"{name} {_safe_enum(kind, variants)}"
-        total = _sum_values(hourly[kind], key)
-        value = _daily_value(daily[kind], day, key)
-        if total is None:
-            lines.append(f"{label}: unknown (no hourly values)")
-        elif value is None:
-            lines.append(f"{label}: unknown (no daily value for the day)")
-        elif abs(total - value) <= EQUAL_TOLERANCE:
-            lines.append(f"{label}: equal within {EQUAL_TOLERANCE} kWh: yes")
-        else:
-            lines.append(
-                f"{label}: equal within {EQUAL_TOLERANCE} kWh: no, "
-                f"difference {_percent(total - value, value)}"
-            )
+        try:
+            lines.append(f"{label}: {_compare_one(hourly[kind], daily[kind], day, key)}")
+        except Exception as err:  # noqa: BLE001 - one type must not stop the others
+            lines.append(f"{label}: unknown (check failed: {type(err).__name__})")
     if not lines:
         lines.append(f"{name}: unknown (no type in both lists)")
     return lines
@@ -992,56 +1081,71 @@ def check_hourly_vs_daily(
     return lines
 
 
+class _Counts:
+    """Counts of the results of one sum check."""
+
+    def __init__(self) -> None:
+        self.results = {"yes": 0, "within rounding": 0, "no": 0}
+        self.unchecked = 0
+
+    def add(self, left: list[_Value | None], right: list[_Value | None]) -> None:
+        if any(v is None for v in (*left, *right)):
+            self.unchecked += 1
+            return
+        result, _diff, _base = _compare(
+            [v for v in left if v is not None], [v for v in right if v is not None],
+        )
+        self.results[result] += 1
+
+    @property
+    def total(self) -> int:
+        return sum(self.results.values()) + self.unchecked
+
+    def text(self) -> str:
+        r = self.results
+        return (
+            f"yes {r['yes']}, within rounding {r['within rounding']}, no {r['no']}, "
+            f"not checked {self.unchecked}"
+        )
+
+
 def check_thermal_fields(data: Any) -> str:
     """Check 4: allEnergyProduce = energyProduce + energyReProduce."""
     groups = series_by_type(data, ENERGY_LIST, ENERGY_POINTS)
-    yes = no = unchecked = zero = 0
+    counts = _Counts()
+    zero = 0
     for points in groups.values():
         for point in points:
-            total = _number(point.get("allEnergyProduce"))
-            produce = _number(point.get("energyProduce"))
-            reproduce = _number(point.get("energyReProduce"))
-            if reproduce == 0:
+            reproduce = _value(point.get("energyReProduce"))
+            if reproduce is not None and reproduce.number == 0:
                 zero += 1
-            if total is None or produce is None or reproduce is None:
-                unchecked += 1
-            elif abs(total - (produce + reproduce)) <= EQUAL_TOLERANCE:
-                yes += 1
-            else:
-                no += 1
-    if yes + no + unchecked == 0:
+            counts.add(
+                [_value(point.get("allEnergyProduce"))],
+                [_value(point.get("energyProduce")), reproduce],
+            )
+    if counts.total == 0:
         raise CheckUnknown("no energy points")
-    return f"yes {yes}, no {no}, not checked {unchecked}, energyReProduce zero {zero}"
+    return f"{counts.text()}, energyReProduce zero {zero}"
 
 
-def _category_counts(
-    groups: dict[str, list[dict[str, Any]]], parts: list[str], key: str,
-) -> str:
+def _category_counts(groups: dict[str, list[dict[str, Any]]], parts: list[str], key: str) -> str:
     if "all" not in groups:
         raise CheckUnknown("no 'all' series")
     if not parts:
         raise CheckUnknown("no part series")
-    by_label: dict[str, dict[str, float | None]] = {}
+    by_label: dict[str, dict[str, _Value | None]] = {}
     for kind in ("all", *parts):
         for point in groups[kind]:
             label = point.get("statisticalTime")
             if isinstance(label, str):
-                by_label.setdefault(label, {})[kind] = _number(point.get(key))
-    yes = no = unchecked = 0
-    for label, values in by_label.items():
-        if "all" not in values:
-            continue
-        total = values["all"]
-        items = [values.get(kind) for kind in parts]
-        if total is None or any(v is None for v in items):
-            unchecked += 1
-        elif abs(total - math.fsum(v for v in items if v is not None)) <= EQUAL_TOLERANCE:
-            yes += 1
-        else:
-            no += 1
-    if yes + no + unchecked == 0:
+                by_label.setdefault(label, {})[kind] = _value(point.get(key))
+    counts = _Counts()
+    for values in by_label.values():
+        if "all" in values:
+            counts.add([values["all"]], [values.get(kind) for kind in parts])
+    if counts.total == 0:
         raise CheckUnknown("no labelled 'all' points")
-    return f"yes {yes}, no {no}, not checked {unchecked}"
+    return counts.text()
 
 
 def check_category_sums(data: Any, period: str) -> list[str]:
@@ -1057,15 +1161,16 @@ def check_category_sums(data: Any, period: str) -> list[str]:
             lines.append(f"{head}: unknown ({err})")
     except CheckUnknown as err:
         lines.append(f"{period} electricity: unknown ({err})")
-    head = f"{period} energy (all = {' + '.join(ENERGY_PARTS)})"
     try:
         energy = series_by_type(data, ENERGY_LIST, ENERGY_POINTS)
-        missing = [k for k in ENERGY_PARTS if k not in energy]
-        if missing:
-            raise CheckUnknown("a part series is missing")
-        lines.append(f"{head}: {_category_counts(energy, list(ENERGY_PARTS), 'allEnergyProduce')}")
+        present = [k for k in ENERGY_PARTS if k in energy]
+        head = f"{period} energy (all = sum of {len(present)} parts: {', '.join(present)})"
+        try:
+            lines.append(f"{head}: {_category_counts(energy, present, 'allEnergyProduce')}")
+        except CheckUnknown as err:
+            lines.append(f"{head}: unknown ({err})")
     except CheckUnknown as err:
-        lines.append(f"{head}: unknown ({err})")
+        lines.append(f"{period} energy: unknown ({err})")
     return lines
 
 
@@ -1079,6 +1184,24 @@ def check_daily_range(daily: Any, dates: ProbeDates) -> str:
         f"end date present: {_yes(dates.end in days)}, "
         f"start date present: {_yes(dates.start in days)}"
     )
+
+
+def _point_units(items: list[Any]) -> tuple[int, set[str]]:
+    """Return the number of points and their units, also one level deeper."""
+    points = 0
+    units: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        nested = [v for v in item.values() if isinstance(v, list)]
+        inner = [p for lst in nested for p in lst if isinstance(p, dict)]
+        candidates = inner if inner else [item]
+        points += len(candidates)
+        for point in candidates:
+            unit = point.get("unit")
+            if isinstance(unit, str):
+                units.add(unit if unit in SAFE_UNITS else OTHER_ENUM)
+    return points, units
 
 
 def check_other_keys(hourly: Any, secrets: frozenset[str]) -> list[str]:
@@ -1095,12 +1218,11 @@ def check_other_keys(hourly: Any, secrets: frozenset[str]) -> list[str]:
             and not _contains_secret(key, variants) else OTHER_KEY
         )
         if isinstance(value, list):
-            units = {
-                (p["unit"] if p["unit"] in SAFE_UNITS else OTHER_ENUM)
-                for p in value if isinstance(p, dict) and isinstance(p.get("unit"), str)
-            }
+            points, units = _point_units(value)
             unit_text = "[" + ", ".join(json.dumps(u, ensure_ascii=False) for u in sorted(units)) + "]"
-            lines.append(f"{name}, points {len(value)}, units {unit_text if units else 'none'}")
+            lines.append(
+                f"{name}, items {len(value)}, points {points}, units {unit_text if units else 'none'}"
+            )
         else:
             lines.append(f"{name}, not a list")
         if len(lines) >= MAX_KEYS_PER_DICT:
@@ -1108,28 +1230,38 @@ def check_other_keys(hourly: Any, secrets: frozenset[str]) -> list[str]:
     return lines or ["none"]
 
 
+def _labelled_values(data: Any) -> dict[str, _Value | None]:
+    points = _all_series(data, ELECTRICITY_LIST, ELECTRICITY_POINTS)
+    return {
+        p["statisticalTime"]: _value(p.get("value"))
+        for p in points if isinstance(p.get("statisticalTime"), str)
+    }
+
+
 def count_changed_points(before: Any, after: Any) -> str:
-    """Check 7: how many hourly ``all`` electricity points changed."""
-    old = _all_series(before, ELECTRICITY_LIST, ELECTRICITY_POINTS)
-    new = _all_series(after, ELECTRICITY_LIST, ELECTRICITY_POINTS)
-    old_values = {
-        p.get("statisticalTime"): _number(p.get("value"))
-        for p in old if isinstance(p.get("statisticalTime"), str)
-    }
-    new_values = {
-        p.get("statisticalTime"): _number(p.get("value"))
-        for p in new if isinstance(p.get("statisticalTime"), str)
-    }
-    if not old_values:
+    """Check 7: compare two replies of one hourly ``all`` electricity list.
+
+    A new value: the label had no value (or no label), and now has one. A
+    changed value: the label has a value in both, and the values differ. A
+    removed value: the label had a value, and now has none (or no label).
+    """
+    old = _labelled_values(before)
+    new = _labelled_values(after)
+    if not old and not new:
         raise CheckUnknown("no labelled points")
-    changed = 0
-    for label in old_values.keys() | new_values.keys():
-        a, b = old_values.get(label), new_values.get(label)
-        if (a is None) != (b is None) or (
-            a is not None and b is not None and abs(a - b) > EQUAL_TOLERANCE
-        ):
+    added = changed = removed = 0
+    for label in old.keys() | new.keys():
+        a, b = old.get(label), new.get(label)
+        if a is None and b is not None:
+            added += 1
+        elif a is not None and b is None:
+            removed += 1
+        elif a is not None and b is not None and a.number != b.number:
             changed += 1
-    return f"changed electricity all points {changed} of {len(old_values)}"
+    return (
+        f"labels before {len(old)}, now {len(new)}, new values {added}, "
+        f"changed values {changed}, removed values {removed}"
+    )
 
 
 @dataclass(frozen=True)
@@ -1266,8 +1398,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--recheck-minutes", type=int, default=0, metavar="N",
         help=(
             "with --checks: wait N minutes (0 to "
-            f"{MAX_RECHECK_MINUTES}), ask for the hourly list again and count the "
-            "hourly values that changed (default: 0, no recheck)"
+            f"{MAX_RECHECK_MINUTES}), ask again for the hourly lists of the requested "
+            "day and of today, and count the new, changed and removed hourly values "
+            "(default: 0, no recheck)"
         ),
     )
     parser.add_argument(
@@ -1346,7 +1479,11 @@ def _list_appliances(client: Any, args: argparse.Namespace, env: dict[str, str])
     credentials = _credentials(env)
     try:
         from_cache = client.load_token(args.token_file)
-    except Exception:  # noqa: BLE001 - a broken cache file must not print a traceback with its path
+    except Exception as err:  # noqa: BLE001 - a broken cache file must not print a traceback with its path
+        print(
+            f"Note: could not read the cached token in {args.token_file.name} "
+            f"({type(err).__name__}); logging in again"
+        )
         from_cache = False
     try:
         if from_cache:
@@ -1456,8 +1593,8 @@ class _RecheckTarget:
     host_index: int
     index: int
     sn8: str
-    request: EndpointRequest
-    before: Any
+    #: (label, request, the first reply) for the requested day and for today.
+    lists: tuple[tuple[str, EndpointRequest, Any], ...]
 
 
 def _hour_request(sn: str, day: date) -> EndpointRequest:
@@ -1474,11 +1611,11 @@ def _probe_appliance(
     appliance: dict[str, Any],
     dates: ProbeDates,
     *,
-    now: datetime | None,
+    clock: Callable[[], datetime] | None,
 ) -> _RecheckTarget | None:
     """Ask every endpoint on one host for one appliance and print the summary lines.
 
-    With ``now`` set (``--checks``), also ask for the hourly list of today and
+    With ``clock`` set (``--checks``), also ask for the hourly list of today and
     print the ``checks:`` block. Return what a recheck must ask again.
     """
     sn8 = safe_sn8(appliance)
@@ -1499,13 +1636,14 @@ def _probe_appliance(
         except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
             lines = [f"{request.name}: summary failed ({type(err).__name__})"]
         print("\n".join("  " + line for line in lines), flush=True)
-    if now is None:
+    if clock is None:
         return None
 
     # The extra call has no summary lines: its request has today's date.
-    today_result = run.fetch(
-        host, hostname, index, sn8, _hour_request(sn, now.date()), "getHourInfoList (today)",
-    )
+    today_request = _hour_request(sn, clock().date())
+    today_result = run.fetch(host, hostname, index, sn8, today_request, "getHourInfoList (today)")
+    # Read the clock after the fetch, so that the time differences are current.
+    now = clock()
     hourly = response_data(results.get("getHourInfoList"))
     inputs = CheckInputs(
         dates=dates,
@@ -1518,25 +1656,35 @@ def _probe_appliance(
     )
     print("  checks:")
     print("\n".join("    " + line for line in run_checks(inputs)), flush=True)
-    return _RecheckTarget(host, hostname, host_index, index, sn8, _hour_request(sn, dates.day), hourly)
+    return _RecheckTarget(host, hostname, host_index, index, sn8, (
+        ("requested day", _hour_request(sn, dates.day), hourly),
+        ("today", today_request, inputs.today_hourly),
+    ))
 
 
 def _recheck(run: _ProbeRun, targets: list[_RecheckTarget], minutes: int, sleep: Callable[[float], None]) -> None:
-    """Check 7: wait once, ask each hourly list again and count the changed points."""
+    """Check 7: wait once, ask each hourly list again and count the changes."""
+    # Not in the summary: this line goes to stderr.
     print(
-        f"Waiting {minutes} minutes before the recheck of the hourly list. "
+        f"Waiting {minutes} minutes before the recheck of the hourly lists. "
         "Do not stop the script.",
+        file=sys.stderr,
         flush=True,
     )
     sleep(minutes * 60)
     for target in targets:
-        result = run.fetch(
-            target.host, target.hostname, target.index, target.sn8, target.request,
-            "getHourInfoList (recheck)",
-        )
-        label = f"recheck after {minutes} min, host #{target.host_index} appliance #{target.index}"
-        after = response_data(result)
-        print("\n".join(_guard(label, lambda: count_changed_points(target.before, after))), flush=True)
+        for name, request, before in target.lists:
+            result = run.fetch(
+                target.host, target.hostname, target.index, target.sn8, request,
+                f"getHourInfoList (recheck {name})",
+            )
+            label = (
+                f"recheck after {minutes} min, host #{target.host_index} "
+                f"appliance #{target.index}, {name}"
+            )
+            after = response_data(result)
+            lines = _guard(label, lambda: count_changed_points(before, after))
+            print("\n".join(lines), flush=True)
 
 
 def energy_hosts(args: argparse.Namespace) -> list[str]:
@@ -1544,6 +1692,9 @@ def energy_hosts(args: argparse.Namespace) -> list[str]:
     if args.host is not None:
         return [args.host.rstrip("/")]
     return [h.rstrip("/") for h in ENERGY_HOSTS[args.region]]
+
+
+EXIT_INTERRUPTED = 130
 
 
 def main(
@@ -1558,7 +1709,29 @@ def main(
 
     ``now`` returns the local time with its UTC offset, and ``sleep`` waits for
     ``--recheck-minutes``. Tests inject both.
+
+    A traceback shows folder paths (and can show data), so this never lets
+    one out: Ctrl-C gives exit code 130, and any other error exit code 1 with
+    only the error class.
     """
+    try:
+        return _main(argv, env=env, today=today, now=now, sleep=sleep)
+    except KeyboardInterrupt:
+        print("\nStopped by the user. The summary is not complete.", file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except Exception as err:  # noqa: BLE001 - last resort: no traceback
+        print(f"The probe stopped: unexpected error ({type(err).__name__})", file=sys.stderr)
+        return 1
+
+
+def _main(
+    argv: list[str] | None,
+    *,
+    env: dict[str, str] | None,
+    today: date | None,
+    now: Callable[[], datetime] | None,
+    sleep: Callable[[float], None] | None,
+) -> int:
     today = today or date.today()
     clock = now or (lambda: datetime.now().astimezone())
     wait = sleep or time.sleep
@@ -1597,7 +1770,7 @@ def main(
             for index, appliance in enumerate(appliances, start=1):
                 target = _probe_appliance(
                     run, host, str(hostname), host_index, index, appliance, dates,
-                    now=clock() if args.checks else None,
+                    clock=clock if args.checks else None,
                 )
                 if target is not None:
                     targets.append(target)

@@ -219,7 +219,7 @@ Options:
 - `--token-file PATH`: the cache file for the access token. The default is `~/.iletcomfort_energy_token_<region>.json`.
 - `--timeout SECONDS`: the timeout for each request. It must be a finite number more than 0. The default is 30.
 - `--checks`: also print a `checks:` block for each host and appliance. See "The checks block" below. The default is off. When it is off, the summary does not change.
-- `--recheck-minutes N`: use only with `--checks`. N is a whole number from 0 to 30. The default is 0 (no recheck). The script waits N minutes one time, after all the blocks, then it asks for the hourly list again.
+- `--recheck-minutes N`: use only with `--checks`. N is a whole number from 0 to 30. The default is 0 (no recheck). The script waits N minutes one time, after all the blocks. Then it asks again for the hourly list of the requested day and for the hourly list of today.
 
 The script probes only the appliances on your own account. There is no option for a serial number.
 
@@ -238,7 +238,7 @@ The summary does not contain the account, the password, the access token, the re
 The checks read the values in the responses, but they print only yes/no results and these numbers and labels:
 
 - counts (points, days, types, and how many points pass or fail a check);
-- differences in whole hours and whole minutes. The script rounds each difference down (for example, -30 seconds becomes -1 minute);
+- differences in whole hours (from `-48 h` to `48 h`) and whole minutes (from `-1440 min` to `1440 min`). The script rounds each difference down (for example, -30 seconds becomes -1 minute). A larger difference shows as `>48 h`, `<-48 h`, `>1440 min` or `<-1440 min`, because a large difference can tell a date;
 - the UTC offset of your computer, for example `+01:00`;
 - whole percents, from `-999%` to `+999%`. A larger difference shows as `>999%` or `<-999%`;
 - time-of-day labels (`HH:MM:SS`) without the date;
@@ -252,13 +252,25 @@ The checks do not print energy values, serial numbers, tokens, account data or d
 The checks:
 
 1. `hour labels`: for the `all` electricity series of the hourly list: the number of points, the first and the last time-of-day label, if each label is exactly 1 hour after the label before it, and if all labels are on the requested day.
-2. `time zone`: the UTC offset of your computer. For the hourly list of today: the latest label with a value and the latest label with a non-zero value, and the difference in hours from your local time and from UTC to each label. For `getEnergyLatest` `electricityDTO.statisticalTime`: the difference in minutes from your local time and from UTC.
-3. `hourly vs daily`: for each electricity type and each energy type (`allEnergyProduce`) in the hourly list and in the daily list: is the sum of the hourly values equal to the daily value of the requested day (tolerance 0.01 kWh)? If not, the relative difference in whole percent. The COP is not compared (it is a ratio). If the daily range does not include the requested day, the result is `unknown`.
-4. `thermal fields`: for each hourly and daily energy point: is `allEnergyProduce` equal to `energyProduce + energyReProduce` (tolerance 0.01)? The counts of yes, no and not checked, and the count of points where `energyReProduce` is zero.
-5. `category sums`: for each hourly and daily label: is the electricity `all` value equal to the sum of the other types, and is the energy `all` value equal to `heat + dhw + cool` (tolerance 0.01)? The counts of yes, no and not checked.
+2. `time zone`: the UTC offset of your computer. For the hourly list of today: the latest label with a value and the latest label with a non-zero value, and the difference in hours from your local time and from UTC to each label. The latest label with a value tells how far the service has filled the list. The latest label with a non-zero value tells when the heat pump last used energy, so it can be earlier. For `getEnergyLatest` `electricityDTO.statisticalTime`: the difference in minutes from your local time and from UTC. The script reads the clock after the query for today. Limit: the labels have no time zone, and the script uses the wall time of your computer. On a day with a daylight-saving change, a difference can be 1 hour wrong.
+3. `hourly vs daily`: for each electricity type and each energy type (`allEnergyProduce`) in the hourly list and in the daily list: is the sum of the hourly values equal to the daily value of the requested day? The result is `yes`, `within rounding` or `no, difference X%` (see "Rounding" below). The percent is the difference divided by the daily value. If the daily value is zero, the percent is `unknown`. The COP is not compared (it is a ratio). If the daily range does not include the requested day, the result is `unknown`.
+4. `thermal fields`: for each hourly and daily energy point: is `allEnergyProduce` equal to `energyProduce + energyReProduce`? The counts of yes, within rounding, no and not checked, and the count of points where `energyReProduce` is zero.
+5. `category sums`: for each hourly and daily label: is the electricity `all` value equal to the sum of the other types, and is the energy `all` value equal to the sum of `heat`, `dhw` and `cool`? If one of these parts is missing, the script adds the parts that are present, and the line shows them. The counts of yes, within rounding, no and not checked. A point without a value (null or `""`) is not checked.
 6. `daily range`: the number of days that you asked for, the number of daily points, and if the start date and the end date have a point.
-7. `recheck` (only with `--recheck-minutes N`): the script prints a line, waits N minutes, asks for the hourly list of the requested day again, and counts the `all` electricity points that changed.
-8. `other data key`: for each key in the hourly `data` that is not one of the three known lists: the key name (see the rules above), the number of points and the units.
+7. `recheck` (only with `--recheck-minutes N`): the script writes a line to stderr (not to the summary), waits N minutes, and then asks again for the hourly list of the requested day and of today. For each list it compares the `all` electricity series of the two replies, label by label, and gives the counts: labels before and now, new values (no value before, a value now), changed values (a different value), and removed values (a value before, no value now). The list of today shows if the service adds the current hours during the day. The list of the requested day shows if the service changes old hours.
+8. `other data key`: for each key in the hourly `data` that is not one of the three known lists: the key name (see the rules above), the number of items, the number of points (also in lists one level deeper, for example a list of type groups) and the units.
+
+#### Rounding
+
+The service sends rounded values. The script reads each value exactly, with its decimal places (`"0.30"` has 2 decimal places). Each value can be up to half a unit of its last decimal place from the true value (`"0.30"`: 0.005). A zero counts as exact. For each comparison, the tolerance is the sum of these half units of all the values in the comparison. The result is:
+
+- `yes`: the two sides are exactly equal;
+- `within rounding`: the difference is not more than the tolerance;
+- `no`: the difference is more than the tolerance.
+
+#### Stop and errors
+
+If you push Ctrl-C, the script stops with exit code 130 and a short message. If an unexpected error occurs, the script stops with exit code 1 and shows only the name of the error class. The script does not show a traceback, because a traceback shows folder paths.
 
 ### Credentials, privacy, and the login war
 
