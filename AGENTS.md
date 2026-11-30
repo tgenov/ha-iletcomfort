@@ -431,6 +431,11 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - **`ibh_running` is unknown (`None`) on KJRH-120L and KJR-86T3 (#130).** No IBH signal is mapped
   from their frames. `ITSStatus.ibh_running` defaults to `False`, so each of these decoders must set
   it to `None`. Before this fix, "IBH Running" showed "Not running" on a KJR-86T3 unit.
+- **`error_code` is unknown (`None`) on KJRH-120L, KJR-86T3 and KJRH-120L2 (#319).** No fault field
+  is mapped in their frames, tables or pages. `ITSStatus.error_code` defaults to `0`, so each of these
+  decoders must set it to `None`. "Error Code" and "Error" then show unknown, not `0` and OK.
+  `HeatPumpState.has_error` is `None` when the code is `None`. No Repair issue reads the error code.
+  To map a fault field, get diagnostics while the app or the controller shows a fault (see #319).
 - The #148 corpus cases' `0x02` frame appears byte-identical to the #5 frame (50 bytes), while
   `docs/KJRH120L_SYSTEM_DECODE.md` says the #148 unit's `0x02` is 99 bytes, so it is likely filler,
   not a #148 capture.
@@ -468,13 +473,16 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - `accepts_status_push` is False (#308): a pushed `0x01` frame does not use the table layout, so the
   acquisition state machine keeps the polled table status. No `0x01` push has been seen from this
   controller.
+- No table field is mapped to a fault code, so `error_code` is `None` (unknown, #319). Tables 0, 400,
+  600 and 610 are not read; one of them can hold the fault code.
 
 ### KJRH-120L2 page dialect (`sn8 17100007`, Kaisai KHC-12RY3-B, #272) — read-only, one unit
 - The controller echoes the C3 `0x01` query (1-byte body `aa,0b,c3,…,03,01,2e`), so STANDARD setup
   failed. It answers **page** queries through the same `send_hex_command`: message type `0x03`,
   body `00 <page u16 BE> ff 1c ff ff 00 ff ff` (`build_kjrh120l2_page_query`). Reply body
   (frame[10:-1]): `00 <page u16 BE>`, then the page data. A reply shorter than 20 bytes or for another
-  page is an `ApiError`. Values are big-endian: temperatures i16 ×10 (`7fff`/`8000` = unused), other
+  page is an `ApiError`; its text gives only the body length and the first 3 body bytes, never the
+  reply (#320, same rule as KJR-86T3 #130). Values are big-endian: temperatures i16 ×10 (`7fff`/`8000` = unused), other
   u16 `ffff` = unused, u32 counters `0`/`ffffffff` = unknown (`None`, never 0).
 - Reads: `plan_status_read` = pages `0x2010` + `0x2F12`, `plan_sensors_read` = page `0x2F10`.
   Page `0x2F12` is optional: an echo or a reply for another page leaves both energy counters
@@ -510,6 +518,7 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   35–65 °C; current temperature = water outlet, then inlet).
 - Writes: a sparse TLV on page `0x2010` (from midea-local #898) is **not validated**. `plan_write`
   refuses every command (`KJRH120L2_WRITES_REFUSED`).
+- No page field is mapped to a fault code, so `error_code` is `None` (unknown, #319).
 - Not in `tests/corpus/`: the corpus decodes `0x01` frames, which cannot express page reads (same
   choice as KJR-86T3). The real frames are pinned in `tests/test_kjrh120l2.py`.
 
@@ -601,6 +610,9 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   `comp_total_run_hours`, sensor `tf/tp/th_temp`, `odu_*`, `water_flow`, `dc_*`) default to `None`
   and are set only by a decoder/overlay that actually carries them. Never default a telemetry field
   to `0`: TOTAL_INCREASING energy/run-hours reading 0 for unknown is a meter reset in HA statistics.
+  `error_code` keeps the default `0` for the dialects that decode a fault byte (STANDARD, AQUAPURA,
+  ATW). A dialect with no mapped fault field sets it to `None` (KJRH-120L, KJR-86T3, KJRH-120L2;
+  #319). The ATW Auto-mode case stays `0` (known limit, see the ATW section).
 - `climate.py` `current_temperature` (`climate_current_temperature`) is **profile-aware**: `th_temp`
   for AQUAPURA and validated ATW layouts, unavailable for the ATW sensor-template variant, and
   `twin_temp` for STANDARD.

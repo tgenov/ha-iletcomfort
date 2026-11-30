@@ -56,6 +56,7 @@ from custom_components.iletcomfort.protocols.kjrh120l2 import (
     decode_kjrh120l2_sensors,
     decode_kjrh120l2_status,
     kjrh120l2_page_matches,
+    parse_kjrh120l2_page_reply,
 )
 from custom_components.iletcomfort.protocols.profile import (
     KJRH120L2_SN8,
@@ -165,7 +166,8 @@ def test_status_decode_heating() -> None:
     status = decode_kjrh120l2_status(CONFIG, ENERGY)
     assert status.mode == 1
     assert status.mode_name == "Heat"
-    assert status.error_code == 0
+    # No fault field is mapped on these pages: unknown, not 0 (#319).
+    assert status.error_code is None
     assert status.total_kwh == 3342.0
     assert status.total_thermal_kwh == 8656
     # 0x2010 has no compressor signal: unknown until the 0x2F10 overlay.
@@ -284,6 +286,25 @@ def test_echoed_page_query_raises(method: str) -> None:
         getattr(client, method)("APPL1", sn8=KJRH120L2_SN8)
 
 
+def test_page_mismatch_error_does_not_contain_the_reply() -> None:
+    """A reply for another page must not put the frame in the log (#320)."""
+    with pytest.raises(ApiError) as err:
+        parse_kjrh120l2_page_reply(PAGE_2F10, KJRH120L2_PAGE_CONFIG)
+    message = str(err.value)
+    assert PAGE_2F10 not in message
+    assert TELEMETRY.hex() not in message
+    assert TELEMETRY.hex(",") not in message
+    assert f"{len(TELEMETRY)} body bytes, starting 00,2f,10" in message
+
+
+def test_page_echo_error_shows_the_short_body() -> None:
+    with pytest.raises(ApiError) as err:
+        parse_kjrh120l2_page_reply(ECHO, KJRH120L2_PAGE_CONFIG)
+    message = str(err.value)
+    assert ECHO not in message
+    assert "1 body bytes, starting 01" in message
+
+
 def test_echoed_energy_page_keeps_configuration() -> None:
     """A 0x2F12 echo leaves energy unknown; the 0x2010 state is still read."""
     client = _client()
@@ -324,7 +345,8 @@ def test_snapshot_projects_page_telemetry() -> None:
     assert state.condenser_temp == -2.5
     assert state.climate_current_temperature == 53.7
     assert state.dhw_tank_temp is None
-    assert state.error_code == 0
+    assert state.error_code is None
+    assert state.has_error is None
     assert state.variant == "kjrh120l2"
     # Snapshot building is idempotent (the push path rebuilds on it).
     again = build_snapshot(ADAPTER, state.status, state.sensors, state.raw_frames)

@@ -144,7 +144,8 @@ def test_status_decode() -> None:
     assert status.t5s_def == 55.0
     assert status.set_temperature == 55
     assert status.total_kwh == 532.36
-    assert status.error_code == 0
+    # No fault field is mapped in the tables: unknown, not 0 (#319).
+    assert status.error_code is None
     assert status.mute_valid is False
     # Not exposed by this controller: unknown rather than a fake 0/False.
     assert status.comp_running is None
@@ -156,6 +157,13 @@ def test_status_decode() -> None:
 def test_ibh_running_is_unknown_in_published_state() -> None:
     # #130: "IBH Running" showed "Not running" on a KJR-86T3 unit.
     assert _state().ibh_running is None
+
+
+def test_error_is_unknown_in_published_state() -> None:
+    # #319: no fault field is mapped, so "Error" must not show OK.
+    state = _state()
+    assert state.error_code is None
+    assert state.has_error is None
 
 
 def test_status_decode_power_off_and_silence() -> None:

@@ -203,7 +203,8 @@ def decode_kjr86t3_status(
     """Decode KJR-86T3 tables 500 (settings) and 1000 (parameters)."""
     status = ITSStatus()
     status.raw_body = bytes(settings)
-    status.error_code = 0
+    # No table field is mapped to a fault code: unknown, not 0 (#319).
+    status.error_code = None
     # No compressor signal has been mapped from these tables: unknown, not off.
     status.comp_running = None
     # No IBH signal is mapped from these tables either: unknown, not False (#130).

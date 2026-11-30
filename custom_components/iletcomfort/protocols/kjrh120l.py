@@ -138,7 +138,8 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
     status.raw_body = bytes(body)
     body_len = len(body)
 
-    status.error_code = 0
+    # No status byte is confirmed as a fault code: unknown, not 0 (#319).
+    status.error_code = None
     # No compressor-running signal has been confirmed in this frame, so
     # comp_running stays None (unknown, not False; #231). Compressor
     # frequency, energy, run hours, EXV and pressures are not in this frame

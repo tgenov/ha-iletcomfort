@@ -233,14 +233,17 @@ class HeatPumpState:
     # -- faults and auxiliary heaters ------------------------------------------
 
     @property
-    def error_code(self) -> int:
-        """Vendor numeric error code (0 = no fault)."""
+    def error_code(self) -> int | None:
+        """Vendor numeric error code (0 = no fault, None = unknown, #319)."""
         return self.status.error_code
 
     @property
-    def has_error(self) -> bool:
-        """Whether the unit reports a fault."""
-        return self.status.error_code != 0
+    def has_error(self) -> bool | None:
+        """Whether the unit reports a fault (None = unknown, #319)."""
+        code = self.status.error_code
+        if code is None:
+            return None
+        return code != 0
 
     @property
     def ibh_running(self) -> bool | None:

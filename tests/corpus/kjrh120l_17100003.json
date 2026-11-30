@@ -16,7 +16,7 @@
       "t5s_def": 60.0,
       "kjrh120l_dhw_power": false,
       "kjrh120l_outdoor_temp": 35.0,
-      "error_code": 0,
+      "error_code": null,
       "comp_running": null
     },
     "expected_sensors": {
@@ -59,7 +59,7 @@
       "kjrh120l_zone1_cool_min": 5,
       "kjrh120l_zone1_cool_max": 25,
       "kjrh120l_outdoor_temp": 12.0,
-      "error_code": 0,
+      "error_code": null,
       "comp_running": null
     },
     "expected_sensors": {
@@ -96,7 +96,7 @@
       "kjrh120l_run_mode": 3,
       "kjrh120l_zone1_setpoint": 37.0,
       "kjrh120l_outdoor_temp": 8.0,
-      "error_code": 0,
+      "error_code": null,
       "comp_running": null
     },
     "expected_sensors": {
@@ -133,7 +133,7 @@
       "kjrh120l_zone1_setpoint": 50.0,
       "kjrh120l_dhw_setpoint": 50.0,
       "kjrh120l_outdoor_temp": 10.0,
-      "error_code": 0,
+      "error_code": null,
       "comp_running": null
     },
     "expected_sensors": {

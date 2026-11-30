@@ -604,7 +604,8 @@ def test_aquapura_ambient_unchanged():
 #     0x00 even when the unit is on, so it is NOT the power byte (issue #35).
 #   - DHW setpoint from body[15] (direct °C; 0x3c → 60), surfaced via t5s_def so
 #     the climate target_temperature reads it.
-#   - error_code = 0, comp_running = False; everything else left at defaults.
+#   - error_code = None, comp_running = None (unknown, #319/#231); everything
+#     else left at defaults.
 #
 # This is the OFF capture: body[10] = 0x00, setpoint body[15] = 0x3c (60 °C).
 KJRH120L_STATUS_BODY = _bytes(
@@ -646,9 +647,10 @@ def test_kjrh120l_status_surfaces_confirmed_setpoint_only():
     # climate target_temperature (t5s_def if not None) shows 60.0.
     assert status.t5s_def == 60.0
     assert status.set_temperature == 60
-    # No fault (STANDARD's error_code=1 is a misread). No compressor-running
-    # signal is confirmed in this frame, so it is unknown, not False.
-    assert status.error_code == 0
+    # STANDARD's error_code=1 is a misread. No fault byte is mapped, so the
+    # code is unknown, not 0 (#319). No compressor-running signal is confirmed
+    # in this frame, so it is unknown, not False.
+    assert status.error_code is None
     assert status.comp_running is None
     # raw_body preserved.
     assert status.raw_body == bytes(KJRH120L_STATUS_BODY)
@@ -710,7 +712,7 @@ def test_kjrh120l_status_power_on_from_body10():
     assert status.set_temperature == 65
     # Power-on is not a compressor-running signal; none is confirmed, so unknown.
     assert status.comp_running is None
-    assert status.error_code == 0
+    assert status.error_code is None
 
 
 def test_kjrh120l_status_power_byte_is_body10_not_body2():
@@ -726,7 +728,7 @@ def test_kjrh120l_status_power_byte_is_body10_not_body2():
 def test_kjrh120l_status_short_frame_is_safe():
     """A frame too short to carry body[15]/body[10] decodes safe, no crash."""
     status = decode_kjrh120l_status(bytes([0x01, 0x00]))
-    assert status.error_code == 0
+    assert status.error_code is None
     assert status.t5s_def is None
     # Defaults to Off when the power byte is absent.
     assert status.mode == 0
@@ -753,7 +755,7 @@ def test_kjrh120l_profile_applied_to_status_object():
     assert kjrh.mode_name == "Off"
     assert kjrh.t5s_def == 60.0
     assert kjrh.set_temperature == 60
-    assert kjrh.error_code == 0
+    assert kjrh.error_code is None
     assert kjrh.comp_running is None
     assert kjrh.ibh_running is None
     assert kjrh.total_kwh is None
