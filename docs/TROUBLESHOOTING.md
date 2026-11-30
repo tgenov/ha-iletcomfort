@@ -167,8 +167,9 @@ MQTT wildcard.
 
 ### Capturing push frames that the integration applies
 
-In the read-only push mode, debug logging also records every status (`0x01`)
-and energy (`0x04`) frame that the integration applies:
+In the read-only push mode, and in HA primary mode with **Also receive MQTT
+push** on, debug logging also records every status (`0x01`) and energy (`0x04`)
+frame that the integration applies:
 
 ```
 MQTT push frame kind=energy retain=False command_hex=aab9c3...
@@ -218,7 +219,7 @@ option.
 | Source | Values |
 |---|---|
 | Poll every minute (`0x01` status) | DHW tank temperature, setpoints, fault code, Zone-1 power |
-| Push when a value changes (`0x04` energy frame) | IBH Running, DHW Active, Last Energy Update, outdoor temperature, and on units that reject the `0x10` query the Total Energy and Total Thermal Energy counters |
+| Push when a value changes (`0x04` energy frame) | IBH Running, DHW Active, Last Energy Update. On units that reject the `0x10` query, also the Total Energy and Total Thermal Energy counters and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
 
 **Energy counters.** HA uses one source for the energy counters in each session:
 the polled `0x10` values when the unit answers that query, else the pushed
@@ -239,13 +240,15 @@ reset still shows. A debug log shows each ignored value with `retain=True`.
   so this can take some hours. This is intentional: an old "on" value can be
   wrong.
 
-**If push does not start.** A Repair card **MQTT push is not running; polling
-continues** shows. HA tries again at most once an hour, and the card clears when
-push runs or when you turn the option off. In the diagnostics file, the
-`coordinator.push` block shows `requested`, `wanted`, `running`, the MQTT link
-state (`mqtt_transport_connected`), `seconds_since_last_push`,
-`certificate_expires_at`, `last_start_error` (error type and code only) and
-`next_start_retry_at`. `coordinator.energy_counter_guarded` shows the last
+**If push does not start.** When push cannot start, or an expired push
+certificate cannot be renewed, a Repair card **MQTT push is not running; polling
+continues** appears. HA tries again at most once an hour, and the card clears
+when push runs or when you turn the option off. In the diagnostics file, the
+`coordinator.push` block includes `requested`, `wanted`, `running`, the MQTT
+link state (`mqtt_transport_connected`, `mqtt_status_fresh`),
+`seconds_since_last_push`, `certificate_expires_at`, `last_start_error` (error
+type and code only), `next_start_retry_at`, `retry_due`, `last_renewal_error`
+and `last_renewal_failed_at`. `coordinator.energy_counter_guarded` shows the last
 ignored replayed counter.
 
 **After an upgrade.** Earlier versions did not show this option. If an entry

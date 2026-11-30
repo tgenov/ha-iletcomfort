@@ -174,7 +174,7 @@ Control does not change.
 | Source | What it gives |
 |---|---|
 | Poll, every minute (`0x01`) | DHW tank temperature, setpoints, fault code (**Error Code**, **Error**), Zone-1 power |
-| Push, when a value changes (`0x04`) | **IBH Running**, **DHW Active**, **Last Energy Update**, the outdoor temperature, and on units that do not answer the `0x10` query (for example #129), **Total Energy** and **Total Thermal Energy** |
+| Push, when a value changes (`0x04`) | **IBH Running**, **DHW Active**, **Last Energy Update**. On units that do not answer the `0x10` query ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)), also **Total Energy**, **Total Thermal Energy** and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
 
 - **One source for the energy counters.** For each session, HA uses one source
   for **Total Energy** and **Total Thermal Energy**: the polled `0x10` values if
@@ -196,8 +196,9 @@ Control does not change.
 - **Login war.** If HA and the official app use the same account, the app
   still loses its session at the next HA poll. Give HA its own account (see
   [the login war](docs/TROUBLESHOOTING.md#2-heat-pump-keeps-dropping-offline-the-login-war)).
-- **If push cannot start**, a Repair card **MQTT push is not running; polling
-  continues** shows. HA tries again at most once an hour. The diagnostics file
+- **If push cannot start**, or an expired push certificate cannot be renewed,
+  a Repair card **MQTT push is not running; polling continues** appears. HA
+  tries again at most once an hour. The diagnostics file
   shows the push state under `coordinator.push`.
 - **After an upgrade**: earlier versions did not show this option. If the
   entry already has it stored as on (for example from a test build), push
