@@ -557,14 +557,14 @@ def apply_atw_energy_notify(
     sensors: ITSSensors | None,
     *,
     apply_counters: bool = True,
-    outdoor_only_if_missing: bool = False,
+    apply_outdoor: bool = True,
 ) -> tuple[ITSStatus, ITSSensors | None]:
     """Overlay verified ATW MQTT 0x04 (C3EnergyBody) fields onto status/sensors.
 
     The ``body[1]`` status flags always apply. ``apply_counters=False`` keeps
     the energy counters from another source (#314, ``OverlayContext.counter_source``).
-    ``outdoor_only_if_missing`` sets t4 only when no other source gave one
-    (on a 0x10 unit the polled t4 is fresher; 0x7F there means absent).
+    ``apply_outdoor=False`` keeps t4 from the polled 0x10 frame, which is
+    fresher than a 0x04 frame that comes only on a change.
     """
     body = bytes(energy_body)
     if len(body) < ATW_ENERGY_NOTIFY_MIN_LEN or body[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
@@ -589,11 +589,7 @@ def apply_atw_energy_notify(
     )
 
     outdoor = _atw_unit_s8(body[10])
-    if (
-        sensors is not None
-        and outdoor is not None
-        and not (outdoor_only_if_missing and sensors.t4_temp is not None)
-    ):
+    if apply_outdoor and sensors is not None and outdoor is not None:
         sensors = dataclasses.replace(sensors, t4_temp=outdoor)
 
     return status, sensors
@@ -708,7 +704,11 @@ def apply_atw_overlays(
             status,
             sensors,
             apply_counters=source in (None, "push"),
-            outdoor_only_if_missing=source == "poll",
+            # On the "poll" source the 0x10 t4 wins; when that frame has no
+            # t4 (0x7F), each live 0x04 frame updates t4 between polls.
+            apply_outdoor=source != "poll"
+            or unit_body is None
+            or _atw_unit_s8(unit_body[8]) is None,
         )
     return status, sensors
 

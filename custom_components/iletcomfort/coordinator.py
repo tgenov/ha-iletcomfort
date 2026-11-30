@@ -598,12 +598,15 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # keep their polled value and never fall back to another source
         # (#314). It is marked reused: the dialect then applies only its
         # cumulative counters, never its live telemetry, which would hide
-        # this poll's fresh 0x02 values.
+        # this poll's fresh 0x02 values. Only in HA-primary mode: phone app
+        # mode keeps the rule before #314.
         reused_subtypes: set[int] = set()
+        regular_polling = self.health_machine.policy.allows_background_polling
         for subtype in (ATW_UNIT_PARAMS_SUBTYPE, ATW_HMI_PARAMS_SUBTYPE):
             probe, _ = self._probe_target(subtype)
             if (
-                probe.supported is True
+                regular_polling
+                and probe.supported is True
                 and subtype not in raw_frames
                 and subtype in self._last_atw_subtypes
             ):
@@ -713,12 +716,28 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 self._last_atw_subtypes[subtype] = raw
                 raw_frames[subtype] = raw
                 return raw
-            _LOGGER.debug(
-                "ATW subtype 0x%02X %s returned short/invalid reply (%d bytes)",
-                subtype,
-                label,
-                len(body) if isinstance(body, (bytes, bytearray)) else 0,
-            )
+            reply_len = len(body) if isinstance(body, (bytes, bytearray)) else 0
+            if probe.supported is None:
+                # Before any valid reply, an invalid frame disables the probe
+                # for the session, as an ApiError does (AGENTS.md §4). Without
+                # this, a unit that always answers short would stay undecided
+                # and hide its push energy counters all session (#314).
+                probe.mark_unsupported(f"short/invalid reply ({reply_len} bytes)")
+                _LOGGER.info(
+                    "ATW subtype 0x%02X %s returned an invalid reply (%d bytes); "
+                    "disabling 0x%02X polling for this session",
+                    subtype,
+                    label,
+                    reply_len,
+                    subtype,
+                )
+            else:
+                _LOGGER.debug(
+                    "ATW subtype 0x%02X %s returned short/invalid reply (%d bytes)",
+                    subtype,
+                    label,
+                    reply_len,
+                )
         if probe.supported is True and subtype in self._last_atw_subtypes:
             cached = self._last_atw_subtypes[subtype]
             raw_frames[subtype] = cached

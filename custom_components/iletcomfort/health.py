@@ -36,6 +36,11 @@ from .session import SessionPolicy
 # cache before surfacing a "device appears offline" Repair card (~5 min at 60s).
 OFFLINE_REPAIR_THRESHOLD = 5
 
+# HA-primary mode with push (#314): undecided polls in a row (the polled
+# counter source keeps failing transiently) before live push energy frames
+# become the session counter source.
+UNDECIDED_POLLS_BEFORE_PUSH = 3
+
 # Number of consecutive polls a single query (status or sensors) must fall back
 # to cache before escalating from DEBUG to a single WARNING (issue #44).
 SUSTAINED_FAILURE_THRESHOLD = 5
@@ -118,6 +123,10 @@ class AcquisitionHealthStateMachine:
         self._counter_source: CounterSource | None = None
         self._counter_source_latched = False
         self._reused_subtypes: frozenset[int] = frozenset()
+        # A live (not retained) push energy frame arrived this session, and
+        # how many polls in a row the counter source stayed undecided.
+        self._live_energy_seen = False
+        self._undecided_polls = 0
 
     def _overlay_context(self) -> OverlayContext | None:
         """Return the overlay context for a snapshot build (#314).
@@ -139,11 +148,16 @@ class AcquisitionHealthStateMachine:
 
         - Latched: keep it until a dialect change or a reload.
         - "poll" (a confirmed polled source): latch.
-        - "push": latch only once a push energy frame arrived this session
-          (``on_push_energy`` latches a pending "push"). In HA-primary mode
-          without push no energy frame ever arrives, so a later confirmed
-          polled source can still take over.
-        - "undecided": keep deciding on the next poll.
+        - "push": latch only once a *live* push energy frame arrived this
+          session (``on_push_energy`` latches a pending "push"). A retained
+          broker replay does not count. In HA-primary mode without push no
+          energy frame ever arrives, so a later confirmed polled source can
+          still take over.
+        - "undecided": keep deciding on the next poll. After
+          ``UNDECIDED_POLLS_BEFORE_PUSH`` undecided polls in a row (e.g. the
+          polled source keeps failing with timeouts) while live push energy
+          frames arrive, take "push" and latch it, so the counters do not
+          stay hidden for the whole session.
 
         A restart decides again and can pick the other source; both are the
         unit's own counters.
@@ -151,9 +165,18 @@ class AcquisitionHealthStateMachine:
         if self._counter_source_latched:
             return
         candidate = adapter.counter_source_candidate(probe_outcomes)
+        if candidate == "undecided":
+            self._undecided_polls += 1
+            if (
+                self._undecided_polls >= UNDECIDED_POLLS_BEFORE_PUSH
+                and self._live_energy_seen
+            ):
+                candidate = "push"
+        else:
+            self._undecided_polls = 0
         self._counter_source = candidate
         self._counter_source_latched = candidate == "poll" or (
-            candidate == "push" and self._last_energy_frame is not None
+            candidate == "push" and self._live_energy_seen
         )
 
     @property
@@ -224,6 +247,8 @@ class AcquisitionHealthStateMachine:
         self._counter_source = None
         self._counter_source_latched = False
         self._reused_subtypes = frozenset()
+        self._live_energy_seen = False
+        self._undecided_polls = 0
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
     def record_query_result(
@@ -296,7 +321,9 @@ class AcquisitionHealthStateMachine:
         the poll's status answer (or during a poll that fell back to the
         cache) is newer than the poll's status. The pushed status then wins,
         and the status time stays at the push time, so it never moves to a
-        time that shows older data.
+        time that shows older data. This poll's optional frames (e.g. 0x05
+        Silent) are then older than that status, so they are reconciled with
+        it as on the push path (``retained_subtypes``).
         """
         regular = self._regular_polling
         adapter = get_adapter(sn8)
@@ -305,9 +332,10 @@ class AcquisitionHealthStateMachine:
             self._resolve_counter_source(adapter, probe_outcomes)
         pending = self._pending_push_status if regular else None
         self._pending_push_status = None
-        if pending is not None and (
+        pushed_status_won = pending is not None and (
             status_received_at is None or pending[1] > status_received_at
-        ):
+        )
+        if pending is not None and pushed_status_won:
             status = pending[0]
             raw_frames = dict(raw_frames)
             if status.raw_body:
@@ -348,6 +376,7 @@ class AcquisitionHealthStateMachine:
                 status,
                 sensors,
                 raw_frames,
+                retained_subtypes=pushed_status_won,
                 energy_notify=self._atw_energy_notify,
                 context=self._overlay_context(),
             )
@@ -559,9 +588,12 @@ class AcquisitionHealthStateMachine:
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[0x04] = bytes(energy_body)
         self._last_energy_frame = bytes(energy_body)
-        if self._counter_source == "push":
-            # The push source now delivers: latch it (#314).
-            self._counter_source_latched = True
+        if received_at is not None:
+            # A live frame (not a retained broker replay): the push source
+            # delivers, so a pending "push" latches (#314).
+            self._live_energy_seen = True
+            if self._counter_source == "push":
+                self._counter_source_latched = True
         self._atw_energy_notify = merge_atw_energy_notify(
             self._atw_energy_notify, bytes(energy_body)
         )

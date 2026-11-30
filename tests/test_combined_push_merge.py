@@ -627,3 +627,168 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
     assert second.status.pressure_h is None
     # The reused frame is the stored, serial-masked form (#327).
     assert second.raw_frames[0x10] == mask_atw_unit_params_serial(_frame(NORDIS, "0x10"))
+
+
+# -- final review round (#314) ------------------------------------------------------
+
+
+def _make_coordinator(hass: HomeAssistant, mode: str, uid: str):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="HP",
+        unique_id=f"user@example.com:APPL1:{uid}",
+        data={
+            CONF_EMAIL: "user@example.com",
+            CONF_PASSWORD: "secret",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        options={CONF_OPERATION_MODE: mode, CONF_HA_PRIMARY_PUSH: True},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+        coordinator = ILetComfortCoordinator(hass, entry)
+    coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
+    client = cls.return_value
+    client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
+    client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
+    client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
+    client.query_atw_unit_params.return_value = _frame(NORDIS, "0x10")
+    client.query_atw_hmi_params.return_value = _frame(NORDIS, "0x0a")
+    client.query_atw_silent.return_value = b""
+    client.query_atw_eco.return_value = b""
+    return coordinator, client
+
+
+async def _refresh(coordinator: ILetComfortCoordinator) -> HeatPumpState:
+    with (
+        patch.object(const, "PRIMARY_PUSH_AVAILABLE", True),
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+        patch.object(coordinator, "schedule_push_sync"),
+    ):
+        state = await coordinator._async_update_data()
+    coordinator.async_set_updated_data(state)
+    return state
+
+
+async def test_an_invalid_first_0x10_reply_disables_the_probe(hass: HomeAssistant) -> None:
+    """AGENTS.md §4: the first ApiError *or invalid frame* disables 0x10."""
+    coordinator, client = _make_coordinator(hass, OPERATION_MODE_HA_PRIMARY, "short")
+    client.query_atw_unit_params.return_value = b"\x10\x00"  # short
+    await _refresh(coordinator)
+    assert coordinator.capabilities.atw_unit_params.supported is False
+
+    client.query_atw_unit_params.reset_mock()
+    await _refresh(coordinator)
+    client.query_atw_unit_params.assert_not_called()
+
+
+async def test_phone_app_poll_never_reuses_a_stale_0x10_frame(hass: HomeAssistant) -> None:
+    coordinator, client = _make_coordinator(hass, OPERATION_MODE_PHONE_APP, "pa-reuse")
+    first = await _refresh(coordinator)
+    assert 0x10 in first.raw_frames
+    client.query_sensors.return_value = ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
+    second = await _refresh(coordinator)
+
+    assert 0x10 not in second.raw_frames
+    assert second.status.pressure_h is None
+    assert second.sensors is not None and second.sensors.twin_temp == 30.0
+
+
+def test_three_undecided_polls_with_live_0x04_latch_push() -> None:
+    sm = _machine()
+    undecided = ProbeOutcome(supported=None, requested=True)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=undecided)
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=7000, thermal_kwh=9000, flags=0, outdoor=2),
+        _T0 + timedelta(seconds=5),
+    )
+    seen = []
+    for n in (1, 2):
+        state = _poll(
+            sm, NORDIS, received_at=_T0 + timedelta(seconds=60 * n), with_0x10=False,
+            unit_params=undecided,
+        )
+        seen.append(state.status.total_kwh)
+    # Three undecided polls in a row: push becomes the source and latches.
+    assert seen == [None, 7000]
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=180), with_0x10=True)
+    assert state.status.total_kwh == 7000
+
+
+def test_a_retained_0x04_replay_never_latches_push() -> None:
+    sm = _machine()
+    never_asked = ProbeOutcome(supported=None, requested=False)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=never_asked)
+    replay = _energy_frame(total_kwh=7000, thermal_kwh=9000, flags=0, outdoor=2)
+    transition = sm.on_push_energy(
+        replay, sn8=ATW_SN8, now=0.0, cached_state=state, received_at=None
+    )
+    assert transition.state is not None
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=True)
+    # Not latched by the replay: the confirmed 0x10 becomes the source.
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+
+    undecided = ProbeOutcome(supported=None, requested=True)
+    sm2 = _machine()
+    state = _poll(sm2, NORDIS, received_at=_T0, with_0x10=False, unit_params=undecided)
+    sm2.on_push_energy(replay, sn8=ATW_SN8, now=0.0, cached_state=state, received_at=None)
+    for n in (1, 2, 3):
+        state = _poll(
+            sm2, NORDIS, received_at=_T0 + timedelta(seconds=60 * n), with_0x10=False,
+            unit_params=undecided,
+        )
+    assert state.status.total_kwh is None  # a replay does not count as live
+
+
+def test_live_0x04_keeps_updating_t4_when_the_0x10_t4_is_absent() -> None:
+    sm = _machine()
+    unit = bytearray(_frame(NORDIS, "0x10"))
+    unit[8] = 0x7F
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True, unit_params_frame=bytes(unit))
+    for at, outdoor in ((5, -4), (10, -6), (15, -1)):
+        state = _push_energy(
+            sm, state, _energy_frame(total_kwh=1, thermal_kwh=1, flags=0, outdoor=outdoor),
+            _T0 + timedelta(seconds=at),
+        )
+        assert state.sensors is not None and state.sensors.t4_temp == float(outdoor)
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+
+
+AIRWELL = "atw_airwell_split_silent_eco_issue139"
+
+
+def test_a_winning_pushed_0x01_reconciles_silent_with_the_polled_0x05() -> None:
+    """The Airwell 0x01 has Silent off (body[3]=0x90); its 0x05 says on."""
+    status_raw = _frame(AIRWELL, "0x01")
+    frames = {
+        0x01: status_raw,
+        0x05: _frame(AIRWELL, "0x05"),
+        0x07: _frame(AIRWELL, "0x07"),
+    }
+
+    def poll(sm: AcquisitionHealthStateMachine, at: datetime) -> HeatPumpState:
+        transition = sm.on_poll_complete(
+            sn8=ATW_SN8,
+            status=_status(status_raw),
+            sensors=ITSSensors(),
+            raw_frames=dict(frames),
+            status_received_at=at,
+            probe_outcomes={0x10: ProbeOutcome(supported=False, requested=False)},
+        )
+        assert transition.state is not None
+        return transition.state
+
+    plain = poll(_machine(), _T0)
+    assert plain.status.atw is not None and plain.status.atw.silent_mode is True
+
+    sm = _machine()
+    state = poll(sm, _T0)
+    _push_status(sm, state, status_raw, _T0 + timedelta(seconds=61))
+    state = poll(sm, _T0 + timedelta(seconds=60))  # answered before the push
+
+    assert state.status_source == "push"
+    assert state.status.atw is not None
+    assert state.status.atw.silent_mode is False  # follows the pushed 0x01 bit
+    assert state.status.atw.eco_mode is True
