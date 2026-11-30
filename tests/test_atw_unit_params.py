@@ -255,6 +255,18 @@ def test_apply_atw_hmi_params_decodes_verified_issue120_run_hours():
     assert out_status.comp_total_run_hours == 7311
 
 
+def test_apply_atw_hmi_params_skips_counter_sentinels():
+    """#234: 0 and 0xFFFF run hours keep the previous value, never 0/65535."""
+    status = apply_atw_hmi_params(
+        NORDIS_HMI_PARAMS_0X0A,
+        decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"]),
+    )
+    assert status.comp_total_run_hours == 7311
+    for raw in (b"\x00\x00", b"\xff\xff"):
+        body = NORDIS_HMI_PARAMS_0X0A[:4] + raw + NORDIS_HMI_PARAMS_0X0A[6:]
+        assert apply_atw_hmi_params(body, status) is status
+
+
 def test_apply_atw_hmi_params_ignores_short_or_wrong_subtype():
     status = decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     for bad in (b"", NORDIS_HMI_PARAMS_0X0A[:5], b"\x10" + NORDIS_HMI_PARAMS_0X0A[1:]):
