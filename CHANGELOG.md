@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.39.0...v0.40.0) (2026-11-30)
+
+
+### Features
+
+* decode the ATW fault code and 0x04 operation flags, add data-age sensors ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)) ([#303](https://github.com/tgenov/ha-iletcomfort/issues/303)) ([c673ece](https://github.com/tgenov/ha-iletcomfort/commit/c673ece33dae3227ee7af31350fdbad3d9f02f56))
+
 ## [0.39.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.38.1...v0.39.0) (2026-11-30)
 
 
