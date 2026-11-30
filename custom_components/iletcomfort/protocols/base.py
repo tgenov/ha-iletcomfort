@@ -542,6 +542,7 @@ class ProtocolAdapter(Protocol):
         The health machine then latches it at once. A "push" candidate that is
         not final latches only once a live push energy frame arrived.
         """
+
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         """Return the dialect-appropriate climate current temperature."""
 

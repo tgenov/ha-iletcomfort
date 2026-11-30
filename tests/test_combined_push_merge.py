@@ -900,37 +900,45 @@ def test_a_live_0x04_before_the_first_poll_publishes_no_counters() -> None:
     assert seen == [(None, None), (NORDIS_0x10_TOTAL_KWH, 24312)]
 
 
+_0x10_COUNTERS = (NORDIS_0x10_TOTAL_KWH, 24312)  # corpus NØRDIS 0x10 frame
+
+
 def _random_session(seed: int) -> list[tuple[str, float | None, float | None]]:
     """Drive one random HA-primary push session; return every published counter.
 
-    The probe state is sticky as in the coordinator: a confirmed 0x10 stays
-    confirmed (reused, serial-masked, when not asked), a rejected one is never
-    asked again, and a transient failure stays undecided. Live 0x04 counters
-    start above the corpus 0x10 counters and only rise; a retained 0x04 frame
-    replays an earlier live value or a value from before the session. Every
-    third seed follows the #129 pattern: the first poll asks for 0x10 and
-    gets its final answer, and the broker replays a retained 0x04 frame on
+    The probe model follows the coordinator. ``requested`` means the dialect
+    asked for 0x10 this poll (the 0x02 frame was a schedule template); it does
+    not depend on the probe state, so it stays True after a rejection. The
+    probe state is sticky: a confirmed 0x10 stays confirmed (reused,
+    serial-masked, when not asked), a rejected one stays rejected, and a
+    transient failure stays undecided.
+
+    Live 0x04 counters only rise. Half of the sessions start them above the
+    corpus 0x10 counters and half below, so a switch between the sources in
+    either direction is visible. A retained 0x04 frame replays an earlier
+    live value or a value from before the session. Every third seed follows
+    the #129 pattern: 0x02 is a template on every poll, the first poll gets
+    the final 0x10 answer, and the broker replays a retained 0x04 frame on
     subscribe.
     """
     rng = random.Random(seed)
     sm = _machine()
     supports_0x10 = rng.random() < 0.5
     probe: bool | None = None
-    live_kwh = 7000 + rng.randrange(100)
-    live_thermal = 30000 + rng.randrange(100)
+    restart_pattern = seed % 3 == 0
+    template_rate = 1.0 if restart_pattern else rng.choice((0.3, 0.7))
+    below_0x10 = rng.random() < 0.5
+    live_kwh = (5000 if below_0x10 else 7000) + rng.randrange(100)
+    live_thermal = (20000 if below_0x10 else 30000) + rng.randrange(100)
     history: list[tuple[int, int]] = [
         (live_kwh - rng.randrange(1, 50), live_thermal - rng.randrange(1, 50))
     ]
     at = _T0
     published: list[tuple[str, float | None, float | None]] = []
 
-    restart_pattern = seed % 3 == 0
-
     def poll(first: bool = False) -> HeatPumpState:
         nonlocal probe
-        requested = probe is not False and (
-            (first and restart_pattern) or rng.random() < 0.5
-        )
+        requested = rng.random() < template_rate
         if requested and probe is None and (
             (first and restart_pattern) or rng.random() < 0.5
         ):
@@ -990,6 +998,12 @@ def test_published_counters_never_decrease_in_random_sessions() -> None:
     assert failing == []
 
 
+def test_the_counter_source_never_changes_in_random_sessions() -> None:
+    """Once counters are published, they come from one source for the session."""
+    failing = [seed for seed in range(300) if not _one_source(_random_session(seed))]
+    assert failing == []
+
+
 def _monotonic(published: list[tuple[str, float | None, float | None]]) -> bool:
     """True when each counter never decreases and never goes back to unknown."""
     for index in (1, 2):
@@ -1000,6 +1014,20 @@ def _monotonic(published: list[tuple[str, float | None, float | None]]) -> bool:
         if known and None in values[values.index(known[0]):]:
             return False
     return True
+
+
+def _one_source(published: list[tuple[str, float | None, float | None]]) -> bool:
+    """True when all published counters come from one source (0x10 or 0x04).
+
+    The 0x10 frame always carries the corpus counters, and the 0x04 values
+    never equal them, so the value pair tags its source.
+    """
+    sources = {
+        "poll" if (kwh, thermal) == _0x10_COUNTERS else "push"
+        for _, kwh, thermal in published
+        if kwh is not None or thermal is not None
+    }
+    return len(sources) <= 1
 
 
 def test_live_0x04_keeps_updating_t4_when_the_0x10_t4_is_absent() -> None:
