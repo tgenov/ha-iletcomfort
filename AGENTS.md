@@ -93,6 +93,24 @@ user to do hard work — re-read the whole thread and check the new signal again
   setup poll and goes unknown after the first push. ECO state reflects the setup poll until restart,
   because no push frame carries it (0x01 `body[3]` does not change with ECO, #139). Silent on/off
   follows the pushed 0x01 bit; the level comes from the setup 0x05 only while both agree.
+  The ATW `0x04` push `body[1]` is the midea-local `C3EnergyBody` status byte: `0x01` heating,
+  `0x02` cooling, `0x04` DHW, `0x08` TBH, `0x10` IBH. A #129 debug log (Hyundai HPSI-Split,
+  29–30 Nov 2026, 55 frames) has `0x00`, `0x01`, `0x11` (at −6 to −15 °C outdoor, with 3 kW steps
+  on the reporter's power meter), `0x04` and `0x14` (in the DHW disinfection window). A frame
+  arrives when this byte changes. `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
+  `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
+  (never seen set). The `0x01`/`0x02` bits are **not** decoded: it is not known if `0x01` shows
+  heating demand or compressor operation, so never map it to `comp_running`. On ATW,
+  `ibh_running` is `None` until a `0x04` frame arrives (only the push carries it), so it stays
+  unknown in HA primary mode. "DHW Active" and "Last Energy Update" exist only where `0x04` can
+  arrive: the ATW `push_operation` capability, gated on `ViewContext.receives_push` (phone app mode).
+  In the same log the only two `0x01` pushes in about 30 hours were the fault set (`body[23]=0x45`,
+  69 = E8) and the fault clear 5 minutes later. That suggests the unit pushes `0x01` on a fault
+  change; one event only, and the app was also opened near that time.
+  The acquisition state machine stamps every snapshot with the receive times of the last `0x01`
+  (`status_received_at`, `status_source` `poll`/`push`; a poll with a cache fallback keeps the old
+  time) and the last accepted `0x04` (`energy_received_at`). The "Last Status Update" (all models)
+  and "Last Energy Update" diagnostic sensors and the diagnostics `coordinator` block show them.
   This is documented in `README.md` / `docs/TROUBLESHOOTING.md`. `14xxx` codes are the auth range.
 - **Energy-statistics service (#275, #277):** the app reads its energy history from a separate
   vendor service, `POST /api/apps-oem/...` on `https://us.ibuildinghvac.com` (`us`) or
@@ -206,7 +224,11 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
     the `0x10` probe. The v0.35.3 diagnostics (attached to #141 on 2026-11-27) show
     `0x10_unit_params.supported = True` with a full `0x10` frame, so `0x10` works with both bits
     clear.
-- ATW sets `error_code=0` and `comp_running=None` (no confirmed running signal in any 0x01 layout; only 0x10 sets it).
+- ATW reads `error_code` from `body[23]` only when the frame matches the C3 basic layout, else 0.
+  It is 0 in every corpus capture. #129 (Hyundai HPSI-Split) pushed `0x45` (69 = panel E8, water flow
+  fault) and then `0x00` five minutes later (corpus cases `atw_hyundai_25byte_e8_*_push_issue129`).
+  Before #129 the ATW dialect forced it to 0, so the fault never showed.
+- ATW sets `comp_running=None` (no confirmed running signal in any 0x01 layout; only 0x10 sets it).
 - `decode_atw_status(body)` implements this. Uncertain HVAC mode/action is left conservative — validate
   on hardware before adding.
 - **Sensor-template variant (#38, Galmet Prima 8GT):** a 75-byte `0x02` response containing only the
@@ -479,6 +501,11 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   cannot show as read-only (Boost, Silent Mode, KJRH-120L Zone-1 group) keep their state and are refused
   by that guard. `REMOVABLE_CAPABILITIES` do not depend on the opt-in, so a mode change never
   removes registry entries.
+- **Push-only entities (#129):** `ViewContext.receives_push` is True in phone app mode (the
+  coordinator's `_push_enabled`). The ATW dialect sets `EntityCapabilities.push_operation` from it
+  ("DHW Active" binary sensor, "Last Energy Update" sensor); other dialects leave it unsupported.
+  It depends on the operation mode, so it is not in `REMOVABLE_CAPABILITIES`: after a change to HA
+  primary mode the entities are not created again and their registry entries stay (unavailable).
 - **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no write was ever captured for them
   (they sent DHW-OFF before #229 and refuse since). Because they used to be created for every model,
   `entity.async_remove_unsupported` removes exactly the `<code>_boost` / `<code>_mute` registry entries
