@@ -44,7 +44,7 @@ from ..commands import (
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
 )
-from .probes import OptionalProbe
+from .probes import OptionalProbe, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import (
@@ -404,6 +404,7 @@ class Kjr86t3Adapter:
         retained_subtypes: bool,
         energy_notify: bytes | None,
         regular_polling: bool = False,
+        probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return status, sensors
 

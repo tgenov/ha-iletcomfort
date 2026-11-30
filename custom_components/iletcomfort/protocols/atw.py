@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import dataclasses
-from typing import Any
+from typing import Any, Literal
 
 from ..api import (
     MODE_HEAT,
@@ -62,7 +62,7 @@ from ..commands import (
     SetZoneTargetCommand,
 )
 from .kjrh120l import zone1_run_mode_setpoint
-from .probes import OptionalProbe
+from .probes import OptionalProbe, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .standard import default_climate_temp_bounds
@@ -556,19 +556,22 @@ def apply_atw_energy_notify(
     status: ITSStatus,
     sensors: ITSSensors | None,
     *,
-    flags_only: bool = False,
+    apply_counters: bool = True,
+    outdoor_only_if_missing: bool = False,
 ) -> tuple[ITSStatus, ITSSensors | None]:
     """Overlay verified ATW MQTT 0x04 (C3EnergyBody) fields onto status/sensors.
 
-    ``flags_only`` applies only the ``body[1]`` status flags; the counters
-    and the outdoor temperature then come from 0x10 (#314).
+    The ``body[1]`` status flags always apply. ``apply_counters=False`` keeps
+    the energy counters from another source (#314, ``atw_counter_source``).
+    ``outdoor_only_if_missing`` sets t4 only when no other source gave one
+    (on a 0x10 unit the polled t4 is fresher; 0x7F there means absent).
     """
     body = bytes(energy_body)
     if len(body) < ATW_ENERGY_NOTIFY_MIN_LEN or body[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
         return status, sensors
 
     status_updates: dict[str, Any] = {}
-    if not flags_only:
+    if apply_counters:
         total_kwh = (body[2] << 24) | (body[3] << 16) | (body[4] << 8) | body[5]
         if valid_energy_counter(total_kwh):
             status_updates["total_kwh"] = total_kwh
@@ -585,8 +588,12 @@ def apply_atw_energy_notify(
         tbh_running=bool(flags & ATW_ENERGY_FLAG_TBH),
     )
 
-    outdoor = None if flags_only else _atw_unit_s8(body[10])
-    if sensors is not None and outdoor is not None:
+    outdoor = _atw_unit_s8(body[10])
+    if (
+        sensors is not None
+        and outdoor is not None
+        and not (outdoor_only_if_missing and sensors.t4_temp is not None)
+    ):
         sensors = dataclasses.replace(sensors, t4_temp=outdoor)
 
     return status, sensors
@@ -642,25 +649,16 @@ def apply_atw_overlays(
     retained_subtypes: bool,
     energy_notify: bytes | None,
     regular_polling: bool = False,
+    probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
 ) -> tuple[ITSStatus, ITSSensors | None]:
     """Apply the ATW optional subtype overlay chain (order documented in build_snapshot).
 
     ``regular_polling`` is True in HA-primary mode. There the poll runs every
     interval, and push frames arrive only with "Also receive MQTT push" on
-    (epic #312). Then (#314):
-
-    - A retained 0x10 frame is at most one poll interval old, so a push
-      re-applies all of it (compressor, pressures, EXV), not only the
-      counters.
-    - One source for each unit: when this session has a 0x10 frame, the
-      0x10 counters and outdoor temperature are the only source, and a 0x04
-      frame sets only its status flags. Two alternating sources could make a
-      TOTAL_INCREASING counter go down (a false meter reset). A 0x04 frame
-      comes only on a change, so its outdoor value can be hours older than
-      the polled one. Without 0x10 (rejected, e.g. #129), 0x04 gives the
-      counters and t4. ``0x10 in raw_frames`` is stable for a session: a
-      confirmed probe reuses its last frame on a transient error, and a probe
-      is disabled only before its first success.
+    (epic #312). Then (#314) a retained 0x10 frame is at most one poll
+    interval old, so a push re-applies all of it (compressor, pressures,
+    EXV), not only the counters. Which source gives the energy counters is
+    ``atw_counter_source`` (one source for each unit and session).
     """
     unit_body = raw_frames.get(ATW_UNIT_PARAMS_SUBTYPE)
     if unit_body is not None:
@@ -690,13 +688,61 @@ def apply_atw_overlays(
         else raw_frames.get(ATW_ENERGY_NOTIFY_SUBTYPE)
     )
     if energy_body is not None:
+        source = atw_counter_source(
+            regular_polling=regular_polling,
+            unit_params=(probe_outcomes or {}).get(ATW_UNIT_PARAMS_SUBTYPE),
+            has_unit_params_frame=unit_body is not None,
+        )
         status, sensors = apply_atw_energy_notify(
             energy_body,
             status,
             sensors,
-            flags_only=regular_polling and unit_body is not None,
+            apply_counters=source == "0x04",
+            outdoor_only_if_missing=source == "0x10",
         )
     return status, sensors
+
+
+AtwCounterSource = Literal["0x10", "0x04", "none"]
+
+
+def atw_counter_source(
+    *,
+    regular_polling: bool,
+    unit_params: ProbeOutcome | None,
+    has_unit_params_frame: bool,
+) -> AtwCounterSource:
+    """Return which frame gives the ATW energy counters (#314). Pure.
+
+    Phone app mode (``regular_polling`` False): "0x04". The setup poll's
+    0x10 counters do not repeat, so the newest pushed 0x04 counters win (the
+    rule before #314).
+
+    HA-primary mode with push, one source for each unit and session, so a
+    TOTAL_INCREASING counter never alternates between two sources (a false
+    meter reset in HA statistics):
+
+    - 0x10 probe confirmed (``supported`` True, latched): "0x10". The 0x04
+      frame sets only its flags, and t4 only when the 0x10 t4 is absent.
+    - 0x10 rejected (``supported`` False): "0x04".
+    - Undecided (``supported`` None, ``requested`` True; e.g. the first probe
+      failed without an ApiError): "none". No counters from 0x04 until the
+      probe decides, so a later 0x10 value cannot contradict a 0x04 one.
+    - Never asked (``supported`` None, ``requested`` False; the 0x02 frame
+      was never a schedule template): "0x04".
+
+    Without a ``unit_params`` outcome (callers outside the coordinator), a
+    0x10 frame in this snapshot means "0x10", else "0x04".
+    """
+    if not regular_polling:
+        return "0x04"
+    if unit_params is None:
+        return "0x10" if has_unit_params_frame else "0x04"
+    if unit_params.supported is True:
+        return "0x10"
+    if unit_params.supported is False or not unit_params.requested:
+        return "0x04"
+    return "none"
 
 
 def _apply_atw_unit_counters(unit_body: bytes, status: ITSStatus) -> ITSStatus:
@@ -1060,6 +1106,7 @@ class AtwAdapter:
         retained_subtypes: bool,
         energy_notify: bytes | None,
         regular_polling: bool = False,
+        probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return apply_atw_overlays(
             status,
@@ -1068,6 +1115,7 @@ class AtwAdapter:
             retained_subtypes=retained_subtypes,
             energy_notify=energy_notify,
             regular_polling=regular_polling,
+            probe_outcomes=probe_outcomes,
         )
 
     def describe_variant(self, status: ITSStatus | None) -> str:

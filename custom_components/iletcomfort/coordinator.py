@@ -71,6 +71,7 @@ from .protocols.atw import (
 from .protocols import (
     ClimateView,
     OptionalProbe,
+    ProbeOutcome,
     EntityCapabilities,
     HeatPumpState,
     ViewContext,
@@ -218,6 +219,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # retained as transient-error fallback so a single cloud blip never
         # drops telemetry to unknown or resets TOTAL_INCREASING energy (#118).
         self._last_atw_subtypes: dict[int, bytes] = {}
+        # Optional subtypes the dialect asked for in this session (#314): an
+        # undecided probe (asked, no answer yet) differs from one never asked.
+        self._requested_subtypes: set[int] = set()
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
 
@@ -432,6 +436,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         if transition.reset_capabilities:
             self.data = None  # type: ignore[assignment]
             self._last_atw_subtypes.clear()
+            self._requested_subtypes.clear()
             self.capabilities.reset_probes()
 
         if transition.disable_polling:
@@ -582,9 +587,22 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # (e.g. code=1214 on Rotenso) latch unsupported; transient errors after
         # a subtype is confirmed retry on the next poll and reuse its last frame.
         for spec in adapter.optional_probes(status, raw_frames):
+            self._requested_subtypes.add(spec.subtype)
             if spec.requires is not None and spec.requires not in raw_frames:
                 continue
             await self._async_probe_optional_subtype(spec, raw_frames)
+        # A confirmed 0x10 is the unit's counter source for the session
+        # (#314). When this poll did not ask for it (its 0x02 frame was not a
+        # template this time), reuse the last frame, as on a transient error,
+        # so the counters keep the 0x10 value and never fall back to 0x04.
+        if (
+            self.capabilities.atw_unit_params.supported is True
+            and ATW_UNIT_PARAMS_SUBTYPE not in raw_frames
+            and ATW_UNIT_PARAMS_SUBTYPE in self._last_atw_subtypes
+        ):
+            raw_frames[ATW_UNIT_PARAMS_SUBTYPE] = self._last_atw_subtypes[
+                ATW_UNIT_PARAMS_SUBTYPE
+            ]
 
         self._observe_kjrh120l_zone1(status)
 
@@ -594,6 +612,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             sensors=sensors,
             raw_frames=raw_frames,
             status_received_at=status_received_at,
+            probe_outcomes=self._probe_outcomes(),
         )
         self._apply_transition(transition, publish=False)
         assert transition.state is not None
@@ -601,6 +620,21 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # HA-primary push to match (#313). No-op unless the owner enabled it.
         self.schedule_push_sync()
         return transition.state
+
+    def _probe_outcomes(self) -> dict[int, ProbeOutcome]:
+        """Return the session outcome of each optional subtype probe (#314)."""
+        return {
+            subtype: ProbeOutcome(
+                supported=self._probe_target(subtype)[0].supported,
+                requested=subtype in self._requested_subtypes,
+            )
+            for subtype in (
+                ATW_UNIT_PARAMS_SUBTYPE,
+                ATW_HMI_PARAMS_SUBTYPE,
+                ATW_SILENT_SUBTYPE,
+                ATW_ECO_SUBTYPE,
+            )
+        }
 
     def _probe_target(
         self, subtype: int

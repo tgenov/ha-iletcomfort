@@ -36,7 +36,11 @@ from custom_components.iletcomfort.const import (
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
-from custom_components.iletcomfort.protocols import HeatPumpState, get_adapter
+from custom_components.iletcomfort.protocols import (
+    HeatPumpState,
+    ProbeOutcome,
+    get_adapter,
+)
 from tests.snapshot_helpers import make_state
 
 ATW_SN8 = "171H120F"
@@ -85,20 +89,30 @@ def _poll(
     status_raw: bytes | None = None,
     received_at: datetime | None,
     with_0x10: bool,
+    unit_params: ProbeOutcome | None = None,
+    unit_params_frame: bytes | None = None,
 ) -> HeatPumpState:
+    """Complete one poll. ``unit_params`` is the 0x10 session probe outcome.
+
+    By default a poll with a 0x10 frame has a confirmed probe and one without
+    a rejected probe, as the coordinator reports them.
+    """
     frames = _CORPUS[case_id]["frames"]
     status = _status(status_raw if status_raw is not None else _frame(case_id, "0x01"))
     sensors_raw = _frame(case_id, "0x02") if "0x02" in frames else _HYUNDAI_0x02
     raw_frames: dict[int, bytes] = {0x01: bytes(status.raw_body), 0x02: sensors_raw}
     if with_0x10:
-        raw_frames[0x10] = _frame(case_id, "0x10")
+        raw_frames[0x10] = unit_params_frame or _frame(case_id, "0x10")
         raw_frames[0x0A] = _frame(case_id, "0x0a")
+    if unit_params is None:
+        unit_params = ProbeOutcome(supported=with_0x10, requested=True)
     transition = sm.on_poll_complete(
         sn8=ATW_SN8,
         status=status,
         sensors=ITSSensors(raw_body=sensors_raw),
         raw_frames=raw_frames,
         status_received_at=received_at,
+        probe_outcomes={0x10: unit_params},
     )
     assert transition.state is not None
     return transition.state
@@ -382,3 +396,141 @@ async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
 
     assert state.status.mode_name == "Off"
     assert state.status_source == "push"
+
+
+# -- review findings: session-level counter source (#314) -------------------------
+
+
+def test_undecided_0x10_probe_takes_no_counters_from_0x04_then_0x10_wins() -> None:
+    """A first 0x10 probe that failed with a non-ApiError is undecided."""
+    sm = _machine()
+    undecided = ProbeOutcome(supported=None, requested=True)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=undecided)
+    seen = [state.status.total_kwh]
+
+    # A broker replay of an older 0x04 frame with a lower counter.
+    energy = _energy_frame(
+        total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0x10, outdoor=2
+    )
+    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=5))
+    seen.append(state.status.total_kwh)
+    assert state.ibh_running is True  # the flags still apply
+    state = _poll(
+        sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=False,
+        unit_params=undecided,
+    )
+    seen.append(state.status.total_kwh)
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=120), with_0x10=True)
+    seen.append(state.status.total_kwh)
+
+    assert seen == [None, None, None, NORDIS_0x10_TOTAL_KWH]
+
+
+def test_never_probed_unit_takes_its_counters_from_0x04() -> None:
+    """0x02 was never a placeholder, so 0x10 was never asked: 0x04 is the source."""
+    sm = _machine()
+    not_asked = ProbeOutcome(supported=None, requested=False)
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False, unit_params=not_asked)
+    energy = _energy_frame(total_kwh=14230, thermal_kwh=32454, flags=0x00, outdoor=-6)
+    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=5))
+    assert state.status.total_kwh == 14230
+    state = _poll(
+        sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False,
+        unit_params=not_asked,
+    )
+    assert state.status.total_kwh == 14230
+
+
+def test_confirmed_0x10_poll_without_the_frame_never_takes_0x04_counters() -> None:
+    sm = _machine()
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True)
+    energy = _energy_frame(
+        total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0x00, outdoor=2
+    )
+    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=5))
+    # This poll has no 0x10 frame, but the session probe stays confirmed.
+    state = _poll(
+        sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=False,
+        unit_params=ProbeOutcome(supported=True, requested=True),
+    )
+    assert state.status.total_kwh != NORDIS_0x10_TOTAL_KWH - 50
+
+
+def test_push_status_without_cached_sensors_keeps_the_0x10_counters() -> None:
+    sm = _machine()
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True)
+    no_sensors = HeatPumpState(
+        profile=state.profile,
+        variant=state.variant,
+        status=state.status,
+        sensors=None,
+        raw_frames=state.raw_frames,
+    )
+    state = _push_status(sm, no_sensors, _frame(NORDIS, "0x01"), _T0 + timedelta(seconds=5))
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+
+
+def test_0x04_outdoor_fills_in_when_the_0x10_outdoor_is_absent() -> None:
+    sm = _machine()
+    unit = bytearray(_frame(NORDIS, "0x10"))
+    unit[8] = 0x7F  # the 0x10 t4 byte: "absent"
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True, unit_params_frame=bytes(unit))
+    energy = _energy_frame(total_kwh=1, thermal_kwh=1, flags=0x00, outdoor=-4)
+    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=5))
+    assert state.sensors is not None and state.sensors.t4_temp == -4.0
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+
+
+async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
+    hass: HomeAssistant,
+) -> None:
+    """A poll whose 0x02 is not a placeholder skips the 0x10 probe (#314)."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="HP",
+        unique_id="user@example.com:APPL1:skip-probe",
+        data={
+            CONF_EMAIL: "user@example.com",
+            CONF_PASSWORD: "secret",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        options={CONF_OPERATION_MODE: OPERATION_MODE_HA_PRIMARY, CONF_HA_PRIMARY_PUSH: True},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    telemetry_0x02 = bytes([0x02, *range(1, 60)])
+    with (
+        patch.object(const, "PRIMARY_PUSH_AVAILABLE", True),
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+    ):
+        coordinator = ILetComfortCoordinator(hass, entry)
+        coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
+        client = cls.return_value
+        client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
+        client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
+        client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
+        client.query_atw_unit_params.return_value = _frame(NORDIS, "0x10")
+        client.query_atw_hmi_params.return_value = _frame(NORDIS, "0x0a")
+        client.query_atw_silent.return_value = b""
+        client.query_atw_eco.return_value = b""
+        with (
+            patch(
+                "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+            ),
+            patch.object(coordinator, "schedule_push_sync"),
+        ):
+            first = await coordinator._async_update_data()
+            coordinator.async_set_updated_data(first)
+            coordinator._apply_push_energy(
+                _energy_frame(
+                    total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0, outdoor=2
+                )
+            )
+            client.query_sensors.return_value = ITSSensors(raw_body=telemetry_0x02)
+            client.query_atw_unit_params.reset_mock()
+            second = await coordinator._async_update_data()
+
+    assert first.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    client.query_atw_unit_params.assert_not_called()  # the probe was skipped
+    assert second.status.total_kwh == NORDIS_0x10_TOTAL_KWH

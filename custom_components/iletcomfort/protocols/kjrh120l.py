@@ -26,7 +26,7 @@ from ..commands import (
     SetZoneTargetCommand,
     ZoneRunModeIntent,
 )
-from .probes import OptionalProbe
+from .probes import OptionalProbe, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
@@ -467,6 +467,7 @@ class Kjrh120lAdapter:
         retained_subtypes: bool,
         energy_notify: bytes | None,
         regular_polling: bool = False,
+        probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return status, sensors
 

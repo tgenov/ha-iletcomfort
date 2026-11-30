@@ -28,3 +28,19 @@ class OptionalProbe:
     min_len: int
     requires: int | None = None
     sanitize: Callable[[bytes], bytes] | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class ProbeOutcome:
+    """Session outcome of one optional subtype probe, for dialect decisions (#314).
+
+    ``supported`` is the coordinator's ``ProbeState.supported``: True once a
+    valid reply arrived (latched for the session), False after the first
+    ``ApiError`` before any success, None while undecided. ``requested`` is
+    True once the dialect asked for this subtype in this session; a None
+    ``supported`` with ``requested`` False means "never asked" (for example
+    ATW 0x10 when the 0x02 frame was never a schedule template).
+    """
+
+    supported: bool | None
+    requested: bool

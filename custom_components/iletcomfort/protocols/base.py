@@ -17,7 +17,7 @@ from .kjrh120l import (
     kjrh120l_status,
     kjrh120l_zone1_range,
 )
-from .probes import OptionalProbe
+from .probes import OptionalProbe, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import ClimateView, EntityCapabilities, ViewContext, status_active_setpoint
@@ -522,6 +522,7 @@ class ProtocolAdapter(Protocol):
         retained_subtypes: bool,
         energy_notify: bytes | None,
         regular_polling: bool = False,
+        probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         """Overlay this dialect's optional subtype frames (see ``build_snapshot``)."""
 

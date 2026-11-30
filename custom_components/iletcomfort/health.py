@@ -13,6 +13,7 @@ Home Assistant coordinator publishes.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
@@ -21,6 +22,7 @@ from .api import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
 from .const import DEFAULT_OPERATION_MODE, MQTT_STATUS_STALE_AFTER
 from .protocols import (
     HeatPumpState,
+    ProbeOutcome,
     ProtocolAdapter,
     build_snapshot,
     get_adapter,
@@ -108,6 +110,9 @@ class AcquisitionHealthStateMachine:
         # the next poll must not overwrite with an older status answer.
         self._last_energy_frame: bytes | None = None
         self._pending_push_status: tuple[ITSStatus, datetime] | None = None
+        # Session outcomes of the optional subtype probes, from the last
+        # poll; the dialect decides the counter source from them (#314).
+        self._probe_outcomes: dict[int, ProbeOutcome] = {}
 
     @property
     def _regular_polling(self) -> bool:
@@ -174,6 +179,7 @@ class AcquisitionHealthStateMachine:
         self._atw_energy_notify = None
         self._last_energy_frame = None
         self._pending_push_status = None
+        self._probe_outcomes = {}
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
     def record_query_result(
@@ -234,6 +240,7 @@ class AcquisitionHealthStateMachine:
         sensors: ITSSensors,
         raw_frames: dict[int, bytes],
         status_received_at: datetime | None = None,
+        probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
     ) -> AcquisitionTransition:
         """Complete a poll cycle: update Repair state and build the snapshot.
 
@@ -246,6 +253,8 @@ class AcquisitionHealthStateMachine:
         and the status time stays at the push time, so it never moves to a
         time that shows older data.
         """
+        if probe_outcomes is not None:
+            self._probe_outcomes = dict(probe_outcomes)
         regular = self._regular_polling
         pending = self._pending_push_status if regular else None
         self._pending_push_status = None
@@ -294,6 +303,7 @@ class AcquisitionHealthStateMachine:
                 raw_frames,
                 energy_notify=self._atw_energy_notify,
                 regular_polling=regular,
+                probe_outcomes=self._probe_outcomes,
             )
         )
         return AcquisitionTransition(
@@ -462,6 +472,7 @@ class AcquisitionHealthStateMachine:
                 retained_subtypes=True,
                 energy_notify=self._atw_energy_notify,
                 regular_polling=regular,
+                probe_outcomes=self._probe_outcomes,
             )
         )
         return (
@@ -515,6 +526,7 @@ class AcquisitionHealthStateMachine:
                 retained_subtypes=True,
                 energy_notify=self._atw_energy_notify,
                 regular_polling=self._regular_polling,
+                probe_outcomes=self._probe_outcomes,
             )
         )
         return AcquisitionTransition(
