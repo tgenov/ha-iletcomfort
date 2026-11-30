@@ -159,7 +159,9 @@ class ReimportPlan:
 
     ``rows`` is every row to write. ``rows_after`` is empty when ``delta`` is
     zero. ``adjust_from`` is the start of the first stored row after the
-    range (for ``Recorder.async_adjust_statistics``), or None.
+    range (for ``Recorder.async_adjust_statistics``). It is None when
+    ``delta`` is zero or no row follows: call ``async_adjust_statistics``
+    only when ``adjust_from`` is not None.
     """
 
     rows_in_range: tuple[RowPlan, ...]
@@ -245,7 +247,9 @@ def plan_reimport(
 ) -> ReimportPlan:
     """Plan every row to write for a re-import of ``[range_start, range_end)``.
 
-    - ``points``: the new points of ONE statistic in the range.
+    - ``points``: the new points of ONE statistic in the range. For points
+      from ``parse_hourly``, use ``RequestWindow.point_range(rule)`` as the
+      range (with an end rule it starts one hour before the window).
     - ``last_row_before``: the last stored row before the range, or None.
     - ``stored_in_range`` / ``stored_after``: the stored rows of that
       statistic in the range and after it (``state`` and ``sum`` as stored).
@@ -291,7 +295,7 @@ def plan_reimport(
         tuple(rows_in_range),
         tuple(rows_after),
         delta,
-        after[0].start if after else None,
+        after[0].start if after and delta else None,
     )
 
 

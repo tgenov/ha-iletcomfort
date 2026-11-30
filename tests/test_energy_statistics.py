@@ -285,6 +285,7 @@ def test_reimport_with_no_change_writes_only_the_range() -> None:
     plan = _reimport(db, 2, 4, [(2, "1"), (3, "1")])
     assert plan.delta == Decimal(0)
     assert plan.rows_after == ()
+    assert plan.adjust_from is None
     assert len(plan.rows) == 2
 
 

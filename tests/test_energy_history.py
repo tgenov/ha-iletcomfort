@@ -716,7 +716,18 @@ def test_hourly_limit_is_inclusive() -> None:
     assert point.kwh == Decimal(100)
 
 
-@pytest.mark.parametrize(("raw", "kept"), [("2400", True), ("2400.01", False), ("655.35", False), ("150", True)])
+@pytest.mark.parametrize(
+    ("raw", "kept"),
+    [
+        ("2400", True),
+        ("2400.01", False),
+        ("655.35", True),  # scaled sentinels apply to hourly values only
+        ("327.67", True),
+        ("150", True),
+        (65535, False),  # raw integer sentinels apply to both
+        ("32767", False),
+    ],
+)
 def test_daily_limit_and_scaled_sentinels(raw: str, kept: bool) -> None:
     result = parse_daily(_one_point("2026-06-15", raw), DAY, DAY, UTC_START)
     assert bool(result.points) is kept
@@ -764,3 +775,45 @@ def test_energy_point_refuses_a_value_above_the_daily_limit() -> None:
         EnergyPoint(
             datetime(2026, 6, 15, tzinfo=UTC), Metric.ELECTRICITY, Category.ALL, MAX_DAILY_KWH + 1
         )
+
+
+# --- Parse window and re-import range -----------------------------------------
+
+
+def test_point_range_of_start_and_end_rules() -> None:
+    window = RequestWindow.local_day(DAY, WARSAW)
+    assert window.point_range(TimeRule.local_start(WARSAW)) == (window.start_utc, window.end_utc)
+    assert window.point_range(TimeRule.local_end(WARSAW)) == (
+        window.start_utc - HOUR_TD,
+        window.end_utc,
+    )
+
+
+@pytest.mark.parametrize(
+    ("fixture", "day"),
+    [
+        ("hourly_full_day.json", DAY),
+        ("hourly_dst_autumn_warsaw.json", AUTUMN),
+        ("hourly_dst_autumn_end_true_warsaw.json", AUTUMN),
+        ("hourly_dst_spring_warsaw.json", SPRING),
+        ("hourly_dst_spring_end_true_warsaw.json", SPRING),
+    ],
+)
+@pytest.mark.parametrize("make_rule", [TimeRule.local_start, TimeRule.local_end])
+def test_parsed_points_fit_the_reimport_range(fixture: str, day: date, make_rule: Any) -> None:
+    from custom_components.iletcomfort.energy_statistics import plan_reimport
+
+    rule = make_rule(WARSAW)
+    window = RequestWindow.local_day(day, WARSAW)
+    result = parse_hourly(_load(fixture), window, rule)
+    range_start, range_end = window.point_range(rule)
+    for metric in Metric:
+        for category in Category:
+            points = _series(result, metric, category)
+            if not points:
+                continue
+            assert all(range_start <= p.start_utc < range_end for p in points)
+            plan = plan_reimport(
+                points, None, [], [], range_start=range_start, range_end=range_end
+            )
+            assert len(plan.rows) == len(points)

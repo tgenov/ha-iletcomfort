@@ -58,13 +58,15 @@ EXPECTED_UNIT = "kwh"  # Compared without case.
 MAX_HOURLY_KWH = Decimal(100)
 MAX_DAILY_KWH = MAX_HOURLY_KWH * 24
 
-# Integer "no value" markers (16/32-bit, signed and unsigned) and the same
-# markers scaled by 10, 100 and 1000 (the vendor scale is not known). The
-# plausibility limits already refuse most of them; this set also refuses the
-# scaled ones that are below the daily limit (for example 655.35).
+# Integer "no value" markers (16/32-bit, signed and unsigned). They are refused
+# for hourly and daily values.
 _SENTINEL_RAW = (32767, 65535, 2147483647, 4294967295)
-SENTINEL_VALUES: frozenset[Decimal] = frozenset(
-    Decimal(raw).scaleb(-shift) for raw in _SENTINEL_RAW for shift in (0, 1, 2, 3)
+SENTINEL_VALUES: frozenset[Decimal] = frozenset(Decimal(raw) for raw in _SENTINEL_RAW)
+# The same markers divided by 10, 100 and 1000 (the vendor scale is not known).
+# They are refused for hourly values only: a daily value such as 327.67 or
+# 655.35 kWh is plausible.
+SCALED_SENTINEL_VALUES: frozenset[Decimal] = frozenset(
+    Decimal(raw).scaleb(-shift) for raw in _SENTINEL_RAW for shift in (1, 2, 3)
 )
 
 _HOUR_LABEL = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
@@ -283,6 +285,18 @@ class RequestWindow:
         if self.end_utc <= self.start_utc:
             raise ValueError("window end must be after its start")
 
+    def point_range(self, rule: TimeRule) -> tuple[datetime, datetime]:
+        """Return ``(start, end)``: every point that ``parse_hourly`` keeps starts in it.
+
+        For a start rule this is the window. For an end rule it starts one
+        hour earlier, because a label at the window start ends the hour before
+        the window. Use it as ``range_start`` / ``range_end`` of
+        ``energy_statistics.plan_reimport``.
+        """
+        if rule.label_is_hour_end:
+            return self.start_utc.astimezone(UTC) - _HOUR, self.end_utc.astimezone(UTC)
+        return self.start_utc.astimezone(UTC), self.end_utc.astimezone(UTC)
+
     @classmethod
     def local_day(cls, day: date, tz: tzinfo) -> RequestWindow:
         """Return the window of the local ``day`` in ``tz`` (23, 24 or 25 hours)."""
@@ -300,7 +314,8 @@ def parse_hourly(data: Any, window: RequestWindow, rule: TimeRule) -> ParseResul
     window end is also kept (the end of the last hour). So with an end rule a
     label at the window start gives the hour before the window; the same hour
     can then also come from the response of the day before. Use
-    ``merge_results`` to join days (the last one wins).
+    ``merge_results`` to join days (the last one wins). All kept points start
+    in ``window.point_range(rule)``; give that range to ``plan_reimport``.
     """
     return _Parser(rule, window=window).parse(data)
 
@@ -338,7 +353,7 @@ def _sorted_points(points: Iterable[EnergyPoint]) -> tuple[EnergyPoint, ...]:
     return tuple(sorted(points, key=lambda p: (p.metric.value, p.category.value, p.start_utc)))
 
 
-def _parse_value(raw: Any, limit: Decimal) -> Decimal | IssueKind:
+def _parse_value(raw: Any, limit: Decimal, sentinels: frozenset[Decimal]) -> Decimal | IssueKind:
     """Return the value, or the issue kind that drops it."""
     if raw is None:
         return IssueKind.MISSING_VALUE
@@ -366,7 +381,7 @@ def _parse_value(raw: Any, limit: Decimal) -> Decimal | IssueKind:
         return IssueKind.INVALID_VALUE
     if value < 0:
         return IssueKind.NEGATIVE_VALUE
-    if value > limit or value in SENTINEL_VALUES:
+    if value > limit or value in sentinels:
         return IssueKind.INVALID_VALUE
     return value.copy_abs()  # Makes "-0" a plain 0.
 
@@ -407,6 +422,9 @@ class _Parser:
         self._window = window
         self._days = days
         self._limit = MAX_HOURLY_KWH if window is not None else MAX_DAILY_KWH
+        self._sentinels = (
+            SENTINEL_VALUES | SCALED_SENTINEL_VALUES if window is not None else SENTINEL_VALUES
+        )
         self._points: dict[tuple[Metric, Category, datetime], EnergyPoint] = {}
         self._issues: list[ParseIssue] = []
 
@@ -478,7 +496,7 @@ class _Parser:
                 self._issue(IssueKind.UNEXPECTED_UNIT, metric, category, index)
                 continue
             for field_name, field_metric in fields:
-                value = _parse_value(point.get(field_name), self._limit)
+                value = _parse_value(point.get(field_name), self._limit, self._sentinels)
                 if isinstance(value, IssueKind):
                     self._issue(value, field_metric, category, index)
                     continue

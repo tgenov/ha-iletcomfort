@@ -60,9 +60,11 @@ These decisions need the `--checks` results (#281). The code does not decide the
   - a value that is not finite as a float (for example `1e400`)
   - an hourly value above 100 kWh (`MAX_HOURLY_KWH`) or a daily value above
     2400 kWh (`MAX_DAILY_KWH`); the limits are inclusive
-  - a sentinel: 32767, 65535, 2147483647 or 4294967295, also divided by 10,
-    100 or 1000 (`SENTINEL_VALUES`). No sentinel was seen in a real response;
-    this is a guard only.
+  - a sentinel: 32767, 65535, 2147483647 or 4294967295 (`SENTINEL_VALUES`,
+    hourly and daily values). For hourly values only, also these markers
+    divided by 10, 100 or 1000 (`SCALED_SENTINEL_VALUES`); a daily value such
+    as 327.67 or 655.35 kWh is plausible and is kept. No sentinel was seen in a
+    real response; this is a guard only.
 - The `unit` of a point must be `kWh` (without case) or missing. Another unit
   drops the point (all three thermal fields) with `UNEXPECTED_UNIT`.
 - `EnergyPoint`, `RowPlan`, `Baseline` and `ReimportPlan` do not show values in
@@ -91,6 +93,10 @@ These decisions need the `--checks` results (#281). The code does not decide the
   `RequestWindow` `[start, end)` (`WRONG_DAY` if not). With an end-of-hour
   rule, a label at the window end is also kept. So both possible layouts keep
   all hours: `day 00:00` to `day 23:00`, and `day 01:00` to `day+1 00:00`.
+- Every kept point starts in `window.point_range(rule)`: `[start, end)` for a
+  start rule, `[start − 1 h, end)` for an end rule. Give this range to
+  `plan_reimport` as `range_start` / `range_end`. A test chains
+  `parse_hourly` → `plan_reimport` for both local rules, also on DST days.
 - Cross-day duplicate: with an end rule and the first layout, the label
   `day 00:00:00` gives the last hour of the day before. If the response of the
   day before has `day 00:00:00` too, the same hour comes twice. Join the days
@@ -126,7 +132,9 @@ These decisions need the `--checks` results (#281). The code does not decide the
   `Recorder.async_adjust_statistics(statistic_id, plan.adjust_from,
   float(plan.delta), "kWh")` (`recorder/core.py`; it runs
   `statistics.adjust_statistics` → `_adjust_sum_statistics`, which adds the
-  value to the `sum` of every row with `start >= start_time`).
+  value to the `sum` of every row with `start >= start_time`). Call it only
+  when `plan.adjust_from` is not None; it is None when `delta` is zero or no
+  row follows the range.
 - All caller errors raise `ValueError`. A baseline sum that is not finite is
   refused. `Baseline` start must be on a UTC hour.
 - `statistic_id(appliance_code, metric, category)` gives
