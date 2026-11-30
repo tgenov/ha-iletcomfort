@@ -41,6 +41,7 @@ from custom_components.iletcomfort.protocols import (
     ProbeOutcome,
     get_adapter,
 )
+from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
 from tests.snapshot_helpers import make_state
 
 ATW_SN8 = "171H120F"
@@ -91,6 +92,8 @@ def _poll(
     with_0x10: bool,
     unit_params: ProbeOutcome | None = None,
     unit_params_frame: bytes | None = None,
+    sensors: ITSSensors | None = None,
+    reused: bool = False,
 ) -> HeatPumpState:
     """Complete one poll. ``unit_params`` is the 0x10 session probe outcome.
 
@@ -106,13 +109,16 @@ def _poll(
         raw_frames[0x0A] = _frame(case_id, "0x0a")
     if unit_params is None:
         unit_params = ProbeOutcome(supported=with_0x10, requested=True)
+    if sensors is not None:
+        raw_frames[0x02] = bytes(sensors.raw_body)
     transition = sm.on_poll_complete(
         sn8=ATW_SN8,
         status=status,
-        sensors=ITSSensors(raw_body=sensors_raw),
+        sensors=sensors if sensors is not None else ITSSensors(raw_body=sensors_raw),
         raw_frames=raw_frames,
         status_received_at=received_at,
         probe_outcomes={0x10: unit_params},
+        reused_subtypes=frozenset({0x10, 0x0A}) if reused else frozenset(),
     )
     assert transition.state is not None
     return transition.state
@@ -441,19 +447,97 @@ def test_never_probed_unit_takes_its_counters_from_0x04() -> None:
     assert state.status.total_kwh == 14230
 
 
-def test_confirmed_0x10_poll_without_the_frame_never_takes_0x04_counters() -> None:
+def test_confirmed_0x10_poll_that_reuses_the_frame_keeps_the_0x10_counters() -> None:
+    """The coordinator reuses the last (sanitised) 0x10 frame, counters only."""
     sm = _machine()
     state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True)
     energy = _energy_frame(
         total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0x00, outdoor=2
     )
     state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=5))
-    # This poll has no 0x10 frame, but the session probe stays confirmed.
+    state = _poll(
+        sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=True,
+        unit_params=ProbeOutcome(supported=True, requested=False),
+        unit_params_frame=mask_atw_unit_params_serial(_frame(NORDIS, "0x10")),
+        reused=True,
+    )
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+
+
+_REAL_0x02 = bytes([0x02, *range(1, 60)])  # not a schedule template
+
+
+def test_reused_0x10_gives_only_counters_never_stale_telemetry() -> None:
+    sm = _machine()
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True)
+    assert state.status.pressure_h == 1220
+    assert state.sensors is not None and state.sensors.twin_temp == 24.0
+
+    fresh = ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0, t4_temp=5.0)
+    state = _poll(
+        sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=True,
+        unit_params=ProbeOutcome(supported=True, requested=False),
+        sensors=fresh, reused=True,
+    )
+
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    assert state.status.comp_total_run_hours is not None  # 0x0A reused
+    assert state.status.pressure_h is None  # not the stale 0x10 value
+    assert state.status.comp_frq is None
+    assert state.sensors is not None
+    assert state.sensors.twin_temp == 30.0
+    assert state.sensors.t4_temp == 5.0
+    assert state.sensors.raw_body == _REAL_0x02
+
+
+# -- the counter source is latched for the session ---------------------------------
+
+
+def test_latched_push_source_stays_when_0x10_is_confirmed_later() -> None:
+    sm = _machine()
+    never_asked = ProbeOutcome(supported=None, requested=False)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=never_asked)
+    energy = _energy_frame(total_kwh=7000, thermal_kwh=9000, flags=0x00, outdoor=2)
+    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=5))
+    seen = [state.status.total_kwh]
+    # The 0x02 frame is a template now and 0x10 answers (6463 < 7000).
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=True)
+    seen.append(state.status.total_kwh)
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=7001, thermal_kwh=9001, flags=0, outdoor=2),
+        _T0 + timedelta(seconds=90),
+    )
+    seen.append(state.status.total_kwh)
+
+    assert seen == [7000, 7000, 7001]
+
+
+def test_undecided_then_a_poll_without_the_probe_latches_push() -> None:
+    sm = _machine()
+    undecided = ProbeOutcome(supported=None, requested=True)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=undecided)
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=7000, thermal_kwh=9000, flags=0, outdoor=2),
+        _T0 + timedelta(seconds=5),
+    )
+    assert state.status.total_kwh is None  # undecided: no 0x04 counters
     state = _poll(
         sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=False,
-        unit_params=ProbeOutcome(supported=True, requested=True),
+        unit_params=ProbeOutcome(supported=None, requested=False),
     )
-    assert state.status.total_kwh != NORDIS_0x10_TOTAL_KWH - 50
+    assert state.status.total_kwh == 7000  # latched "push", counters appear
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=120), with_0x10=True)
+    assert state.status.total_kwh == 7000  # stays latched
+
+
+def test_ha_primary_without_push_takes_0x10_counters_once_confirmed() -> None:
+    """No 0x04 frame ever arrives, so "push" never latches (plain HA-primary)."""
+    sm = _machine()
+    never_asked = ProbeOutcome(supported=None, requested=False)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=never_asked)
+    assert state.status.total_kwh is None
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=True)
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
 
 
 def test_push_status_without_cached_sensors_keeps_the_0x10_counters() -> None:
@@ -527,10 +611,19 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
                     total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0, outdoor=2
                 )
             )
-            client.query_sensors.return_value = ITSSensors(raw_body=telemetry_0x02)
+            client.query_sensors.return_value = ITSSensors(
+                raw_body=telemetry_0x02, twin_temp=30.0
+            )
             client.query_atw_unit_params.reset_mock()
             second = await coordinator._async_update_data()
 
     assert first.status.total_kwh == NORDIS_0x10_TOTAL_KWH
     client.query_atw_unit_params.assert_not_called()  # the probe was skipped
     assert second.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    assert second.status.comp_total_run_hours == first.status.comp_total_run_hours
+    assert second.status.comp_total_run_hours is not None
+    # Counters only: the fresh 0x02 values stay, not the stale 0x10 ones.
+    assert second.sensors is not None and second.sensors.twin_temp == 30.0
+    assert second.status.pressure_h is None
+    # The reused frame is the stored, serial-masked form (#327).
+    assert second.raw_frames[0x10] == mask_atw_unit_params_serial(_frame(NORDIS, "0x10"))

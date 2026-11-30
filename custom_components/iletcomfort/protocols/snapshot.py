@@ -27,7 +27,7 @@ from .atw import (
 )
 from .base import HeatPumpState, ProtocolAdapter
 from .kjrh120l import Kjrh120lStatus
-from .probes import ProbeOutcome
+from .probes import OverlayContext
 
 _ENERGY_COUNTER_SLICES = (slice(2, 6), slice(6, 10))
 _ENERGY_OUTDOOR_INDEX = 10
@@ -68,8 +68,7 @@ def build_snapshot(
     *,
     retained_subtypes: bool = False,
     energy_notify: bytes | None = None,
-    regular_polling: bool = False,
-    probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
+    context: OverlayContext | None = None,
 ) -> HeatPumpState:
     """Apply the profile sensors decode and every retained subtype overlay.
 
@@ -103,13 +102,10 @@ def build_snapshot(
     - 0x05 reconciled against the current 0x01 Silent bit
       (``atw._reconcile_retained_silent``).
 
-    ``regular_polling=True`` (HA-primary mode; pushes arrive only with "Also
-    receive MQTT push" on, epic #312) changes two ATW rules (#314): a push
-    re-applies the whole retained 0x10 frame (it is at most one poll interval
-    old), and on a unit with 0x10 the 0x04 frame sets only its status flags,
-    so each unit has one counter source (``atw.atw_counter_source``, decided
-    from the session ``probe_outcomes``). Phone app mode passes False and
-    keeps the rules above.
+    ``context`` (HA-primary mode, #314; None in phone app mode) carries the
+    session facts the dialect needs: regular polling, the latched energy
+    counter source, and the frames a poll reused without asking again. See
+    ``probes.OverlayContext`` and ``atw.apply_atw_overlays``.
 
     Whether an optional subtype is *queried* (e.g. 0x0A only after 0x10
     succeeded) is decided by the dialect's ``optional_probes`` and run by the
@@ -125,8 +121,7 @@ def build_snapshot(
         raw_frames,
         retained_subtypes=retained_subtypes,
         energy_notify=energy_notify,
-        regular_polling=regular_polling,
-        probe_outcomes=probe_outcomes,
+        context=context,
     )
 
     return HeatPumpState(

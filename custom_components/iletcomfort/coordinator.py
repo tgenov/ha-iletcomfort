@@ -219,8 +219,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # retained as transient-error fallback so a single cloud blip never
         # drops telemetry to unknown or resets TOTAL_INCREASING energy (#118).
         self._last_atw_subtypes: dict[int, bytes] = {}
-        # Optional subtypes the dialect asked for in this session (#314): an
-        # undecided probe (asked, no answer yet) differs from one never asked.
+        # Optional subtypes the dialect asked for in the current poll (#314):
+        # an undecided probe that is asked again differs from one not asked.
         self._requested_subtypes: set[int] = set()
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
@@ -586,23 +586,29 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # status, #139/#188). Units that reject a subtype on the initial probe
         # (e.g. code=1214 on Rotenso) latch unsupported; transient errors after
         # a subtype is confirmed retry on the next poll and reuse its last frame.
+        self._requested_subtypes = set()
         for spec in adapter.optional_probes(status, raw_frames):
             self._requested_subtypes.add(spec.subtype)
             if spec.requires is not None and spec.requires not in raw_frames:
                 continue
             await self._async_probe_optional_subtype(spec, raw_frames)
-        # A confirmed 0x10 is the unit's counter source for the session
-        # (#314). When this poll did not ask for it (its 0x02 frame was not a
-        # template this time), reuse the last frame, as on a transient error,
-        # so the counters keep the 0x10 value and never fall back to 0x04.
-        if (
-            self.capabilities.atw_unit_params.supported is True
-            and ATW_UNIT_PARAMS_SUBTYPE not in raw_frames
-            and ATW_UNIT_PARAMS_SUBTYPE in self._last_atw_subtypes
-        ):
-            raw_frames[ATW_UNIT_PARAMS_SUBTYPE] = self._last_atw_subtypes[
-                ATW_UNIT_PARAMS_SUBTYPE
-            ]
+        # A confirmed 0x10 (and its 0x0A run hours) that this poll did not
+        # ask for (its 0x02 frame was not a schedule template this time) is
+        # reused from the last poll, as on a transient error, so the counters
+        # keep their polled value and never fall back to another source
+        # (#314). It is marked reused: the dialect then applies only its
+        # cumulative counters, never its live telemetry, which would hide
+        # this poll's fresh 0x02 values.
+        reused_subtypes: set[int] = set()
+        for subtype in (ATW_UNIT_PARAMS_SUBTYPE, ATW_HMI_PARAMS_SUBTYPE):
+            probe, _ = self._probe_target(subtype)
+            if (
+                probe.supported is True
+                and subtype not in raw_frames
+                and subtype in self._last_atw_subtypes
+            ):
+                raw_frames[subtype] = self._last_atw_subtypes[subtype]
+                reused_subtypes.add(subtype)
 
         self._observe_kjrh120l_zone1(status)
 
@@ -613,6 +619,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             raw_frames=raw_frames,
             status_received_at=status_received_at,
             probe_outcomes=self._probe_outcomes(),
+            reused_subtypes=frozenset(reused_subtypes),
         )
         self._apply_transition(transition, publish=False)
         assert transition.state is not None

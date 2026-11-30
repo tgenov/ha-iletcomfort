@@ -44,7 +44,7 @@ from ..commands import (
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
 )
-from .probes import OptionalProbe, ProbeOutcome
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import (
@@ -403,11 +403,15 @@ class Kjr86t3Adapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
-        regular_polling: bool = False,
-        probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
+        context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return status, sensors
 
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        return None
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         return sensors.th_temp if sensors is not None else None
 

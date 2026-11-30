@@ -21,7 +21,9 @@ from typing import Literal
 from .api import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
 from .const import DEFAULT_OPERATION_MODE, MQTT_STATUS_STALE_AFTER
 from .protocols import (
+    CounterSource,
     HeatPumpState,
+    OverlayContext,
     ProbeOutcome,
     ProtocolAdapter,
     build_snapshot,
@@ -110,9 +112,49 @@ class AcquisitionHealthStateMachine:
         # the next poll must not overwrite with an older status answer.
         self._last_energy_frame: bytes | None = None
         self._pending_push_status: tuple[ITSStatus, datetime] | None = None
-        # Session outcomes of the optional subtype probes, from the last
-        # poll; the dialect decides the counter source from them (#314).
-        self._probe_outcomes: dict[int, ProbeOutcome] = {}
+        # HA-primary mode (#314): the session energy counter source, latched
+        # so it never alternates, and the optional subtypes the last poll
+        # reused without asking again (counters only).
+        self._counter_source: CounterSource | None = None
+        self._counter_source_latched = False
+        self._reused_subtypes: frozenset[int] = frozenset()
+
+    def _overlay_context(self) -> OverlayContext | None:
+        """Return the overlay context for a snapshot build (#314).
+
+        None in phone app mode, which keeps the merge rules from before #314.
+        """
+        if not self._regular_polling:
+            return None
+        return OverlayContext(
+            regular_polling=True,
+            counter_source=self._counter_source,
+            reused_subtypes=self._reused_subtypes,
+        )
+
+    def _resolve_counter_source(
+        self, adapter: ProtocolAdapter, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> None:
+        """Latch the session energy counter source from this poll (#314).
+
+        - Latched: keep it until a dialect change or a reload.
+        - "poll" (a confirmed polled source): latch.
+        - "push": latch only once a push energy frame arrived this session
+          (``on_push_energy`` latches a pending "push"). In HA-primary mode
+          without push no energy frame ever arrives, so a later confirmed
+          polled source can still take over.
+        - "undecided": keep deciding on the next poll.
+
+        A restart decides again and can pick the other source; both are the
+        unit's own counters.
+        """
+        if self._counter_source_latched:
+            return
+        candidate = adapter.counter_source_candidate(probe_outcomes)
+        self._counter_source = candidate
+        self._counter_source_latched = candidate == "poll" or (
+            candidate == "push" and self._last_energy_frame is not None
+        )
 
     @property
     def _regular_polling(self) -> bool:
@@ -179,7 +221,9 @@ class AcquisitionHealthStateMachine:
         self._atw_energy_notify = None
         self._last_energy_frame = None
         self._pending_push_status = None
-        self._probe_outcomes = {}
+        self._counter_source = None
+        self._counter_source_latched = False
+        self._reused_subtypes = frozenset()
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
     def record_query_result(
@@ -241,6 +285,7 @@ class AcquisitionHealthStateMachine:
         raw_frames: dict[int, bytes],
         status_received_at: datetime | None = None,
         probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
+        reused_subtypes: frozenset[int] = frozenset(),
     ) -> AcquisitionTransition:
         """Complete a poll cycle: update Repair state and build the snapshot.
 
@@ -253,9 +298,11 @@ class AcquisitionHealthStateMachine:
         and the status time stays at the push time, so it never moves to a
         time that shows older data.
         """
-        if probe_outcomes is not None:
-            self._probe_outcomes = dict(probe_outcomes)
         regular = self._regular_polling
+        adapter = get_adapter(sn8)
+        self._reused_subtypes = frozenset(reused_subtypes)
+        if regular and probe_outcomes is not None:
+            self._resolve_counter_source(adapter, probe_outcomes)
         pending = self._pending_push_status if regular else None
         self._pending_push_status = None
         if pending is not None and (
@@ -302,8 +349,7 @@ class AcquisitionHealthStateMachine:
                 sensors,
                 raw_frames,
                 energy_notify=self._atw_energy_notify,
-                regular_polling=regular,
-                probe_outcomes=self._probe_outcomes,
+                context=self._overlay_context(),
             )
         )
         return AcquisitionTransition(
@@ -471,8 +517,7 @@ class AcquisitionHealthStateMachine:
                 raw_frames,
                 retained_subtypes=True,
                 energy_notify=self._atw_energy_notify,
-                regular_polling=regular,
-                probe_outcomes=self._probe_outcomes,
+                context=self._overlay_context(),
             )
         )
         return (
@@ -514,6 +559,9 @@ class AcquisitionHealthStateMachine:
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[0x04] = bytes(energy_body)
         self._last_energy_frame = bytes(energy_body)
+        if self._counter_source == "push":
+            # The push source now delivers: latch it (#314).
+            self._counter_source_latched = True
         self._atw_energy_notify = merge_atw_energy_notify(
             self._atw_energy_notify, bytes(energy_body)
         )
@@ -525,8 +573,7 @@ class AcquisitionHealthStateMachine:
                 raw_frames,
                 retained_subtypes=True,
                 energy_notify=self._atw_energy_notify,
-                regular_polling=self._regular_polling,
-                probe_outcomes=self._probe_outcomes,
+                context=self._overlay_context(),
             )
         )
         return AcquisitionTransition(

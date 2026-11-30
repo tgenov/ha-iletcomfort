@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -32,15 +33,39 @@ class OptionalProbe:
 
 @dataclass(frozen=True)
 class ProbeOutcome:
-    """Session outcome of one optional subtype probe, for dialect decisions (#314).
+    """Outcome of one optional subtype probe after a poll, for dialect decisions (#314).
 
-    ``supported`` is the coordinator's ``ProbeState.supported``: True once a
-    valid reply arrived (latched for the session), False after the first
-    ``ApiError`` before any success, None while undecided. ``requested`` is
-    True once the dialect asked for this subtype in this session; a None
-    ``supported`` with ``requested`` False means "never asked" (for example
-    ATW 0x10 when the 0x02 frame was never a schedule template).
+    ``supported`` is the coordinator's session ``ProbeState.supported``: True
+    once a valid reply arrived (latched for the session), False after the
+    first ``ApiError`` before any success, None while undecided.
+    ``requested`` is True when the dialect asked for this subtype in *this*
+    poll (for example ATW 0x10 only when this poll's 0x02 frame is a
+    schedule template).
     """
 
     supported: bool | None
     requested: bool
+
+
+# Where a dialect's cumulative energy counters come from (#314):
+# "poll" (a polled subtype, e.g. ATW 0x10), "push" (the MQTT energy frame,
+# e.g. ATW 0x04), or "undecided" (no counters from push until decided).
+CounterSource = Literal["poll", "push", "undecided"]
+
+
+@dataclass(frozen=True)
+class OverlayContext:
+    """Session facts ``apply_overlays`` needs beyond the frames (#314).
+
+    ``regular_polling`` is True in HA-primary mode (the poll runs every
+    interval; pushes arrive only with "Also receive MQTT push" on).
+    ``counter_source`` is the health machine's session counter source (None:
+    the rule before #314, used in phone app mode). ``reused_subtypes`` are
+    ``raw_frames`` entries that a poll reused from an earlier poll without
+    asking again: only their cumulative counters may be applied, never their
+    live telemetry.
+    """
+
+    regular_polling: bool = False
+    counter_source: CounterSource | None = None
+    reused_subtypes: frozenset[int] = frozenset()
