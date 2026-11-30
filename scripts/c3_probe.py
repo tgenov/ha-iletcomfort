@@ -277,12 +277,15 @@ def describe_response(response_hex: str) -> dict[str, Any]:
     The 0x10 unit serial is masked first: reporters paste this output.
     """
     try:
+        original = parse_hex_response(response_hex)
         raw = parse_hex_response(redact_frame_hex_for_log(response_hex))
     except ValueError as err:
         return {"parse_error": str(err)}
     info = split_frame(raw)
     if not info.get("valid"):
         return {"parse_error": "not an AA frame", "len": len(raw)}
+    # The mask does not recalculate the checksum: check the received frame.
+    info["checksum_ok"] = split_frame(original)["checksum_ok"]
     body: bytearray = info["body"]
     body_type = body[0] if body else None
     result: dict[str, Any] = {

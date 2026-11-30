@@ -72,6 +72,18 @@ def _unit_params_frame_hex() -> str:
     return (frame + bytes([(~sum(frame[1:]) + 1) & 0xFF])).hex()
 
 
+def test_describe_response_checks_the_received_checksum(probe) -> None:
+    """Masking the serial must not make a good frame look corrupt."""
+    from tests.test_atw_unit_params import FAKE_ATW_SERIAL
+
+    frame_hex = _unit_params_frame_hex()
+    decoded = probe.describe_response(frame_hex)
+    assert decoded["checksum_ok"] is True
+    assert FAKE_ATW_SERIAL.hex() not in str(decoded)
+    broken = frame_hex[:-2] + f"{(int(frame_hex[-2:], 16) ^ 0xFF):02x}"
+    assert probe.describe_response(broken)["checksum_ok"] is False
+
+
 def test_probe_output_and_capture_do_not_contain_the_0x10_serial(
     probe, tmp_path, capsys, monkeypatch
 ):

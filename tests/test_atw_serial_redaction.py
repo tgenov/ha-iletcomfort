@@ -134,6 +134,43 @@ def test_client_masks_the_0x10_reply_and_its_debug_log(caplog) -> None:
     assert body[:96] == NORDIS_UNIT_PARAMS_0X10
 
 
+def test_client_masks_a_comma_separated_0x10_reply(caplog) -> None:
+    """The cloud sends comma-separated hex; the log and result stay masked."""
+    client = ILetComfortClient(api_base="https://eu.dollin.net")
+    comma_hex = ",".join(f"{b:02x}" for b in _frame(NORDIS_UNIT_PARAMS_0X10_FULL))
+    with (
+        caplog.at_level(logging.DEBUG),
+        patch.object(client, "send_hex_command", return_value=comma_hex),
+    ):
+        body = client.query_atw_unit_params("APPL1")
+    _assert_no_serial(caplog.text)
+    assert FAKE_ATW_SERIAL not in body
+    assert body[:96] == NORDIS_UNIT_PARAMS_0X10
+
+
+@pytest.mark.parametrize("retained", [False, True])
+def test_snapshot_never_keeps_an_unmasked_0x10_frame(retained: bool) -> None:
+    """Second line of defence: build_snapshot masks raw_frames[0x10] again.
+
+    A poll overlay puts the 0x10 body into sensors.raw_body (masked). A
+    retained push overlay applies the counters only and keeps the 0x02 body.
+    """
+    from custom_components.iletcomfort.protocols import build_snapshot
+
+    status, sensors = _atw_base()
+    state = build_snapshot(
+        get_adapter(ATW_SN8),
+        status,
+        sensors,
+        {0x02: ATW_PLACEHOLDER_SENSORS_BODY, 0x10: NORDIS_UNIT_PARAMS_0X10_FULL},
+        retained_subtypes=retained,
+    )
+    assert state.sensors is not None
+    raw = bytes(state.sensors.raw_body)
+    assert raw[:1] == (b"\x02" if retained else b"\x10")
+    assert FAKE_ATW_SERIAL not in raw
+
+
 def test_fresh_read_mismatch_error_does_not_contain_the_reply() -> None:
     response_hex = _frame(NORDIS_UNIT_PARAMS_0X10_FULL).hex()
     with pytest.raises(ApiError) as err:
