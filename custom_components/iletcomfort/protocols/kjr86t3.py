@@ -194,6 +194,8 @@ def decode_kjr86t3_status(
     status.error_code = 0
     # No compressor signal has been mapped from these tables: unknown, not off.
     status.comp_running = None
+    # No IBH signal is mapped from these tables either: unknown, not False (#130).
+    status.ibh_running = None
 
     # Status mode 1 ("Heat") projects to HVAC heat, so a powered DHW unit reads
     # on; the controller's own mode byte (0x40 = Eco) is not a C3 mode.

@@ -172,7 +172,8 @@ class ITSStatus:
     force_heat_valid: bool = False
     sterilize_valid: bool = False
     comp_running: bool | None = False
-    # None (unknown) on dialects that have no IBH signal in this frame (ATW).
+    # None (unknown) on dialects that have no IBH signal in their frames
+    # (ATW, KJRH-120L, KJR-86T3).
     ibh_running: bool | None = False
     sterilize_running: bool = False
     status_flags_raw: int = 0

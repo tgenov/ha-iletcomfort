@@ -122,7 +122,14 @@ def test_status_decode() -> None:
     assert status.mute_valid is False
     # Not exposed by this controller: unknown rather than a fake 0/False.
     assert status.comp_running is None
+    # No IBH signal is mapped from these tables (#130): unknown, not False.
+    assert status.ibh_running is None
     assert status.comp_frq is None
+
+
+def test_ibh_running_is_unknown_in_published_state() -> None:
+    # #130: "IBH Running" showed "Not running" on a KJR-86T3 unit.
+    assert _state().ibh_running is None
 
 
 def test_status_decode_power_off_and_silence() -> None:

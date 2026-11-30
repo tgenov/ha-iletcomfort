@@ -144,6 +144,8 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
     # frequency, energy, run hours, EXV and pressures are not in this frame
     # either and keep the ITSStatus default None (unknown, not 0).
     status.comp_running = None
+    # No IBH signal is mapped from this frame either: unknown, not False (#130).
+    status.ibh_running = None
 
     fields: dict[str, Any] = {}
     if body_len > KJRH120L_POWER_INDEX:
