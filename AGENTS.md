@@ -113,9 +113,11 @@ user to do hard work — re-read the whole thread and check the new signal again
   without a login. A pass allows **one** re-auth; a second rejected token ends the pass, and the
   next hourly run or the poll goes on. `3014` and `3114016` on all hosts stop the sync until a
   restart or a reload of the entry and create a Repair issue. One request is retried two times
-  (5 s, 15 s) only after a transport error, an HTTP 5xx or `errorCode 500`; other errors end the
-  day and the next hourly run tries again. A failed backfill day does not stop the lookback pass,
-  and a day that fails in 3 runs one after the other is skipped (`energy_backfill_skipped`).
+  (5 s, 15 s) only after an energy-client transport error, an HTTP 5xx or `errorCode 500`; a raw
+  `requests` error from the re-auth login is never retried, and a failed re-auth attempt also uses
+  the one re-auth of the pass. An energy-service error ends the day: the lookback pass still runs,
+  and a day that fails in 3 runs one after the other is skipped (`energy_backfill_skipped`). A
+  recorder error or a `ValueError` ends the whole pass with no day count, no progress and no lookback.
   **The vendor label time zone is not decided (#281):** `energy_sync.LABEL_TIME_RULE` is `None`, so
   the option is hidden, the service refuses and no sync runs until a maintainer sets the rule.
 

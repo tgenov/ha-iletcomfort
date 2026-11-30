@@ -513,14 +513,19 @@ def _recorder_loaded(hass: HomeAssistant) -> bool:
     return "recorder" in hass.config.components
 
 
-#: Errors that end one day or one pass; a later run can repair them.
-_DAY_ERRORS: Final = (
+#: Errors that end one pass; a later run can repair them.
+_PASS_ERRORS: Final = (
     EnergyCloudError,
     ApiError,
     requests.RequestException,
     ValueError,
     HomeAssistantError,
 )
+# Only an energy-service error (an EnergyCloudError that is not auth and not
+# permanent) is a failure of one day: it counts toward MAX_DAY_FAILURES, and
+# the lookback still runs after it. A recorder error or a ValueError ends the
+# whole pass without a count: the stored rows can be partly written, so no
+# day is skipped and the lookback does not read them in the same pass.
 
 
 def _retryable(err: Exception) -> bool:
@@ -533,7 +538,10 @@ def _retryable(err: Exception) -> bool:
         EnergyAuthError | EnergySignatureError | EnergyRegionError | EnergyTokenMissingError,
     ):
         return False
-    if isinstance(err, EnergyTransportError | requests.RequestException):
+    # Not a raw requests error: the energy client wraps its own transport
+    # errors as EnergyTransportError. A raw one comes from the coordinator's
+    # re-auth login, and a retry would log in again.
+    if isinstance(err, EnergyTransportError):
         return True
     if isinstance(err, EnergyResponseError):
         return err.http_status is None or err.http_status >= 500
@@ -793,14 +801,7 @@ class EnergyHistorySync:
             await work()
         except _StopSync as err:
             self._stop(err)
-        except (
-            EnergyCloudError,
-            AuthError,
-            ApiError,
-            requests.RequestException,
-            ValueError,
-            HomeAssistantError,
-        ) as err:
+        except (AuthError, *_PASS_ERRORS) as err:
             kind, code = _classify(err)
             self.status.last_error = (kind, code)
             _LOGGER.warning(
@@ -824,8 +825,9 @@ class EnergyHistorySync:
             await self._async_backfill(rule, serial, today)
         except AuthError:
             raise  # the one re-auth of this pass is used; the next run or poll goes on
-        except _DAY_ERRORS as err:
-            # A bad day must not stop the hourly sync: run the lookback anyway.
+        except EnergyCloudError as err:
+            # A bad day of the energy service must not stop the hourly sync:
+            # run the lookback anyway. Recorder errors end the pass (above).
             backfill_error = err
         first = today - (LOOKBACK_DAYS - 1) * _DAY
         await self._async_import_days([first + i * _DAY for i in range(LOOKBACK_DAYS)], rule, serial)
@@ -848,7 +850,7 @@ class EnergyHistorySync:
                 await self._async_import_days([day], rule, serial)
             except AuthError:
                 raise
-            except _DAY_ERRORS:
+            except EnergyCloudError:
                 count = self._record_day_failure(day)
                 if count < MAX_DAY_FAILURES:
                     raise
@@ -954,10 +956,26 @@ class EnergyHistorySync:
                     # HA primary: the coordinator's single-flight re-auth on
                     # 14005/12001. A 500 is an EnergyApiError and never logs in.
                     token_before = self._host.client.access_token
+                    first_errors: list[BaseException] = []
+
+                    def tracked() -> T:
+                        try:
+                            return call()
+                        except BaseException as err:
+                            first_errors.append(err)
+                            raise
+
                     try:
                         return await self._host.session.async_run_authenticated(
-                            call, reason="energy history",
+                            tracked, reason="energy history",
                         )
+                    except BaseException:
+                        # The first attempt was rejected, so the session tried
+                        # a re-auth (it can have failed with a network error
+                        # and an unchanged token). It is used for this pass.
+                        if first_errors and isinstance(first_errors[0], AuthError):
+                            self._reauth_available = False
+                        raise
                     finally:
                         if self._host.client.access_token != token_before:
                             self._reauth_available = False

@@ -106,9 +106,12 @@ class FakeDollinClient:
     def __init__(self, token: str = "token-1") -> None:
         self.access_token: str | None = token
         self.logins = 0
+        self.login_error: Exception | None = None
 
     def login(self, email: str, password: str) -> dict[str, Any]:
         self.logins += 1
+        if self.login_error is not None:
+            raise self.login_error
         self.access_token = f"token-{self.logins + 1}"
         return {}
 

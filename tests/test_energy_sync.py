@@ -303,6 +303,7 @@ async def test_progress_is_not_saved_when_the_rows_are_not_stored(hass: HomeAssi
 
     assert CONF_ENERGY_BACKFILL_DAY not in h.host.entry.data
     assert h.sync.status.last_error == ("recorder", None)
+    assert h.client.hour_days == [date(2026, 6, 16)]  # no lookback after a recorder error
 
 
 async def test_a_new_instance_after_a_crash_rewrites_a_day_without_double_counting(hass: HomeAssistant) -> None:
@@ -791,3 +792,48 @@ async def test_turning_the_option_off_clears_the_backfill_progress(hass: HomeAss
 
     for key in (CONF_ENERGY_BACKFILL_DAY, CONF_ENERGY_BACKFILL_FAILURES, CONF_ENERGY_BACKFILL_SKIPPED):
         assert key not in entry.data
+
+
+async def test_a_login_that_times_out_is_tried_one_time_only(hass: HomeAssistant) -> None:
+    """14005, then the re-auth login raises a Timeout: no retry logs in again."""
+    import requests
+
+    h = _harness(hass, rejected_tokens={"token-1"})
+    h.host.client.login_error = requests.Timeout("login timed out")
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 1
+    assert h.sync.status.last_error == ("transport", None)
+    assert h.client.hour_days == []  # the pass ended; no lookback
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        energy_sync.RecorderTimeoutError("the recorder did not commit in time"),
+        energy_sync.StatisticsNotStoredError("rows not found after the commit"),
+        ValueError("a stored statistics row has no state or sum"),
+    ],
+)
+async def test_recorder_errors_never_skip_a_backfill_day(hass: HomeAssistant, error: Exception) -> None:
+    h = _harness(hass, start_date="2026-06-15")
+    original = h.store.async_write
+
+    async def failing_on_the_16th(metadata: Any, rows: Any, adjust_from: Any, delta: Any) -> None:
+        rows = list(rows)
+        if rows and rows[0].start.astimezone(WARSAW).date() == date(2026, 6, 16):
+            raise error
+        await original(metadata, rows, adjust_from, delta)
+
+    h.store.async_write = failing_on_the_16th  # type: ignore[method-assign]
+    for _ in range(energy_sync.MAX_DAY_FAILURES + 1):
+        h.client.calls.clear()
+        await h.sync.async_run()
+        # The pass ends at the failed day: no lookback with stale stored rows.
+        assert h.client.hour_days[-1] == date(2026, 6, 16)
+
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-15"
+    assert CONF_ENERGY_BACKFILL_FAILURES not in h.host.entry.data
+    assert CONF_ENERGY_BACKFILL_SKIPPED not in h.host.entry.data
+    assert h.sync.status.skipped_days == 0

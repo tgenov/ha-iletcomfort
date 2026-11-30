@@ -378,13 +378,48 @@ async def test_service_refuses_a_second_entry_of_the_same_appliance(hass: HomeAs
 
 async def test_update_listener_does_not_reload_an_entry_without_a_coordinator(hass: HomeAssistant) -> None:
     """During unload the coordinator is gone; a late data update must not reload."""
+    from homeassistant.config_entries import ConfigEntryState
+
     from custom_components.iletcomfort import _async_update_listener
 
     entry = make_entry()
     entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.SETUP_RETRY)
     with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload:
         await _async_update_listener(hass, entry)
     reload.assert_not_called()
+
+
+async def test_a_failed_platform_unload_keeps_the_sync_running(
+    hass: HomeAssistant, rule: None, mock_dollin_client: MagicMock
+) -> None:
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    built: list[FakeEnergyClient] = []
+
+    def factory(session: Any, region: str, token_provider: Any) -> FakeEnergyClient:
+        built.append(FakeEnergyClient(token_provider, start_date="2026-06-19"))
+        return built[0]
+
+    with (
+        patch.object(energy_sync, "EnergyCloudClient", side_effect=factory),
+        patch.object(energy_sync, "RecorderStatisticsStore", side_effect=lambda hass: MemoryStore()),
+        patch.object(energy_sync, "_recorder_loaded", return_value=True),
+        patch.object(energy_sync, "_default_sleep", new=AsyncMock()),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        with patch.object(hass.config_entries, "async_unload_platforms", new=AsyncMock(return_value=False)):
+            assert not await hass.config_entries.async_unload(entry.entry_id)
+
+        sync = hass.data[DOMAIN][entry.entry_id].energy_sync
+        assert not built[0].closed
+        built[0].calls.clear()
+        await sync.async_run()
+        assert built[0].calls  # the sync still runs
+        # HA keeps the entry in FAILED_UNLOAD and refuses a second unload.
+        await sync.async_stop()
+    assert built[0].closed
 
 
 async def test_unload_during_a_running_backfill(

@@ -255,6 +255,19 @@ recorder. The session rules are in AGENTS.md §3.
 - **Lost adjust.** `plan_reimport` measures `delta` against the first stored
   row after the range (`sum − state`), so a later re-import repairs the later
   rows when an earlier adjust was lost.
+- **Errors that are not from the energy service.** Only an energy-service
+  error counts toward `MAX_DAY_FAILURES` and lets the lookback run after a
+  failed backfill day. A recorder error (`RecorderTimeoutError`,
+  `StatisticsNotStoredError`) or a `ValueError` ends the whole pass: no day
+  failure is counted, the progress does not move, and the lookback does not
+  run (it would read rows that can be partly written). A raw `requests`
+  error (from the coordinator's re-auth login) is not retried, and a re-auth
+  attempt that fails also uses the one re-auth of the pass.
+- **User sum adjustments.** A re-import measures `delta` against the first
+  stored row after the range. If a user adjusts the sum ("Adjust sum" in the
+  statistics developer tools) from exactly that row, the next re-import of
+  that range undoes the adjustment. An adjustment that starts at a later row
+  stays.
 - **One importer per appliance.** Two entries for the same appliance code
   would write the same statistic IDs. Only the first enabled entry with the
   option on imports; the other shows `duplicate_appliance`.
