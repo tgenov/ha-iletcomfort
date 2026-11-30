@@ -581,9 +581,15 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   exactly 0.0. `AquapuraAdapter.decode_sensors` then sets `th_temp` to `None`, so "DHW Tank
   Temperature" is unknown and not 0.0 °C. Do not use the raw `0x02` `body[17]` byte as the tank
   temperature: no app value confirms it (corpus case `aquapura_null_fill_tank_live_inlet_outlet`).
-- The 16-bit ITS energy counter (status `body[44..45]`, `decode_its_status`) is 0 on units that do
-  not report energy (this variant and the #11 frame). A raw 0 keeps `total_kwh` as `None`, because
-  the sensor is `TOTAL_INCREASING`. No other sentinel is filtered.
+- The 16-bit ITS counters in `decode_its_status` feed `TOTAL_INCREASING` sensors: energy (status
+  `body[44..45]`) and compressor run hours (`body[46..47]`). A raw `0` or `0xFFFF` keeps the field
+  `None` (`_valid_u16_counter`, #234, #252). Evidence (#234): the energy counter is 0 on all three
+  real STANDARD/AQUAPURA frames (#11, #12 v0.6.0, the null-fill variant), so no unit is known to
+  report energy here. Run hours are 22, 850 and 168. Fan run hours (`body[48..49]`, not exposed) are
+  0 on all three. No frame has shown `0xFFFF` or a wrap, and no app value confirms the energy unit.
+  Do not add wrap tracking without such a capture; HA's own reset handling covers a real wrap.
+  The same filter applies to the ATW `0x0A` run hours (`apply_atw_hmi_params`): a raw `0` or
+  `0xFFFF` keeps the previous value.
 
 ### Entity routing (important)
 - Entities read **only domain-named `HeatPumpState` properties** (`protocols/base.py`), never

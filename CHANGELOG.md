@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.41.5](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.4...v0.41.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* add native temperature names to climate and water heater ([#219](https://github.com/tgenov/ha-iletcomfort/issues/219)) ([#333](https://github.com/tgenov/ha-iletcomfort/issues/333)) ([813ac51](https://github.com/tgenov/ha-iletcomfort/commit/813ac51160f56fa7a76acafb6618abc84bf262b7))
+* merge polled and pushed data in HA-primary mode and keep counters on skipped probes ([#314](https://github.com/tgenov/ha-iletcomfort/issues/314)) ([#331](https://github.com/tgenov/ha-iletcomfort/issues/331)) ([3c3358c](https://github.com/tgenov/ha-iletcomfort/commit/3c3358c03629d3bb9a91c5b1c67d41651dfe1edb))
+
 ## [0.41.4](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.3...v0.41.4) (2026-11-30)
 
 
