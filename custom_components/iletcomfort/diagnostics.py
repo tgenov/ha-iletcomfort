@@ -172,6 +172,10 @@ async def async_get_config_entry_diagnostics(
             # MQTT push health (#316): requested/running, link, certificate
             # expiry and the last start failure (error class and code only).
             "push": coordinator.push_diagnostics(),
+            # HA-primary poll/push merge state (#345): the energy counter
+            # source and its latch, the reused optional subtypes, the 0x04
+            # flags after an outage, and the push link state. No identifier.
+            "merge": merge_diagnostics(coordinator),
             # The last retained 0x04 frame whose lower counter was ignored
             # (#334): field names and when; None when it never happened.
             "energy_counter_guarded": energy_counter_guard_diagnostics(
@@ -221,3 +225,24 @@ def energy_counter_guard_diagnostics(machine: Any) -> dict[str, Any] | None:
         return None
     fields, at = guard
     return {"fields": list(fields), "at": _isoformat(at)}
+
+
+def merge_diagnostics(coordinator: ILetComfortCoordinator) -> dict[str, Any]:
+    """Return the HA-primary poll/push merge state for diagnostics (#345).
+
+    The machine-owned values come from ``coordinator.merge_snapshot``; the
+    push link values (``push_live``, ``push_outage_exceeded``) are owned by
+    the coordinator. ``reused_subtypes`` uses the ``raw_frames`` key form.
+    """
+    merge = coordinator.merge_snapshot
+    return {
+        "counter_source": merge.counter_source,
+        "counter_source_latched": merge.counter_source_latched,
+        "counter_source_final": merge.counter_source_final,
+        "undecided_polls": merge.undecided_polls,
+        "live_energy_seen": merge.live_energy_seen,
+        "reused_subtypes": [f"0x{subtype:02x}" for subtype in merge.reused_subtypes],
+        "energy_flags_stale": merge.energy_flags_stale,
+        "push_live": coordinator.push_live,
+        "push_outage_exceeded": coordinator.push_outage_exceeded,
+    }

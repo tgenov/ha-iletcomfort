@@ -34,6 +34,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -290,6 +301,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -548,6 +570,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -804,6 +837,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -1059,6 +1103,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -1317,6 +1372,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -1573,6 +1639,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -1857,6 +1934,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -2140,6 +2228,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -2352,6 +2451,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -2566,6 +2676,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -2779,6 +2900,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -2991,6 +3123,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -3312,6 +3455,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -3631,6 +3785,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -3954,6 +4119,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -4276,6 +4452,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -4486,6 +4673,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -4695,6 +4893,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -4907,6 +5116,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -5117,6 +5337,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -5401,6 +5632,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -5684,6 +5926,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -5894,6 +6147,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -6103,6 +6367,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -6387,6 +6662,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -6669,6 +6955,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -6953,6 +7250,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -7235,6 +7543,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -7519,6 +7838,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -7801,6 +8131,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -8124,6 +8465,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -8446,6 +8798,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -8765,6 +9128,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -9086,6 +9460,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -9369,6 +9754,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -9651,6 +10047,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -9957,6 +10364,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -10262,6 +10680,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -10517,6 +10946,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -10774,6 +11214,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -11029,6 +11480,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -11286,6 +11748,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -11541,6 +12014,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },
@@ -11798,6 +12282,17 @@
     "last_renewal_error": null,
     "last_renewal_failed_at": null
    },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
    "energy_counter_guarded": null
   },
   "protocol": {
@@ -12054,6 +12549,17 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
    },
    "energy_counter_guarded": null
   },

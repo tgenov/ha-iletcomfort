@@ -60,6 +60,7 @@ from .health import (
     AcquisitionHealthStateMachine,
     AcquisitionTransition,
     HealthSnapshot,
+    MergeSnapshot,
 )
 from .mqtt import ILetComfortPushClient
 from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
@@ -242,6 +243,26 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
     def health_snapshot(self) -> HealthSnapshot:
         """Public immutable health projection consumed by diagnostics (#112)."""
         return self.health_machine.health
+
+    @property
+    def merge_snapshot(self) -> MergeSnapshot:
+        """Public immutable poll/push merge projection for diagnostics (#345)."""
+        return self.health_machine.merge_snapshot
+
+    @property
+    def push_live(self) -> bool:
+        """False while requested HA-primary push data cannot arrive (#315, #345)."""
+        return self._push_data_live
+
+    @property
+    def push_outage_exceeded(self) -> bool:
+        """An HA-primary MQTT outage outlasted the grace period (#315, #345).
+
+        It goes back to False when the link is up again; the 0x04 flags then
+        stay unknown (``MergeSnapshot.energy_flags_stale``) until the next
+        live 0x04 frame.
+        """
+        return self._push_outage_exceeded
 
     @property
     def atw_energy_notify(self) -> bytes | None:

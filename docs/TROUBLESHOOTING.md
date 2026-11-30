@@ -251,6 +251,34 @@ type and code only), `next_start_retry_at`, `retry_due`, `last_renewal_error`
 and `last_renewal_failed_at`. `coordinator.energy_counter_guarded` shows the last
 ignored replayed counter.
 
+The `coordinator.merge` block shows how HA merges the poll and the push data.
+It includes:
+
+- `counter_source`: where the energy counters come from. `poll` is the polled
+  `0x10` frame, `push` is the pushed `0x04` frame, and `undecided` means that
+  HA has not decided yet. It is `null` before the first decision and always in
+  phone app mode.
+- `counter_source_latched`: the source is fixed until a restart or a model
+  change. Only a latched source shows counters.
+- `counter_source_final`: the `0x10` result is known (it answered, so `poll`,
+  or it was rejected, so `push`), so the source cannot change.
+- `undecided_polls`: the number of undecided polls in a row. After three, with
+  live `0x04` frames, HA uses `push`.
+- `live_energy_seen`: a live (not replayed) `0x04` frame arrived.
+- `reused_subtypes`: the frames that the last poll did not ask again, for
+  example `0x10`.
+- `energy_flags_stale`: IBH Running and DHW Active are unknown after an outage
+  of more than 60 seconds. During the outage these push-only entities are
+  unavailable and this value is `false`. It becomes `true` only after the
+  reconnect, and stays `true` until the next live `0x04` frame.
+- `push_live`: `false` only while requested push data cannot arrive (an outage
+  of more than 60 seconds, or push not running). It is `true` when push is not
+  requested and in phone app mode. It means "push data is not turned off", not
+  "the MQTT link is up"; see `coordinator.push` for the link.
+- `push_outage_exceeded`: the current outage is longer than 60 seconds.
+
+It has no serial, token or appliance code.
+
 **After an upgrade.** Earlier versions did not show this option. If an entry
 already has it stored as on (for example from a test build), push starts after
 the upgrade.

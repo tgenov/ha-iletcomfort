@@ -73,6 +73,39 @@ class HealthSnapshot:
 
 
 @dataclass(frozen=True)
+class MergeSnapshot:
+    """Public, immutable projection of the HA-primary poll/push merge (#345).
+
+    Consumed by diagnostics. It shows why the combined mode (HA-primary mode
+    with MQTT push, #314) shows its counters and 0x04 flags. It holds no
+    identifier.
+
+    - ``counter_source``: the session energy counter source candidate:
+      ``"poll"`` (0x10), ``"push"`` (0x04), ``"undecided"``, or None before
+      the first poll decision (and always None in phone app mode).
+    - ``counter_source_latched``: the candidate is latched for the session;
+      only a latched source reaches the overlay (#344).
+    - ``counter_source_final``: the dialect said the candidate cannot change
+      this session, because the polled-source probe is decided (ATW: a
+      confirmed 0x10 gives "poll", a rejected 0x10 gives "push").
+    - ``undecided_polls``: undecided polls in a row.
+    - ``live_energy_seen``: a live (not retained) 0x04 frame arrived.
+    - ``reused_subtypes``: the optional subtypes the last poll reused
+      without asking again (sorted).
+    - ``energy_flags_stale``: the 0x04 status flags are unknown after an
+      MQTT outage that outlasted the grace period (#315).
+    """
+
+    counter_source: CounterSource | None = None
+    counter_source_latched: bool = False
+    counter_source_final: bool = False
+    undecided_polls: int = 0
+    live_energy_seen: bool = False
+    reused_subtypes: tuple[int, ...] = ()
+    energy_flags_stale: bool = False
+
+
+@dataclass(frozen=True)
 class AcquisitionTransition:
     """Immutable transition returned by :class:`AcquisitionHealthStateMachine`.
 
@@ -123,6 +156,11 @@ class AcquisitionHealthStateMachine:
         # reused without asking again (counters only).
         self._counter_source: CounterSource | None = None
         self._counter_source_latched = False
+        # The dialect said the candidate cannot change this session, because
+        # the 0x10 outcome is decided: confirmed gives "poll", rejected gives
+        # "push" (#345, diagnostics only; the latch decision is in
+        # _resolve_counter_source).
+        self._counter_source_final = False
         self._reused_subtypes: frozenset[int] = frozenset()
         # A live (not retained) push energy frame arrived this session, and
         # how many polls in a row the counter source stayed undecided.
@@ -199,6 +237,7 @@ class AcquisitionHealthStateMachine:
             self._undecided_polls = 0
         self._counter_source = candidate
         final = candidate is not None and adapter.counter_source_final(probe_outcomes)
+        self._counter_source_final = final
         self._counter_source_latched = candidate == "poll" or (
             candidate == "push" and (final or self._live_energy_seen)
         )
@@ -234,6 +273,19 @@ class AcquisitionHealthStateMachine:
     def health(self) -> HealthSnapshot:
         """Current immutable health projection."""
         return self._health
+
+    @property
+    def merge_snapshot(self) -> MergeSnapshot:
+        """Current immutable poll/push merge projection (#345)."""
+        return MergeSnapshot(
+            counter_source=self._counter_source,
+            counter_source_latched=self._counter_source_latched,
+            counter_source_final=self._counter_source_final,
+            undecided_polls=self._undecided_polls,
+            live_energy_seen=self._live_energy_seen,
+            reused_subtypes=tuple(sorted(self._reused_subtypes)),
+            energy_flags_stale=self._energy_flags_stale,
+        )
 
     @property
     def last_on_state(self) -> tuple[int, int] | None:
@@ -275,6 +327,7 @@ class AcquisitionHealthStateMachine:
         self._pending_push_status = None
         self._counter_source = None
         self._counter_source_latched = False
+        self._counter_source_final = False
         self._reused_subtypes = frozenset()
         self._live_energy_seen = False
         self._undecided_polls = 0
@@ -749,6 +802,7 @@ __all__ = [
     "AcquisitionHealthStateMachine",
     "AcquisitionTransition",
     "HealthSnapshot",
+    "MergeSnapshot",
     "OFFLINE_REPAIR_THRESHOLD",
     "QueryKind",
     "RepairAction",
