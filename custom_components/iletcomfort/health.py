@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Literal
 
 from .api import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
@@ -97,6 +98,20 @@ class AcquisitionHealthStateMachine:
         self._last_adapter: ProtocolAdapter = get_adapter(initial_sn8)
         self._last_on_state: tuple[int, int] | None = None
         self._atw_energy_notify: bytes | None = None
+        # Receive times of the last 0x01 / 0x04 frames (#129), stamped on
+        # every snapshot so entities can show the data age.
+        self._status_received_at: datetime | None = None
+        self._status_source: str | None = None
+        self._energy_received_at: datetime | None = None
+
+    def _stamp(self, state: HeatPumpState) -> HeatPumpState:
+        """Return ``state`` with the last frame receive times."""
+        return replace(
+            state,
+            status_received_at=self._status_received_at,
+            status_source=self._status_source,
+            energy_received_at=self._energy_received_at,
+        )
 
     @property
     def policy(self) -> SessionPolicy:
@@ -201,8 +216,16 @@ class AcquisitionHealthStateMachine:
         status: ITSStatus,
         sensors: ITSSensors,
         raw_frames: dict[int, bytes],
+        status_received_at: datetime | None = None,
     ) -> AcquisitionTransition:
-        """Complete a poll cycle: update Repair state and build the snapshot."""
+        """Complete a poll cycle: update Repair state and build the snapshot.
+
+        ``status_received_at`` is the wall-clock time the status query
+        answered; None when the poll fell back to the cached status.
+        """
+        if status_received_at is not None:
+            self._status_received_at = status_received_at
+            self._status_source = "poll"
         # Track last on-state for power restore.
         if status.mode != 0:
             set_mode = QUERY_TO_SET_MODE.get(status.mode)
@@ -221,7 +244,7 @@ class AcquisitionHealthStateMachine:
         self._atw_energy_notify = None
         adapter = get_adapter(sn8)
         self._last_adapter = adapter
-        state = build_snapshot(adapter, status, sensors, raw_frames)
+        state = self._stamp(build_snapshot(adapter, status, sensors, raw_frames))
         return AcquisitionTransition(
             health=self._health,
             state=state,
@@ -344,8 +367,12 @@ class AcquisitionHealthStateMachine:
         sn8: str | None,
         now: float,
         cached_state: HeatPumpState | None,
+        received_at: datetime | None = None,
     ) -> tuple[AcquisitionTransition, ITSStatus]:
         """Apply a pushed 0x01 status frame while retaining cached sensors/subtypes."""
+        if received_at is not None:
+            self._status_received_at = received_at
+            self._status_source = "push"
         adapter = get_adapter(sn8)
         self._health = replace(
             self._health,
@@ -363,13 +390,15 @@ class AcquisitionHealthStateMachine:
         raw_frames = dict(cached_state.raw_frames)
         if decoded_status.raw_body:
             raw_frames[0x01] = bytes(decoded_status.raw_body)
-        state = build_snapshot(
-            adapter,
-            decoded_status,
-            cached_state.sensors,
-            raw_frames,
-            retained_subtypes=True,
-            energy_notify=self._atw_energy_notify,
+        state = self._stamp(
+            build_snapshot(
+                adapter,
+                decoded_status,
+                cached_state.sensors,
+                raw_frames,
+                retained_subtypes=True,
+                energy_notify=self._atw_energy_notify,
+            )
         )
         return (
             AcquisitionTransition(
@@ -388,6 +417,7 @@ class AcquisitionHealthStateMachine:
         sn8: str | None,
         now: float,
         cached_state: HeatPumpState | None,
+        received_at: datetime | None = None,
     ) -> AcquisitionTransition:
         """Apply an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129)."""
         adapter = get_adapter(sn8)
@@ -399,19 +429,23 @@ class AcquisitionHealthStateMachine:
         watchdog: WatchdogAction = self._watchdog_action(adapter)
         if cached_state is None or not adapter.accepts_energy_notify:
             return AcquisitionTransition(health=self._health, watchdog_action=watchdog)
+        if received_at is not None:
+            self._energy_received_at = received_at
 
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[0x04] = bytes(energy_body)
         self._atw_energy_notify = merge_atw_energy_notify(
             self._atw_energy_notify, bytes(energy_body)
         )
-        state = build_snapshot(
-            adapter,
-            cached_state.status,
-            cached_state.sensors,
-            raw_frames,
-            retained_subtypes=True,
-            energy_notify=self._atw_energy_notify,
+        state = self._stamp(
+            build_snapshot(
+                adapter,
+                cached_state.status,
+                cached_state.sensors,
+                raw_frames,
+                retained_subtypes=True,
+                energy_notify=self._atw_energy_notify,
+            )
         )
         return AcquisitionTransition(
             health=self._health,

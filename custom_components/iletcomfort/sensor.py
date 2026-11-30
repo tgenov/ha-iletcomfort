@@ -37,7 +37,7 @@ from .energy_sync import (
     sensor_attributes,
     sync_state,
 )
-from .entity import build_device_info
+from .entity import async_add_supported, build_device_info
 from .error_codes import ERROR_CODES
 from .protocols import HeatPumpState
 
@@ -47,6 +47,12 @@ class ILetComfortSensorDescription(SensorEntityDescription):
     """Describe an iLetComfort sensor."""
 
     value_fn: Callable[[HeatPumpState], Any]
+    attributes_fn: Callable[[HeatPumpState], dict[str, str] | None] | None = None
+
+
+def _status_source_attributes(state: HeatPumpState) -> dict[str, str] | None:
+    source = state.last_status_source
+    return {"source": source} if source is not None else None
 
 
 SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
@@ -231,6 +237,33 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
     ),
 )
 
+# Data age (#129). A value is as old as the frame that carried it: in phone app
+# mode the unit sends a 0x01 status frame only now and then, so the DHW tank
+# temperature, setpoints and fault code can be hours old.
+DATA_AGE_SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
+    ILetComfortSensorDescription(
+        key="last_status_update",
+        name="Last Status Update",
+        icon="mdi:clock-check-outline",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda state: state.last_status_update,
+        attributes_fn=_status_source_attributes,
+    ),
+)
+
+# Only where the MQTT 0x04 frame can arrive (``push_operation`` capability).
+PUSH_DATA_AGE_SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
+    ILetComfortSensorDescription(
+        key="last_energy_update",
+        name="Last Energy Update",
+        icon="mdi:clock-check-outline",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda state: state.last_energy_update,
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -241,7 +274,17 @@ async def async_setup_entry(
     coordinator: ILetComfortCoordinator = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
         ILetComfortSensor(coordinator, description)
-        for description in SENSOR_DESCRIPTIONS
+        for description in (*SENSOR_DESCRIPTIONS, *DATA_AGE_SENSOR_DESCRIPTIONS)
+    )
+    async_add_supported(
+        coordinator,
+        entry,
+        async_add_entities,
+        lambda caps: caps.push_operation,
+        lambda: [
+            ILetComfortSensor(coordinator, description)
+            for description in PUSH_DATA_AGE_SENSOR_DESCRIPTIONS
+        ],
     )
     # Only when the entry has an energy-history sync (the label rule is set,
     # the option is on and the region has energy hosts, #275) and imports for
@@ -288,6 +331,10 @@ class ILetComfortSensor(CoordinatorEntity[ILetComfortCoordinator], SensorEntity)
         self,
     ) -> dict[str, str] | None:
         """Expose panel fault details without changing the numeric sensor state."""
+        attributes_fn = self.entity_description.attributes_fn
+        if attributes_fn is not None:
+            data = self.coordinator.data
+            return attributes_fn(data) if data is not None else None
         if self.entity_description.key != "error_code":
             return None
         error_code = self.native_value

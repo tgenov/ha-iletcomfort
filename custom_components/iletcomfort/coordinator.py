@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 import requests
 
 from .api import (
@@ -442,6 +443,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             status: ITSStatus = await self.hass.async_add_executor_job(
                 self.client.query_status, self.appliance_code, sn8,
             )
+            status_received_at = dt_util.utcnow()
             self._apply_transition(
                 self.health_machine.record_query_result("status", succeeded=True),
                 publish=False,
@@ -452,6 +454,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             if cached is None:
                 raise
             status = cached.status
+            status_received_at = None
             self._apply_transition(
                 self.health_machine.record_query_result(
                     "status", succeeded=False, error=err
@@ -548,6 +551,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             status=status,
             sensors=sensors,
             raw_frames=raw_frames,
+            status_received_at=status_received_at,
         )
         self._apply_transition(transition, publish=False)
         assert transition.state is not None
@@ -849,6 +853,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             sn8=self.sn8,
             now=time.monotonic(),
             cached_state=self.data,
+            received_at=dt_util.utcnow(),
         )
         self._apply_transition(transition)
 
@@ -859,6 +864,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             sn8=self.sn8,
             now=time.monotonic(),
             cached_state=self.data,
+            received_at=dt_util.utcnow(),
         )
         if transition.publish_state:
             self._observe_kjrh120l_zone1(decoded_status)

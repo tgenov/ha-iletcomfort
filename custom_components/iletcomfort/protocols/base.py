@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
 from ..api import ITSSensors, ITSStatus
@@ -49,6 +50,28 @@ class HeatPumpState:
     status: ITSStatus
     sensors: ITSSensors | None = None
     raw_frames: dict[int, bytes] = field(default_factory=dict)
+    # Receive times stamped by the acquisition state machine, not by the pure
+    # decoders (#129). None until a frame of that kind arrives.
+    status_received_at: datetime | None = None
+    status_source: str | None = None  # "poll" or "push"
+    energy_received_at: datetime | None = None
+
+    # -- data age -------------------------------------------------------------
+
+    @property
+    def last_status_update(self) -> datetime | None:
+        """When the last 0x01 status frame arrived (tank, setpoints, fault)."""
+        return self.status_received_at
+
+    @property
+    def last_status_source(self) -> str | None:
+        """How the last 0x01 status frame arrived: ``poll`` or ``push``."""
+        return self.status_source
+
+    @property
+    def last_energy_update(self) -> datetime | None:
+        """When the last MQTT 0x04 frame arrived (energy, IBH, DHW Active)."""
+        return self.energy_received_at
 
     # -- frame evidence -------------------------------------------------------
 

@@ -16,7 +16,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -254,7 +257,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -492,7 +498,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -729,7 +738,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -966,7 +978,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -1204,7 +1219,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -1442,7 +1460,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -1706,7 +1727,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -1970,7 +1994,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2164,7 +2191,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2358,7 +2388,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2552,7 +2585,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2746,7 +2782,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3047,7 +3086,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3348,7 +3390,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3651,7 +3696,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3954,7 +4002,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4145,7 +4196,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4336,7 +4390,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4528,7 +4585,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4720,7 +4780,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4984,7 +5047,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5248,7 +5314,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5439,7 +5508,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5630,7 +5702,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5894,7 +5969,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6158,7 +6236,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6422,7 +6503,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6686,7 +6770,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6950,7 +7037,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7214,7 +7304,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7517,7 +7610,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7820,7 +7916,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8121,7 +8220,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8422,7 +8524,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8686,7 +8791,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8950,7 +9058,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -9236,7 +9347,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -9522,7 +9636,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -9759,7 +9876,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -9996,7 +10116,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10233,7 +10356,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10470,7 +10596,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10707,7 +10836,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10944,7 +11076,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "standard",
@@ -11182,7 +11317,10 @@
    "update_interval_seconds": 60.0,
    "status_degraded": false,
    "sensors_degraded": false,
-   "repair_issued": false
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null
   },
   "protocol": {
    "resolved_profile": "standard",

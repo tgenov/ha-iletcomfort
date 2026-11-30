@@ -131,15 +131,21 @@ async def test_dhw_active_follows_the_0x04_dhw_bit(hass: HomeAssistant) -> None:
     assert _dhw_active_entity(hass, _atw_state(ENERGY_DHW)).is_on is True
 
 
-async def _setup_binary_sensors(hass: HomeAssistant, mode: str, sn8: str) -> list[str]:
-    from custom_components.iletcomfort import binary_sensor
-
+def setup_coordinator(hass: HomeAssistant, mode: str, sn8: str) -> ILetComfortCoordinator:
+    """A loaded coordinator in ``mode`` with a snapshot for ``sn8``."""
     coord = _coordinator(hass, mode)
     coord.appliance_meta = {"applianceCode": "APPL1", "sn8": sn8}
     coord.data = _atw_state() if sn8 == ATW_SN8 else make_state(
         ITSStatus(mode=1), ITSSensors(), sn8=sn8
     )
     hass.data.setdefault(DOMAIN, {})[coord.entry.entry_id] = coord
+    return coord
+
+
+async def _setup_binary_sensors(hass: HomeAssistant, mode: str, sn8: str) -> list[str]:
+    from custom_components.iletcomfort import binary_sensor
+
+    coord = setup_coordinator(hass, mode, sn8)
     added: list[str] = []
     await binary_sensor.async_setup_entry(
         hass, coord.entry, lambda entities: added.extend(e.unique_id for e in entities)
