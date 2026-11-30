@@ -119,7 +119,13 @@ user to do hard work — re-read the whole thread and check the new signal again
   and a day that fails in 3 runs one after the other is skipped (`energy_backfill_skipped`). A
   recorder error or a `ValueError` ends the whole pass with no day count, no progress and no lookback.
   **The vendor label time zone is not decided (#281):** `energy_sync.LABEL_TIME_RULE` is `None`, so
-  the option is hidden, the service refuses and no sync runs until a maintainer sets the rule.
+  the option is hidden, the service refuses and no sync runs until a maintainer sets the rule. The
+  labels are the start of the hour in UTC+1 in winter; DST is not known. The two candidates are
+  `CANDIDATE_RULE_FIXED_UTC1` (`Etc/GMT-1`, which is UTC+1) and `CANDIDATE_RULE_EUROPE_WARSAW`;
+  `tests/test_energy_time_rule_evidence.py` pins what each does. Release steps:
+  `docs/ENERGY_HISTORY_DESIGN.md` "Release checklist (#280)". The minimum Home Assistant version is
+  **2025.11.0** (`hacs.json`; first release with `StatisticMetaData.mean_type` + `unit_class` and
+  `SynchronizeTask.future`, #278). State it as the release, not as a recorder schema number.
 
 ---
 
