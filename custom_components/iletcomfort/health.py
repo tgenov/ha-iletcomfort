@@ -156,8 +156,10 @@ class AcquisitionHealthStateMachine:
         # reused without asking again (counters only).
         self._counter_source: CounterSource | None = None
         self._counter_source_latched = False
-        # The dialect said the polled source can never be confirmed (#345,
-        # diagnostics only; the latch decision is in _resolve_counter_source).
+        # The dialect said the candidate cannot change this session, because
+        # the 0x10 outcome is decided: confirmed gives "poll", rejected gives
+        # "push" (#345, diagnostics only; the latch decision is in
+        # _resolve_counter_source).
         self._counter_source_final = False
         self._reused_subtypes: frozenset[int] = frozenset()
         # A live (not retained) push energy frame arrived this session, and

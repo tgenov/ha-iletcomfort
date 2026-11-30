@@ -149,6 +149,32 @@ async def _merge(
     return json.loads(dumped)["coordinator"]["merge"], dumped
 
 
+def _assert_block(merge: dict[str, Any], expected: dict[str, Any]) -> None:
+    """Assert the exact block, with the value types (``0 == False`` in Python)."""
+    assert merge == expected
+    assert {key: type(value) for key, value in merge.items()} == {
+        key: type(value) for key, value in expected.items()
+    }
+
+
+def _block(**changes: Any) -> dict[str, Any]:
+    """Return the default merge block with ``changes``, in the block key order."""
+    block: dict[str, Any] = {
+        "counter_source": None,
+        "counter_source_latched": False,
+        "counter_source_final": False,
+        "undecided_polls": 0,
+        "live_energy_seen": False,
+        "reused_subtypes": [],
+        "energy_flags_stale": False,
+        "push_live": True,
+        "push_outage_exceeded": False,
+    }
+    assert set(changes) <= set(block)
+    block.update(changes)
+    return block
+
+
 def _assert_redacted(dumped: str) -> None:
     for secret in SECRETS:
         assert secret not in dumped
@@ -312,3 +338,64 @@ def test_merge_snapshot_is_reset_by_a_dialect_change() -> None:
     machine.on_profile_check(None)
 
     assert machine.merge_snapshot == MergeSnapshot()
+
+
+async def test_a_push_candidate_latches_from_a_live_0x04_and_is_not_final(
+    hass: HomeAssistant,
+) -> None:
+    """0x10 not asked (the 0x02 is not a template): "push", latched only by live 0x04."""
+    coordinator, client, entry = _coordinator(hass, NORDIS)
+    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    await _refresh(coordinator)
+    client.query_atw_unit_params.assert_not_called()
+
+    merge, dumped = await _merge(hass, entry)
+    _assert_block(merge, _block(counter_source="push"))
+    _assert_redacted(dumped)
+
+    coordinator._apply_push_energy(_frame(HYUNDAI, "0x04"))  # live
+    merge, dumped = await _merge(hass, entry)
+    _assert_block(
+        merge,
+        _block(counter_source="push", counter_source_latched=True, live_energy_seen=True),
+    )
+    _assert_redacted(dumped)
+
+
+async def test_undecided_polls_count_up_then_push_latches_after_the_third(
+    hass: HomeAssistant,
+) -> None:
+    """A 0x10 probe that keeps timing out stays undecided; live 0x04 then wins."""
+    coordinator, client, entry = _coordinator(hass, HYUNDAI)
+    client.query_atw_unit_params.side_effect = TimeoutError("timed out")
+
+    await _refresh(coordinator)
+    merge, _ = await _merge(hass, entry)
+    _assert_block(merge, _block(counter_source="undecided", undecided_polls=1))
+
+    coordinator._apply_push_energy(_frame(HYUNDAI, "0x04"))  # live
+    merge, _ = await _merge(hass, entry)
+    _assert_block(
+        merge,
+        _block(counter_source="undecided", undecided_polls=1, live_energy_seen=True),
+    )
+
+    await _refresh(coordinator)
+    merge, _ = await _merge(hass, entry)
+    _assert_block(
+        merge,
+        _block(counter_source="undecided", undecided_polls=2, live_energy_seen=True),
+    )
+
+    await _refresh(coordinator)
+    merge, dumped = await _merge(hass, entry)
+    _assert_block(
+        merge,
+        _block(
+            counter_source="push",
+            counter_source_latched=True,
+            undecided_polls=3,
+            live_energy_seen=True,
+        ),
+    )
+    _assert_redacted(dumped)
