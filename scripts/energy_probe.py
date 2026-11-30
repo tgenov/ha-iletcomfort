@@ -23,6 +23,11 @@ token in an ``accessToken`` header. The signing code is in ``cloud.py``.
 For an EU account the script asks two hosts, because we do not know which host
 an EU account must use. The summary has one block for each host.
 
+With ``--checks``, the script also prints a ``checks:`` block for each host and
+appliance. The checks read the values, but print only yes/no results, counts,
+whole-hour, whole-minute and whole-percent differences, the UTC offset of the
+machine, time-of-day labels and allowlisted units (see ``run_checks``).
+
 Usage::
 
     python3 -m pip install requests cryptography
@@ -49,9 +54,9 @@ import re
 import sys
 import time
 import types
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -719,6 +724,457 @@ def _appliance_secrets(appliances: list[dict[str, Any]]) -> set[str]:
 
 
 # ---------------------------------------------------------------------------
+# Checks (--checks)
+# ---------------------------------------------------------------------------
+#
+# The checks read the energy values, but they print only: counts, whole-hour
+# and whole-minute differences, UTC offsets, whole percents (clamped to
+# +-999), time-of-day labels (from a parsed time, never the raw string),
+# allowlisted units, enum-safe type names and letters-only key names. A check
+# that cannot read its input prints "unknown (<fixed reason>)". It never
+# prints exception text, because that text can contain a value.
+
+ELECTRICITY_LIST = "electricityInfoDTOS"
+ELECTRICITY_POINTS = "electricityInfoListDTOS"
+ENERGY_LIST = "energyInfoListDTOS"
+ENERGY_POINTS = "energyInfoListDTOS"
+COP_LIST = "copInfoListDTOS"
+COP_POINTS = "copInfoListDTOS"
+KNOWN_DATA_KEYS = frozenset({ELECTRICITY_LIST, ENERGY_LIST, COP_LIST})
+ENERGY_PARTS = ("heat", "dhw", "cool")
+
+#: Values closer than this (kWh) are equal.
+EQUAL_TOLERANCE = 0.01
+#: A larger relative difference prints as ">999%": a tiny denominator must
+#: not echo an energy value.
+MAX_PERCENT = 999
+MAX_RECHECK_MINUTES = 30
+
+HOUR_FORMAT = "%Y-%m-%d %H:%M:%S"
+#: Units that a check can print. Other units print as ``<other>``.
+SAFE_UNITS = frozenset({"°C", "℃", "°F", "℉", "K", "kWh", "Wh", "kW", "W", "%", "Hz", "kPa", "bar"})
+_LETTERS_KEY = re.compile(r"[A-Za-z][A-Za-z]{0,47}")
+
+
+class CheckUnknown(Exception):
+    """A check cannot read its input. The message is a fixed reason, never data."""
+
+
+def response_data(result: EndpointResult | None) -> Any:
+    """Return ``data`` of a parsed envelope, or ``None``."""
+    if result is None or not result.is_json or not isinstance(result.payload, dict):
+        return None
+    return result.payload.get("data")
+
+
+def _number(value: Any) -> float | None:
+    """Return a finite number from a number or a numeric string; else ``None``."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str) and _NUMERIC_STRING.fullmatch(value.strip()):
+        number = float(value)
+    else:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _hour_label(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.strptime(value, HOUR_FORMAT)
+    except ValueError:
+        return None
+
+
+def _day_label(value: Any) -> date | None:
+    """Return the date of a daily label (``YYYY-MM-DD``) or of an hourly label."""
+    if not isinstance(value, str):
+        return None
+    hour = _hour_label(value)
+    if hour is not None:
+        return hour.date()
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+
+
+def series_by_type(data: Any, list_key: str, points_key: str) -> dict[str, list[dict[str, Any]]]:
+    """Return ``{type: [point, ...]}`` for one DTO list. Raise :class:`CheckUnknown`."""
+    if not isinstance(data, dict):
+        raise CheckUnknown("no data")
+    groups = data.get(list_key)
+    if not isinstance(groups, list):
+        raise CheckUnknown(f"no {list_key} list")
+    out: dict[str, list[dict[str, Any]]] = {}
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        kind = group.get("type")
+        points = group.get(points_key)
+        if isinstance(kind, str) and isinstance(points, list) and kind not in out:
+            out[kind] = [p for p in points if isinstance(p, dict)]
+    if not out:
+        raise CheckUnknown(f"no typed series in {list_key}")
+    return out
+
+
+def _all_series(data: Any, list_key: str, points_key: str) -> list[dict[str, Any]]:
+    series = series_by_type(data, list_key, points_key).get("all")
+    if series is None:
+        raise CheckUnknown("no 'all' series")
+    return series
+
+
+def _floor_div(seconds: float, unit: int) -> int:
+    return math.floor(seconds / unit)
+
+
+def format_utc_offset(offset: timedelta | None) -> str:
+    """Return ``+HH:MM`` / ``-HH:MM``."""
+    if offset is None:
+        raise CheckUnknown("the machine has no UTC offset")
+    minutes = int(offset.total_seconds() // 60)
+    sign = "+" if minutes >= 0 else "-"
+    minutes = abs(minutes)
+    return f"{sign}{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _percent(diff: float, base: float) -> str:
+    if base == 0:
+        return "unknown (daily value is zero)"
+    percent = round(diff / abs(base) * 100)
+    if percent > MAX_PERCENT:
+        return f">{MAX_PERCENT}%"
+    if percent < -MAX_PERCENT:
+        return f"<-{MAX_PERCENT}%"
+    return f"{percent:+d}%" if percent else "0%"
+
+
+def check_hour_labels(hourly: Any, day: date) -> list[str]:
+    """Check 1: the hourly ``all`` electricity labels."""
+    points = _all_series(hourly, ELECTRICITY_LIST, ELECTRICITY_POINTS)
+    if not points:
+        raise CheckUnknown("the 'all' series is empty")
+    labels = [_hour_label(p.get("statisticalTime")) for p in points]
+    parsed = [label for label in labels if label is not None]
+    if len(parsed) != len(labels):
+        raise CheckUnknown("a label is not YYYY-MM-DD HH:MM:SS")
+    steps = all(b - a == timedelta(hours=1) for a, b in zip(parsed, parsed[1:]))
+    same_day = all(label.date() == day for label in parsed)
+    return [
+        f"points {len(parsed)}, first {parsed[0].strftime('%H:%M:%S')}, "
+        f"last {parsed[-1].strftime('%H:%M:%S')}, 1-hour steps: {_yes(steps)}, "
+        f"all on the requested day: {_yes(same_day)}"
+    ]
+
+
+def _yes(flag: bool) -> str:
+    return "yes" if flag else "no"
+
+
+def _latest_label(points: list[dict[str, Any]], *, non_zero: bool) -> datetime | None:
+    latest: datetime | None = None
+    for point in points:
+        label = _hour_label(point.get("statisticalTime"))
+        value = _number(point.get("value"))
+        if label is None or value is None or (non_zero and value == 0):
+            continue
+        if latest is None or label > latest:
+            latest = label
+    return latest
+
+
+def check_time_zone(today_hourly: Any, latest: Any, now: datetime) -> list[str]:
+    """Check 2: the time of the newest data against the machine clock."""
+    now_local = now.replace(tzinfo=None)
+    now_utc = now.astimezone(timezone.utc).replace(tzinfo=None)
+    lines = [f"machine UTC offset {format_utc_offset(now.utcoffset())}"]
+
+    def hours(label: datetime) -> str:
+        return (
+            f"now local minus label {_floor_div((now_local - label).total_seconds(), 3600)} h, "
+            f"now UTC minus label {_floor_div((now_utc - label).total_seconds(), 3600)} h"
+        )
+
+    try:
+        points = _all_series(today_hourly, ELECTRICITY_LIST, ELECTRICITY_POINTS)
+    except CheckUnknown as err:
+        lines.append(f"today hourly: unknown ({err})")
+    else:
+        for non_zero, text in ((False, "a value"), (True, "a non-zero value")):
+            label = _latest_label(points, non_zero=non_zero)
+            if label is None:
+                lines.append(f"today hourly, latest label with {text}: unknown (no such label)")
+            else:
+                lines.append(
+                    f"today hourly, latest label with {text} {label.strftime('%H:%M:%S')}, {hours(label)}"
+                )
+
+    dto = latest.get("electricityDTO") if isinstance(latest, dict) else None
+    stamp = _hour_label(dto.get("statisticalTime")) if isinstance(dto, dict) else None
+    if stamp is None:
+        lines.append("getEnergyLatest electricity time: unknown (no electricityDTO.statisticalTime)")
+    else:
+        lines.append(
+            "getEnergyLatest electricity time, "
+            f"now local minus time {_floor_div((now_local - stamp).total_seconds(), 60)} min, "
+            f"now UTC minus time {_floor_div((now_utc - stamp).total_seconds(), 60)} min"
+        )
+    return lines
+
+
+def _sum_values(points: list[dict[str, Any]], key: str) -> float | None:
+    values = [_number(p.get(key)) for p in points]
+    present = [v for v in values if v is not None]
+    return math.fsum(present) if present else None
+
+
+def _daily_value(points: list[dict[str, Any]], day: date, key: str) -> float | None:
+    for point in points:
+        if _day_label(point.get("statisticalTime")) == day:
+            return _number(point.get(key))
+    return None
+
+
+def _compare_lines(
+    name: str, hourly: dict[str, list[dict[str, Any]]], daily: dict[str, list[dict[str, Any]]],
+    day: date, key: str, variants: tuple[str, ...],
+) -> list[str]:
+    lines = []
+    for kind in sorted(set(hourly) & set(daily)):
+        label = f"{name} {_safe_enum(kind, variants)}"
+        total = _sum_values(hourly[kind], key)
+        value = _daily_value(daily[kind], day, key)
+        if total is None:
+            lines.append(f"{label}: unknown (no hourly values)")
+        elif value is None:
+            lines.append(f"{label}: unknown (no daily value for the day)")
+        elif abs(total - value) <= EQUAL_TOLERANCE:
+            lines.append(f"{label}: equal within {EQUAL_TOLERANCE} kWh: yes")
+        else:
+            lines.append(
+                f"{label}: equal within {EQUAL_TOLERANCE} kWh: no, "
+                f"difference {_percent(total - value, value)}"
+            )
+    if not lines:
+        lines.append(f"{name}: unknown (no type in both lists)")
+    return lines
+
+
+def check_hourly_vs_daily(
+    hourly: Any, daily: Any, dates: ProbeDates, secrets: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Check 3: the sum of the hourly values against the daily value of the day."""
+    if not dates.start <= dates.day <= dates.end:
+        raise CheckUnknown("the daily range does not include the requested day")
+    variants = secret_variants(secrets)
+    lines: list[str] = []
+    for name, list_key, points_key, key in (
+        ("electricity", ELECTRICITY_LIST, ELECTRICITY_POINTS, "value"),
+        ("energy", ENERGY_LIST, ENERGY_POINTS, "allEnergyProduce"),
+    ):
+        try:
+            lines += _compare_lines(
+                name,
+                series_by_type(hourly, list_key, points_key),
+                series_by_type(daily, list_key, points_key),
+                dates.day, key, variants,
+            )
+        except CheckUnknown as err:
+            lines.append(f"{name}: unknown ({err})")
+    lines.append("COP: skipped (ratio)")
+    return lines
+
+
+def check_thermal_fields(data: Any) -> str:
+    """Check 4: allEnergyProduce = energyProduce + energyReProduce."""
+    groups = series_by_type(data, ENERGY_LIST, ENERGY_POINTS)
+    yes = no = unchecked = zero = 0
+    for points in groups.values():
+        for point in points:
+            total = _number(point.get("allEnergyProduce"))
+            produce = _number(point.get("energyProduce"))
+            reproduce = _number(point.get("energyReProduce"))
+            if reproduce == 0:
+                zero += 1
+            if total is None or produce is None or reproduce is None:
+                unchecked += 1
+            elif abs(total - (produce + reproduce)) <= EQUAL_TOLERANCE:
+                yes += 1
+            else:
+                no += 1
+    if yes + no + unchecked == 0:
+        raise CheckUnknown("no energy points")
+    return f"yes {yes}, no {no}, not checked {unchecked}, energyReProduce zero {zero}"
+
+
+def _category_counts(
+    groups: dict[str, list[dict[str, Any]]], parts: list[str], key: str,
+) -> str:
+    if "all" not in groups:
+        raise CheckUnknown("no 'all' series")
+    if not parts:
+        raise CheckUnknown("no part series")
+    by_label: dict[str, dict[str, float | None]] = {}
+    for kind in ("all", *parts):
+        for point in groups[kind]:
+            label = point.get("statisticalTime")
+            if isinstance(label, str):
+                by_label.setdefault(label, {})[kind] = _number(point.get(key))
+    yes = no = unchecked = 0
+    for label, values in by_label.items():
+        if "all" not in values:
+            continue
+        total = values["all"]
+        items = [values.get(kind) for kind in parts]
+        if total is None or any(v is None for v in items):
+            unchecked += 1
+        elif abs(total - math.fsum(v for v in items if v is not None)) <= EQUAL_TOLERANCE:
+            yes += 1
+        else:
+            no += 1
+    if yes + no + unchecked == 0:
+        raise CheckUnknown("no labelled 'all' points")
+    return f"yes {yes}, no {no}, not checked {unchecked}"
+
+
+def check_category_sums(data: Any, period: str) -> list[str]:
+    """Check 5: ``all`` against the sum of the other types, for each label."""
+    lines = []
+    try:
+        electricity = series_by_type(data, ELECTRICITY_LIST, ELECTRICITY_POINTS)
+        parts = sorted(k for k in electricity if k != "all")
+        head = f"{period} electricity (all = sum of {len(parts)} other types)"
+        try:
+            lines.append(f"{head}: {_category_counts(electricity, parts, 'value')}")
+        except CheckUnknown as err:
+            lines.append(f"{head}: unknown ({err})")
+    except CheckUnknown as err:
+        lines.append(f"{period} electricity: unknown ({err})")
+    head = f"{period} energy (all = {' + '.join(ENERGY_PARTS)})"
+    try:
+        energy = series_by_type(data, ENERGY_LIST, ENERGY_POINTS)
+        missing = [k for k in ENERGY_PARTS if k not in energy]
+        if missing:
+            raise CheckUnknown("a part series is missing")
+        lines.append(f"{head}: {_category_counts(energy, list(ENERGY_PARTS), 'allEnergyProduce')}")
+    except CheckUnknown as err:
+        lines.append(f"{head}: unknown ({err})")
+    return lines
+
+
+def check_daily_range(daily: Any, dates: ProbeDates) -> str:
+    """Check 6: the requested days against the returned daily points."""
+    points = _all_series(daily, ELECTRICITY_LIST, ELECTRICITY_POINTS)
+    days = {_day_label(p.get("statisticalTime")) for p in points}
+    requested = (dates.end - dates.start).days + 1
+    return (
+        f"requested days {requested}, points {len(points)}, "
+        f"end date present: {_yes(dates.end in days)}, "
+        f"start date present: {_yes(dates.start in days)}"
+    )
+
+
+def check_other_keys(hourly: Any, secrets: frozenset[str]) -> list[str]:
+    """Check 8: data keys that are not the three known DTO lists."""
+    if not isinstance(hourly, dict):
+        raise CheckUnknown("no data")
+    variants = secret_variants(secrets)
+    lines = []
+    for key, value in hourly.items():
+        if key in KNOWN_DATA_KEYS:
+            continue
+        name = (
+            key if isinstance(key, str) and _LETTERS_KEY.fullmatch(key)
+            and not _contains_secret(key, variants) else OTHER_KEY
+        )
+        if isinstance(value, list):
+            units = {
+                (p["unit"] if p["unit"] in SAFE_UNITS else OTHER_ENUM)
+                for p in value if isinstance(p, dict) and isinstance(p.get("unit"), str)
+            }
+            unit_text = "[" + ", ".join(json.dumps(u, ensure_ascii=False) for u in sorted(units)) + "]"
+            lines.append(f"{name}, points {len(value)}, units {unit_text if units else 'none'}")
+        else:
+            lines.append(f"{name}, not a list")
+        if len(lines) >= MAX_KEYS_PER_DICT:
+            break
+    return lines or ["none"]
+
+
+def count_changed_points(before: Any, after: Any) -> str:
+    """Check 7: how many hourly ``all`` electricity points changed."""
+    old = _all_series(before, ELECTRICITY_LIST, ELECTRICITY_POINTS)
+    new = _all_series(after, ELECTRICITY_LIST, ELECTRICITY_POINTS)
+    old_values = {
+        p.get("statisticalTime"): _number(p.get("value"))
+        for p in old if isinstance(p.get("statisticalTime"), str)
+    }
+    new_values = {
+        p.get("statisticalTime"): _number(p.get("value"))
+        for p in new if isinstance(p.get("statisticalTime"), str)
+    }
+    if not old_values:
+        raise CheckUnknown("no labelled points")
+    changed = 0
+    for label in old_values.keys() | new_values.keys():
+        a, b = old_values.get(label), new_values.get(label)
+        if (a is None) != (b is None) or (
+            a is not None and b is not None and abs(a - b) > EQUAL_TOLERANCE
+        ):
+            changed += 1
+    return f"changed electricity all points {changed} of {len(old_values)}"
+
+
+@dataclass(frozen=True)
+class CheckInputs:
+    """The responses that the checks read."""
+
+    dates: ProbeDates
+    hourly: Any
+    daily: Any
+    latest: Any
+    today_hourly: Any
+    now: datetime
+    secrets: frozenset[str]
+
+
+def _guard(label: str, run: Callable[[], str | list[str]], joiner: str = ": ") -> list[str]:
+    """Run one check; print ``unknown`` for any failure, never the error text."""
+    try:
+        result = run()
+    except CheckUnknown as err:
+        return [f"{label}: unknown ({err})"]
+    except Exception as err:  # noqa: BLE001 - one check must not stop the others
+        return [f"{label}: unknown (check failed: {type(err).__name__})"]
+    lines = [result] if isinstance(result, str) else list(result)
+    return [f"{label}{joiner}{line}" for line in lines]
+
+
+def run_checks(inputs: CheckInputs) -> list[str]:
+    """Return the ``checks:`` lines for one host and appliance."""
+    hourly, daily = inputs.hourly, inputs.daily
+    lines: list[str] = []
+    lines += _guard("hour labels (electricity all)", lambda: check_hour_labels(hourly, inputs.dates.day))
+    lines += _guard("time zone", lambda: check_time_zone(inputs.today_hourly, inputs.latest, inputs.now))
+    lines += _guard("hourly vs daily", lambda: check_hourly_vs_daily(hourly, daily, inputs.dates, inputs.secrets), " ")
+    formula = "(allEnergyProduce = energyProduce + energyReProduce)"
+    lines += _guard(f"thermal fields hourly {formula}", lambda: check_thermal_fields(hourly))
+    lines += _guard(f"thermal fields daily {formula}", lambda: check_thermal_fields(daily))
+    lines += _guard("category sums", lambda: check_category_sums(hourly, "hourly"), " ")
+    lines += _guard("category sums", lambda: check_category_sums(daily, "daily"), " ")
+    lines += _guard("daily range", lambda: check_daily_range(daily, inputs.dates))
+    lines += _guard("other data key", lambda: check_other_keys(hourly, inputs.secrets))
+    return lines
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -797,6 +1253,24 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--checks", action="store_true",
+        help=(
+            "also print a 'checks:' block for each host and appliance. The checks "
+            "read the values, but print only yes/no results, counts, time-of-day "
+            "labels, whole-hour and whole-minute differences, the UTC offset of "
+            "this machine, whole percents and known units. This sends one more "
+            "hourly query (for today) for each host and appliance"
+        ),
+    )
+    parser.add_argument(
+        "--recheck-minutes", type=int, default=0, metavar="N",
+        help=(
+            "with --checks: wait N minutes (0 to "
+            f"{MAX_RECHECK_MINUTES}), ask for the hourly list again and count the "
+            "hourly values that changed (default: 0, no recheck)"
+        ),
+    )
+    parser.add_argument(
         "--timeout", type=float, default=30.0,
         help="timeout for each request in seconds (default: %(default)s)",
     )
@@ -812,6 +1286,10 @@ def _parse_args(argv: list[str] | None, today: date) -> tuple[argparse.Namespace
             parser.error("--host must be an https:// URL without a query")
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be a finite number more than 0")
+    if not 0 <= args.recheck_minutes <= MAX_RECHECK_MINUTES:
+        parser.error(f"--recheck-minutes must be from 0 to {MAX_RECHECK_MINUTES}")
+    if args.recheck_minutes and not args.checks:
+        parser.error("--recheck-minutes needs --checks")
     defaults = default_dates(today)
     dates = ProbeDates(
         day=args.day or defaults.day,
@@ -847,10 +1325,11 @@ def _login(client: Any, token_file: Path, credentials: tuple[str, str]) -> None:
         _private_file(token_file)
         client.save_token(token_file)
         os.chmod(token_file, 0o600)
-    except OSError as err:
-        print(f"Logged in; could not cache the token ({type(err).__name__})")
+    except (OSError, ValueError) as err:  # ValueError: a cache file that is not UTF-8
+        print(f"Logged in; could not cache the token in {token_file.name} ({type(err).__name__})")
         return
-    print(f"Logged in; cached the access token in {token_file}")
+    # Print only the file name: the folder can contain the user name.
+    print(f"Logged in; cached the access token in {token_file.name}")
 
 
 _HTTP_AUTH_STATUSES = frozenset({401, 403})
@@ -865,10 +1344,13 @@ def _http_status(err: requests.HTTPError) -> int | None:
 def _list_appliances(client: Any, args: argparse.Namespace, env: dict[str, str]) -> list[dict[str, Any]] | int:
     """Log in if necessary and list the appliances. Return an exit code on failure."""
     credentials = _credentials(env)
-    from_cache = client.load_token(args.token_file)
+    try:
+        from_cache = client.load_token(args.token_file)
+    except Exception:  # noqa: BLE001 - a broken cache file must not print a traceback with its path
+        from_cache = False
     try:
         if from_cache:
-            print(f"Using the cached access token from {args.token_file}")
+            print(f"Using the cached access token from {args.token_file.name}")
         elif credentials is None:
             print(f"No cached token. {MISSING_CREDENTIALS}", file=sys.stderr)
             return 2
@@ -930,45 +1412,30 @@ def _write_raw(path: Path, entries: list[dict[str, Any]], secrets: set[str], tod
     os.chmod(path, 0o600)
 
 
-def _probe_appliance(
-    http: requests.Session,
-    host: str,
-    hostname: str,
-    index: int,
-    appliance: dict[str, Any],
-    dates: ProbeDates,
-    token: str,
-    secrets: frozenset[str],
-    raw_entries: list[dict[str, Any]],
-    sent_signs: set[str],
-    *,
-    timeout: float,
-) -> None:
-    """Ask every endpoint on one host for one appliance and print the summary lines."""
-    sn8 = safe_sn8(appliance)
-    sn = appliance.get("sn")
-    print(f"appliance #{index} (sn8 {sn8})")
-    print(f"  {describe_serial(sn)}")
-    if not isinstance(sn, str) or not sn:
-        print("  skipped: the appliance has no serial")
-        return
-    for request in build_requests(sn, dates):
-        result = post_endpoint(http, host, request, token, timeout=timeout)
+@dataclass
+class _ProbeRun:
+    """Shared state for every call of one run."""
+
+    http: requests.Session
+    token: str
+    secrets: frozenset[str]
+    raw_entries: list[dict[str, Any]]
+    sent_signs: set[str]
+    timeout: float
+
+    def fetch(
+        self, host: str, hostname: str, index: int, sn8: str, request: EndpointRequest,
+        label: str | None = None,
+    ) -> EndpointResult:
+        """POST one call and record it for the raw file (never the headers)."""
+        result = post_endpoint(self.http, host, request, self.token, timeout=self.timeout)
         # The server can echo the signature; remove it from the raw file too.
-        sent_signs.add(result.sent_sign)
-        # Also remove an echoed signature from the summary (defence in depth).
-        endpoint_secrets = secrets | {result.sent_sign} if result.sent_sign else secrets
-        try:
-            lines = summarize_result(request.name, result, endpoint_secrets)
-        except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
-            lines = [f"{request.name}: summary failed ({type(err).__name__})"]
-        print("\n".join("  " + line for line in lines), flush=True)
-        # Never put the request headers (token, signature) in this entry.
-        raw_entries.append({
+        self.sent_signs.add(result.sent_sign)
+        self.raw_entries.append({
             "host": hostname,
             "appliance": index,
             "sn8": sn8,
-            "endpoint": request.name,
+            "endpoint": label or request.name,
             "path": request.path,
             "request": request.body,
             "http_status": result.http_status,
@@ -977,6 +1444,99 @@ def _probe_appliance(
             "json": result.payload if result.is_json else None,
             "text": None if result.is_json else result.raw_text,
         })
+        return result
+
+
+@dataclass(frozen=True)
+class _RecheckTarget:
+    """One hourly query to ask again after the --recheck-minutes wait."""
+
+    host: str
+    hostname: str
+    host_index: int
+    index: int
+    sn8: str
+    request: EndpointRequest
+    before: Any
+
+
+def _hour_request(sn: str, day: date) -> EndpointRequest:
+    request = next(r for r in build_requests(sn, ProbeDates(day, day, day)) if r.name == "getHourInfoList")
+    return request
+
+
+def _probe_appliance(
+    run: _ProbeRun,
+    host: str,
+    hostname: str,
+    host_index: int,
+    index: int,
+    appliance: dict[str, Any],
+    dates: ProbeDates,
+    *,
+    now: datetime | None,
+) -> _RecheckTarget | None:
+    """Ask every endpoint on one host for one appliance and print the summary lines.
+
+    With ``now`` set (``--checks``), also ask for the hourly list of today and
+    print the ``checks:`` block. Return what a recheck must ask again.
+    """
+    sn8 = safe_sn8(appliance)
+    sn = appliance.get("sn")
+    print(f"appliance #{index} (sn8 {sn8})")
+    print(f"  {describe_serial(sn)}")
+    if not isinstance(sn, str) or not sn:
+        print("  skipped: the appliance has no serial")
+        return None
+    results: dict[str, EndpointResult] = {}
+    for request in build_requests(sn, dates):
+        result = run.fetch(host, hostname, index, sn8, request)
+        results[request.name] = result
+        # Also remove an echoed signature from the summary (defence in depth).
+        endpoint_secrets = run.secrets | {result.sent_sign} if result.sent_sign else run.secrets
+        try:
+            lines = summarize_result(request.name, result, endpoint_secrets)
+        except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
+            lines = [f"{request.name}: summary failed ({type(err).__name__})"]
+        print("\n".join("  " + line for line in lines), flush=True)
+    if now is None:
+        return None
+
+    # The extra call has no summary lines: its request has today's date.
+    today_result = run.fetch(
+        host, hostname, index, sn8, _hour_request(sn, now.date()), "getHourInfoList (today)",
+    )
+    hourly = response_data(results.get("getHourInfoList"))
+    inputs = CheckInputs(
+        dates=dates,
+        hourly=hourly,
+        daily=response_data(results.get("getAllInfoList")),
+        latest=response_data(results.get("getEnergyLatest")),
+        today_hourly=response_data(today_result),
+        now=now,
+        secrets=run.secrets | {r.sent_sign for r in (*results.values(), today_result) if r.sent_sign},
+    )
+    print("  checks:")
+    print("\n".join("    " + line for line in run_checks(inputs)), flush=True)
+    return _RecheckTarget(host, hostname, host_index, index, sn8, _hour_request(sn, dates.day), hourly)
+
+
+def _recheck(run: _ProbeRun, targets: list[_RecheckTarget], minutes: int, sleep: Callable[[float], None]) -> None:
+    """Check 7: wait once, ask each hourly list again and count the changed points."""
+    print(
+        f"Waiting {minutes} minutes before the recheck of the hourly list. "
+        "Do not stop the script.",
+        flush=True,
+    )
+    sleep(minutes * 60)
+    for target in targets:
+        result = run.fetch(
+            target.host, target.hostname, target.index, target.sn8, target.request,
+            "getHourInfoList (recheck)",
+        )
+        label = f"recheck after {minutes} min, host #{target.host_index} appliance #{target.index}"
+        after = response_data(result)
+        print("\n".join(_guard(label, lambda: count_changed_points(target.before, after))), flush=True)
 
 
 def energy_hosts(args: argparse.Namespace) -> list[str]:
@@ -991,9 +1551,17 @@ def main(
     *,
     env: dict[str, str] | None = None,
     today: date | None = None,
+    now: Callable[[], datetime] | None = None,
+    sleep: Callable[[float], None] | None = None,
 ) -> int:
-    """Entry point. Returns a process exit code."""
+    """Entry point. Returns a process exit code.
+
+    ``now`` returns the local time with its UTC offset, and ``sleep`` waits for
+    ``--recheck-minutes``. Tests inject both.
+    """
     today = today or date.today()
+    clock = now or (lambda: datetime.now().astimezone())
+    wait = sleep or time.sleep
     args, dates = _parse_args(argv, today)
     environment = dict(os.environ if env is None else env)
     hosts = energy_hosts(args)
@@ -1021,14 +1589,20 @@ def main(
         print("No appliances on this account.")
 
     with requests.Session() as http:
+        run = _ProbeRun(http, token, secrets, raw_entries, sent_signs, args.timeout)
+        targets: list[_RecheckTarget] = []
         for host_index, host in enumerate(hosts if appliances else [], start=1):
             hostname = urlsplit(host).hostname
             print(f"host #{host_index} {hostname}")
             for index, appliance in enumerate(appliances, start=1):
-                _probe_appliance(
-                    http, host, str(hostname), index, appliance, dates, token,
-                    secrets, raw_entries, sent_signs, timeout=args.timeout,
+                target = _probe_appliance(
+                    run, host, str(hostname), host_index, index, appliance, dates,
+                    now=clock() if args.checks else None,
                 )
+                if target is not None:
+                    targets.append(target)
+        if args.recheck_minutes and targets:
+            _recheck(run, targets, args.recheck_minutes, wait)
     print(SUMMARY_END)
 
     if args.save_raw is not None:
@@ -1037,9 +1611,12 @@ def main(
                 args.save_raw, raw_entries, {s for s in log_secrets | sent_signs if s}, today,
             )
         except OSError as err:
-            print(f"Could not write the raw file ({type(err).__name__})", file=sys.stderr)
+            print(
+                f"Could not write the raw file {args.save_raw.name} ({type(err).__name__})",
+                file=sys.stderr,
+            )
         else:
-            print(f"Wrote the raw responses to {args.save_raw}. {RAW_FILE_WARNING}")
+            print(f"Wrote the raw responses to {args.save_raw.name}. {RAW_FILE_WARNING}")
     return 0
 
 
