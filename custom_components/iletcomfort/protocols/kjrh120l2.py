@@ -26,7 +26,7 @@ tank, the fans, the pump and the pump PWM are not mapped: the integration
 fields ``tp_temp`` / ``tf_temp`` / ``th_temp`` mean plate HX / refrigerant /
 DHW tank, which are different sensors. The instantaneous power and capacity
 in 0x2F12 are not mapped. Page 0x2F17 is not read. No error-code location is
-known, so ``error_code`` is 0 (the KJR-86T3 precedent).
+known, so ``error_code`` is None (unknown, as on KJR-86T3; #319).
 
 Writes (a sparse TLV on page 0x2010, from midea-local #898) are not validated
 on hardware. Every write is refused.
@@ -264,7 +264,8 @@ def decode_kjrh120l2_status(
         energy = b""
     status = ITSStatus()
     status.raw_body = bytes(config)
-    status.error_code = 0
+    # No page field is mapped to a fault code: unknown, not 0 (#319).
+    status.error_code = None
     # Page 0x2010 has no compressor or backup-heater signal: unknown, not off.
     # The 0x2F10 overlay sets the compressor state (``apply_overlays``).
     status.comp_running = None

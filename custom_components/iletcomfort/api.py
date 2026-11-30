@@ -186,7 +186,8 @@ class ITSStatus:
     sterilize_min: int = 0
     sterilize_temperature: float | None = None
     sterilize_cycle_days: int = 0
-    error_code: int = 0
+    # 0 = no fault. None = unknown: the dialect has no mapped fault field (#319).
+    error_code: int | None = 0
     heat_pump_work_temp_limit: float | None = None
     vacation_start_year: int = 0
     vacation_start_month: int = 0

@@ -166,7 +166,8 @@ def test_status_decode_heating() -> None:
     status = decode_kjrh120l2_status(CONFIG, ENERGY)
     assert status.mode == 1
     assert status.mode_name == "Heat"
-    assert status.error_code == 0
+    # No fault field is mapped on these pages: unknown, not 0 (#319).
+    assert status.error_code is None
     assert status.total_kwh == 3342.0
     assert status.total_thermal_kwh == 8656
     # 0x2010 has no compressor signal: unknown until the 0x2F10 overlay.
@@ -344,7 +345,8 @@ def test_snapshot_projects_page_telemetry() -> None:
     assert state.condenser_temp == -2.5
     assert state.climate_current_temperature == 53.7
     assert state.dhw_tank_temp is None
-    assert state.error_code == 0
+    assert state.error_code is None
+    assert state.has_error is None
     assert state.variant == "kjrh120l2"
     # Snapshot building is idempotent (the push path rebuilds on it).
     again = build_snapshot(ADAPTER, state.status, state.sensors, state.raw_frames)
