@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.38.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.37.0...v0.38.0) (2026-11-30)
+
+
+### Features
+
+* add the energy history parser and statistics planner ([#276](https://github.com/tgenov/ha-iletcomfort/issues/276)) ([#286](https://github.com/tgenov/ha-iletcomfort/issues/286)) ([4e3cd7a](https://github.com/tgenov/ha-iletcomfort/commit/4e3cd7a9bbccd6081bf3c3075995e9674676f02a))
+* add the signed energy-statistics cloud client ([#277](https://github.com/tgenov/ha-iletcomfort/issues/277)) ([#284](https://github.com/tgenov/ha-iletcomfort/issues/284)) ([2d7af9a](https://github.com/tgenov/ha-iletcomfort/commit/2d7af9a5cce521e52c531389a719bc50e60b88c1))
+
 ## [0.37.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.36.1...v0.37.0) (2026-11-30)
 
 
