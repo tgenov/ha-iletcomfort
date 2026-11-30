@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
@@ -80,6 +80,9 @@ from .protocols import (
     WriteRefused,
 )
 from .session import DollinSessionManager, SessionPolicyError
+
+if TYPE_CHECKING:
+    from .energy_sync import EnergyHistorySync
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -175,6 +178,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # retained as transient-error fallback so a single cloud blip never
         # drops telemetry to unknown or resets TOTAL_INCREASING energy (#118).
         self._last_atw_subtypes: dict[int, bytes] = {}
+        # Energy-history import (#278); None when the option is off.
+        self.energy_sync: EnergyHistorySync | None = None
 
     @property
     def health_snapshot(self) -> HealthSnapshot:

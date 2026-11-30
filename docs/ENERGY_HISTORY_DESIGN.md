@@ -201,3 +201,77 @@ Reasons:
 Before you set the new minimum, find the HA release that has recorder schema 52
 (read `SCHEMA_VERSION` in `recorder/db_schema.py` of each release). This note
 does not state it, because it was not verified.
+
+## Sync and recorder writes (#278)
+
+`energy_sync.py` connects the client, the parser and the planner to the
+recorder. The session rules are in AGENTS.md §3.
+
+- **Time rule.** `energy_sync.LABEL_TIME_RULE` is `None` (TODO #281). While it
+  is `None`, the options flow does not show "Import energy history", the
+  service refuses, and no sync runs. The request day is the local day in the
+  zone of the rule (`RequestWindow.local_day(day, rule.tz)`), and "today" is
+  today in that zone.
+- **Backfill.** From the start date to `today − LOOKBACK_DAYS`, one day per
+  request, oldest first. The lookback pass of the same run covers the last
+  three days. `getAllInfoList` is not used: the hourly sums are equal to the
+  daily values (#281), so the daily fallback of the epic is not implemented.
+- **Progress.** The last completed day is in `entry.data`
+  (`energy_backfill_day`). Reasons: the repository already keeps a latched
+  observation there (`CONF_KJRH120L_ZONE1_CAPABLE`), Home Assistant saves
+  config entries with a delay (many updates make few file writes), the value
+  goes away with the entry, and it needs no extra file or migration. The
+  update listener does not reload the entry for a data-only change. The day is
+  saved only after the recorder committed its rows.
+- **Writes.** Each range (one backfill day, or the three lookback days joined
+  with `merge_results`) is written with `plan_reimport`. The later rows are
+  moved with `Recorder.async_adjust_statistics` when `adjust_from` is not
+  `None`; `plan.rows_after` is never written as well. Reasons: one database
+  UPDATE instead of a rewrite of every later row (a re-import of an old day
+  can have years of rows after it), and the recorder does the same for a sum
+  adjustment from the UI. An hour that has not ended is not written.
+- **Stored rows.** The recorder has no "last row before a time" query. The
+  store reads the newest row with `get_last_statistics`. When it is before the
+  range (the usual backfill case), it is the baseline. Otherwise the store
+  reads the rows in the range, and the first row after it, with
+  `statistics_during_period`; the baseline sum is the `sum − state` of the
+  first stored row at or after the range start.
+- **Lookback.** `LOOKBACK_DAYS = 3` (today and the two days before). The
+  late-change behaviour of the vendor is not known (#281).
+- **Errors (review of #278).**
+  - A failed backfill day ends the backfill of that run, but the lookback
+    pass still runs, so one bad day cannot stop the hourly sync. A day that
+    fails in `MAX_DAY_FAILURES` (3) runs one after the other is skipped; the
+    count is in `energy_backfill_skipped` and in diagnostics.
+  - One request is retried two times (after 5 s and 15 s) for a transport
+    error, an HTTP 5xx or `errorCode 500` only. Auth, `3014`, `3114016` and
+    `3010` are never retried.
+  - A pass allows one re-auth. After that, a rejected token ends the pass.
+  - `3014` and `3114016` stop the sync until a restart or a reload of the
+    entry.
+- **Commit check.** After the `SynchronizeTask` sync point (at most 300 s),
+  the store reads the last written row back. If it is not there, the day
+  fails and the progress does not move.
+- **Lost adjust.** `plan_reimport` measures `delta` against the first stored
+  row after the range (`sum − state`), so a later re-import repairs the later
+  rows when an earlier adjust was lost.
+- **Errors that are not from the energy service.** Only an energy-service
+  error counts toward `MAX_DAY_FAILURES` and lets the lookback run after a
+  failed backfill day. A recorder error (`RecorderTimeoutError`,
+  `StatisticsNotStoredError`) or a `ValueError` ends the whole pass: no day
+  failure is counted, the progress does not move, and the lookback does not
+  run (it would read rows that can be partly written). A raw `requests`
+  error (from the coordinator's re-auth login) is not retried, and a re-auth
+  attempt that fails also uses the one re-auth of the pass.
+- **User sum adjustments.** A re-import measures `delta` against the first
+  stored row after the range. If a user adjusts the sum ("Adjust sum" in the
+  statistics developer tools) from exactly that row, the next re-import of
+  that range undoes the adjustment. An adjustment that starts at a later row
+  stays.
+- **One importer per appliance.** Two entries for the same appliance code
+  would write the same statistic IDs. Only the first enabled entry with the
+  option on imports; the other shows `duplicate_appliance`.
+- **Option off.** Turning the option off clears the progress keys, so turning
+  it on again imports the full history again (the stored hours are replaced).
+- **Unload.** `async_stop` cancels and waits for the sync tasks before it
+  closes the client, and runs before the coordinator leaves `hass.data`.

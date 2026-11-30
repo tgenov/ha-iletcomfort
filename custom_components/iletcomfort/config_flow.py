@@ -22,16 +22,19 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
+from . import energy_sync
 from .api import ApiError, AuthError, ILetComfortClient
 from .session import DollinSessionManager, MemoryTokenStore
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_C3_BASIC_CONTROL,
     CONF_ENABLE_MQTT_PUSH,
+    CONF_ENERGY_HISTORY,
     CONF_OPERATION_MODE,
     CONF_REGION,
     DEFAULT_C3_BASIC_CONTROL,
     DEFAULT_ENABLE_MQTT_PUSH,
+    DEFAULT_ENERGY_HISTORY,
     DEFAULT_OPERATION_MODE,
     DEFAULT_REGION,
     DOMAIN,
@@ -207,6 +210,7 @@ class ILetComfortOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
         offer_c3_control = self._offers_c3_basic_control()
+        offer_energy = self._offers_energy_history()
         if user_input is not None:
             data = dict(user_input)
             options = self.config_entry.options
@@ -214,6 +218,8 @@ class ILetComfortOptionsFlow(OptionsFlow):
                 # Keep an earlier choice when the field is not shown (e.g.
                 # the model code is not known yet).
                 data[CONF_C3_BASIC_CONTROL] = options[CONF_C3_BASIC_CONTROL]
+            if not offer_energy and CONF_ENERGY_HISTORY in options:
+                data[CONF_ENERGY_HISTORY] = options[CONF_ENERGY_HISTORY]
             return self.async_create_entry(data=data)
 
         current = self.config_entry.options.get(CONF_OPERATION_MODE)
@@ -248,9 +254,27 @@ class ILetComfortOptionsFlow(OptionsFlow):
                     ),
                 )
             ] = bool
+        if offer_energy:
+            fields[
+                vol.Required(
+                    CONF_ENERGY_HISTORY,
+                    default=self.config_entry.options.get(
+                        CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY
+                    ),
+                )
+            ] = bool
         return self.async_show_form(
             step_id="init", data_schema=cast(Any, vol.Schema(fields))
         )
+
+    def _offers_energy_history(self) -> bool:
+        """Offer the energy-history import only where it can run (#278).
+
+        The account region must have energy hosts, and the vendor label time
+        rule must be known (it is not yet, #281).
+        """
+        region = self.config_entry.data.get(CONF_REGION, DEFAULT_REGION)
+        return energy_sync.energy_history_available(region)
 
     def _offers_c3_basic_control(self) -> bool:
         """Offer C3 basic control only where the loaded unit's dialect supports it."""

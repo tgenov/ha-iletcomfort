@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from .api import SENSOR_DISCONNECTED, TEMP_OFFSET, ITSStatus, mask_identifier
 from .const import CONF_APPLIANCE_CODE, DOMAIN
 from .coordinator import ILetComfortCoordinator
+from .energy_sync import diagnostics_block as energy_history_diagnostics
 from .protocols import flatten_status, get_adapter
 
 # Account credentials are the only secrets in the entry. Region is kept as-is.
@@ -179,4 +180,8 @@ async def async_get_config_entry_diagnostics(
         "status": _serialize_frame(status_obj),
         "sensors": _serialize_frame(sensors_obj),
         "sensors_temperature_scan": _sensors_temperature_scan(scan_source),
+        # Counts, codes, dates and the host only: no energy value, serial or token.
+        "energy_history": energy_history_diagnostics(
+            getattr(coordinator, "energy_sync", None), entry
+        ),
     }

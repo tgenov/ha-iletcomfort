@@ -121,3 +121,25 @@ def test_keys_used_in_code_have_text() -> None:
     if "async_set_unique_id" in flow:
         # Older HA raises this implicitly under the integration's domain.
         assert "already_in_progress" in en["config"]["abort"]
+
+
+def test_energy_history_keys_have_text() -> None:
+    """Repair issues, service refusals and the service of the energy sync (#278)."""
+    en = _load(EN)
+    sync = (PACKAGE / "energy_sync.py").read_text(encoding="utf-8")
+
+    for name in ("REPAIR_SIGNATURE", "REPAIR_REGION"):
+        match = re.search(rf'^{name}: Final = "(\w+)"', sync, flags=re.M)
+        assert match, name
+        assert match.group(1) in en["issues"], name
+    refusals = set(re.findall(r'_refuse\("(\w+)"\)', sync))
+    refusals |= set(re.findall(r'translation_key="(\w+)"', sync))
+    assert refusals, "no translated refusals found in energy_sync.py"
+    assert refusals <= set(en["exceptions"]), sorted(refusals - set(en["exceptions"]))
+    assert set(en["exceptions"]) <= refusals, sorted(set(en["exceptions"]) - refusals)
+
+    services = (PACKAGE / "services.yaml").read_text(encoding="utf-8")
+    for service in re.findall(r"^(\w+):$", services, flags=re.M):
+        assert service in en["services"], service
+        fields = set(re.findall(r"^    (\w+):$", services, flags=re.M))
+        assert set(en["services"][service]["fields"]) == fields
