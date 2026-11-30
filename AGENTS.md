@@ -636,6 +636,50 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   ("DHW Active" binary sensor, "Last Energy Update" sensor); other dialects leave it unsupported.
   It depends on the operation mode, so it is not in `REMOVABLE_CAPABILITIES`: after a change to HA
   primary mode the entities are not created again and their registry entries stay (unavailable).
+- **Availability in HA-primary mode with push (#315):** polling alone drives overall availability
+  (cache fallback, the offline Repair after 5 degraded polls, `UpdateFailed`), as in plain HA-primary
+  mode. MQTT state never calls `async_set_update_error` there.
+  - `ViewContext.push_live` (`coordinator._push_data_live`) is False only after requested push
+    data could not arrive for longer than `PUSH_OUTAGE_GRACE_SECONDS` (60): the client is not
+    running (failed start, retry pending) or the MQTT link is down. `coordinator._track_push_link`
+    (after each poll, link change, start failure and client stop) runs an `async_call_later`
+    grace timer and cancels it on reconnect or unload, so the about 2 s `rc=7` reconnects of #129
+    never flap the entities. The outage is armed only while push applies to the current dialect
+    (`_primary_push_applies`: requested and allowed), so an unknown `sn8` or a non-push dialect is
+    never an outage; it is not `_push_wanted`, which is also False during the hourly retry after a
+    failed start. It is True in phone app mode and when HA-primary push is not requested. A setup
+    that fails after the first refresh stops push (`async_setup_entry` calls `async_stop_push` and
+    removes the coordinator from `hass.data`), because HA does not call unload for it.
+  - **After an outage that outlasted the grace period**, the reconnect calls
+    `health.on_push_flags_stale`: the `0x04` status flags (IBH Running, DHW Active, TBH) read
+    unknown (`OverlayContext.energy_flags_stale`) until the next **live** `0x04` frame, because they
+    may have changed unseen. A retained replay does not end it: it can be hours old (#334). It still
+    applies its counters (with the #334 guard) and t4, but the flags stay unknown. The unit sends a
+    live frame only when a flag changes, so **the flags can read unknown for hours after a long
+    outage, by design**: a stale "on" would be a wrong current state. A poll in between keeps them
+    unknown.
+  - Link events carry a token of the client that sent them; an event from a stopped client is
+    dropped. `coordinator.entity_capabilities` is cached per data snapshot, `sn8` and view context,
+    because every entity's `available` reads it.
+  - Only the push-only data follows it: the ATW `push_operation` capability (DHW Active, Last
+    Energy Update) and the new `EntityCapabilities.ibh_running` (ATW only; IBH comes only from
+    `0x04`). Every other dialect keeps `ibh_running` at the default `ALWAYS_AVAILABLE`. Entities
+    read it through `support_fn` on their description (`binary_sensor.py`, `sensor.py`), never
+    coordinator internals. A link change calls `async_update_listeners` so they re-check.
+  - **Decision: the energy counters and t4 stay available with their last value** during an MQTT
+    outage, also on the latched `push` source. A cumulative counter's last value is still a correct
+    reading (it only grows), and HA statistics handle a flat line; t4 from `0x04` comes only on a
+    change, so its age is unknown even while connected, and Last Energy Update shows it. A status
+    flag (IBH, DHW Active) is different: a stale "on" is a wrong current state, so it goes
+    unavailable. Short reconnects (about 2 s with `rc=7` on #129) therefore do not cut gaps into
+    the energy statistics.
+  - Pushes publish through `coordinator._publish_without_poll_success` (`self.data = state` and
+    `async_update_listeners`), not `async_set_updated_data`. That call sets
+    `last_update_success=True`, which would hide a failed poll, and it reschedules the next poll,
+    so pushes less than one interval apart would stop polling (pinned with frozen time in
+    `tests/test_combined_availability.py`). After a failed poll the entities stay unavailable and the
+    pushed data is kept for when the poll recovers. Phone app mode still uses
+    `async_set_updated_data`: push is its only source.
 - **HA-primary push health (#316):** the diagnostics `coordinator.push` block shows `requested`,
   `wanted`, `running`, the MQTT link flags, `seconds_since_last_push` (live frames only; a retained
   `0x04` broker replay does not count), the certificate expiry, the last start failure with

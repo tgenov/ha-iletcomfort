@@ -39,7 +39,7 @@ from .energy_sync import (
 )
 from .entity import async_add_supported, build_device_info
 from .error_codes import ERROR_CODES
-from .protocols import HeatPumpState
+from .protocols import EntityCapabilities, EntitySupport, HeatPumpState
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -48,6 +48,8 @@ class ILetComfortSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[HeatPumpState], Any]
     attributes_fn: Callable[[HeatPumpState], dict[str, str] | None] | None = None
+    # The dialect projection that backs the entity's data, if any (#315).
+    support_fn: Callable[[EntityCapabilities], EntitySupport] | None = None
 
 
 def _status_source_attributes(state: HeatPumpState) -> dict[str, str] | None:
@@ -261,6 +263,7 @@ PUSH_DATA_AGE_SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda state: state.last_energy_update,
+        support_fn=lambda caps: caps.push_operation,
     ),
 )
 
@@ -319,6 +322,14 @@ class ILetComfortSensor(CoordinatorEntity[ILetComfortCoordinator], SensorEntity)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.appliance_code}_{description.key}"
         self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def available(self) -> bool:
+        support_fn = self.entity_description.support_fn
+        return super().available and (
+            support_fn is None
+            or support_fn(self.coordinator.entity_capabilities).available
+        )
 
     @property
     def native_value(self) -> Any:

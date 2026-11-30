@@ -715,6 +715,15 @@ def apply_atw_overlays(
             or unit_body is None
             or _atw_unit_s8(unit_body[8]) is None,
         )
+    if ctx.energy_flags_stale:
+        # After a long MQTT outage the flags may have changed unseen (#315):
+        # unknown until the next *live* 0x04 frame (the unit sends one only
+        # when a flag changes, so this can take hours, by design). Counters
+        # and t4 keep their value.
+        status = dataclasses.replace(status, ibh_running=None)
+        status = _replace_atw_features(
+            status, operation_flags=None, dhw_active=None, tbh_running=None
+        )
     return status, sensors
 
 
@@ -1205,11 +1214,16 @@ class AtwAdapter:
                 exists=fast_dhw, possible=c3_possible, available=control, writable=fast_dhw
             ),
             # The 0x04 push is the only source; it arrives only while the
-            # session listens for MQTT push frames (#129).
+            # session listens for MQTT push frames (#129). In HA-primary mode
+            # an MQTT outage makes only this data unavailable (#315).
             push_operation=EntitySupport(
                 exists=ctx.receives_push,
                 possible=ctx.receives_push,
-                available=ctx.receives_push,
+                available=ctx.receives_push and ctx.push_live,
+            ),
+            # On ATW only the 0x04 push carries the IBH bit (#129, #315).
+            ibh_running=EntitySupport(
+                exists=True, possible=True, available=ctx.push_live
             ),
         )
 

@@ -35,12 +35,19 @@ class ViewContext:
     push-only entities must stay ``possible`` so that they are added when the
     dialect settles to ATW. A dialect that does not allow push next to
     polling (``supports_primary_push``) exposes no push-only entity.
+    ``push_live`` is False only in HA-primary mode with push requested while
+    push data cannot arrive: the client is not running (a failed start, or
+    the retry is pending) or the MQTT link is down (#315). Polling still
+    drives every other entity there, so only the push-only data goes
+    unavailable. In phone app mode it stays True: an MQTT outage there makes
+    every entity unavailable through the coordinator.
     """
 
     c3_basic_control: bool = False
     kjrh120l_zone1_latched: bool = False
     writes_allowed: bool = True
     receives_push: bool = False
+    push_live: bool = True
 
 
 @dataclass(frozen=True)
@@ -62,6 +69,8 @@ class EntitySupport:
 
 
 UNSUPPORTED = EntitySupport()
+# An always-present entity whose data is available (#315).
+ALWAYS_AVAILABLE = EntitySupport(exists=True, possible=True, available=True)
 
 
 @dataclass(frozen=True)
@@ -88,6 +97,13 @@ class EntityCapabilities:
     # Read-only entities fed only by the MQTT 0x04 push (#129): DHW Active and
     # Last Energy Update.
     push_operation: EntitySupport = UNSUPPORTED
+    # The always-present IBH Running binary sensor (#315). Only its
+    # availability is projected here. STANDARD and AQUAPURA decode IBH from a
+    # polled frame; KJRH-120L, KJRH-120L2 and KJR-86T3 report it as unknown
+    # (None, #130). All of them keep the default (always available). The ATW
+    # dialect, where only the 0x04 push carries it, follows the push link
+    # (``ViewContext.push_live``).
+    ibh_running: EntitySupport = ALWAYS_AVAILABLE
     profile_settled: bool = True
 
     def widen_possible(self, other: EntityCapabilities) -> EntityCapabilities:
