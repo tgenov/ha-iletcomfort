@@ -147,9 +147,12 @@ def read_fresh_body(fresh_read: FreshRead, response_hex: str) -> bytes:
     """Extract and validate the reply body for a plan's fresh read."""
     _body_type, body = extract_c3_body(parse_hex_response(response_hex))
     if fresh_read.require_echo and (not body or body[0] != fresh_read.subtype):
+        # Never put the reply itself in the text: this message reaches the
+        # user and the log, and a 0x10 reply holds the unit serial.
         raise ApiError(
-            f"Unexpected response to C3 query 0x{fresh_read.subtype:02x}: "
-            f"{response_hex}"
+            f"Unexpected response to C3 query 0x{fresh_read.subtype:02x} "
+            f"({len(body)} body bytes, starting "
+            f"{bytes(body[:3]).hex(',') or 'empty'})"
         )
     return bytes(body)
 

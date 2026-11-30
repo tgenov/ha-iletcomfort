@@ -656,6 +656,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             if isinstance(body, (bytes, bytearray)) and len(body) >= min_len:
                 probe.mark_supported()
                 raw = bytes(body)
+                if spec.sanitize is not None:
+                    # Before storage: the reply can hold the unit serial.
+                    raw = spec.sanitize(raw)
                 self._last_atw_subtypes[subtype] = raw
                 raw_frames[subtype] = raw
                 return raw

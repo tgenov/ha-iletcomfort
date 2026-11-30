@@ -141,6 +141,13 @@ ATW_UNIT_PARAMS_MIN_LEN = 65
 ATW_UNIT_PARAMS_ENERGY_MIN_LEN = 71
 ATW_UNIT_PARAMS_THERMAL_ENERGY_MIN_LEN = 75
 _ATW_UNIT_SENSOR_DISCONNECTED = 0x7F
+# The 0x10 reply (about 200 bytes) has string blocks from body[96]: '-'
+# padding at 96..159 on #118 and the unit serial in ASCII at 160..191 (the
+# sn8 at 169..176). No decoded field is at or after body[96] (the last one is
+# the thermal counter at 71..74). mask_atw_unit_params_serial sets body[96:]
+# to zero before the frame is stored, and the log text and errors show only
+# the masked form, so the serial never reaches diagnostics or logs.
+ATW_UNIT_PARAMS_MASK_START = 96
 
 # ATW subtype 0x0A ("HMI parameters") compressor run hours (issues #120 / #139)
 ATW_HMI_PARAMS_SUBTYPE = 0x0A
@@ -417,13 +424,27 @@ def _atw_unit_s8(raw_byte: int) -> float | None:
     return float(raw_byte - 256 if raw_byte > 127 else raw_byte)
 
 
+def mask_atw_unit_params_serial(body: bytes | bytearray) -> bytes:
+    """Return a 0x10 body with body[96:] set to zero, length kept.
+
+    body[96:] holds string blocks with the unit serial. No decoded field is
+    there. A body of 96 bytes or fewer is returned unchanged.
+    """
+    masked = bytearray(body)
+    start = ATW_UNIT_PARAMS_MASK_START
+    if len(masked) > start:
+        masked[start:] = bytes(len(masked) - start)
+    return bytes(masked)
+
+
 def apply_atw_unit_params(
     unit_body: bytes | bytearray,
     status: ITSStatus,
     sensors: ITSSensors,
 ) -> tuple[ITSStatus, ITSSensors]:
     """Overlay hardware-validated ATW subtype 0x10 telemetry onto status/sensors."""
-    body = bytes(unit_body)
+    # raw_body reaches diagnostics: never keep the serial area.
+    body = mask_atw_unit_params_serial(unit_body)
     if len(body) < ATW_UNIT_PARAMS_MIN_LEN or body[0] != ATW_UNIT_PARAMS_SUBTYPE:
         return status, sensors
 
@@ -571,6 +592,7 @@ _ATW_UNIT_PARAMS_PROBE = OptionalProbe(
     subtype=ATW_UNIT_PARAMS_SUBTYPE,
     label="unit parameters",
     min_len=ATW_UNIT_PARAMS_MIN_LEN,
+    sanitize=mask_atw_unit_params_serial,
 )
 _ATW_HMI_PARAMS_PROBE = OptionalProbe(
     subtype=ATW_HMI_PARAMS_SUBTYPE,

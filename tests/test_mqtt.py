@@ -375,6 +375,45 @@ async def test_push_client_debug_logs_unhandled_scoped_command_frame(
     assert "APPL1" not in caplog.text
 
 
+async def test_push_client_masks_the_atw_0x10_serial_in_debug_log(
+    hass, fake_paho, caplog
+):
+    """An ATW 0x10 reply on the push topic must not log the unit serial."""
+    import logging
+
+    from tests.test_atw_unit_params import (
+        FAKE_ATW_SERIAL,
+        NORDIS_UNIT_PARAMS_0X10_FULL,
+    )
+
+    api = MagicMock()
+    api.create_app_cert.return_value = _cert()
+    client = ILetComfortPushClient(
+        hass,
+        api,
+        region="eu",
+        appliance_code="APPL1",
+        on_status=lambda *_: None,
+        on_connected_change=lambda *_: None,
+    )
+    body = NORDIS_UNIT_PARAMS_0X10_FULL
+    frame = bytes([0xAA, len(body) + 10, 0xC3, 0, 0, 0, 0, 0, 0, 0x03]) + body
+    frame += bytes([(~sum(frame[1:]) + 1) & 0xFF])
+    payload = json.dumps(
+        {"messageType": "status", "data": {"commandHex": frame.hex()}}
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        await client.async_start()
+        fake_paho["client"].fire_connect()
+        fake_paho["client"].fire_message("eu/midea/dev/APPL1", payload)
+
+    assert "unhandled scoped frame" in caplog.text
+    assert FAKE_ATW_SERIAL.hex() not in caplog.text
+    assert body[:96].hex() in caplog.text
+    await client.async_stop()
+
+
 async def test_push_client_masks_the_kjr86t3_serial_in_debug_log(
     hass, fake_paho, caplog
 ):

@@ -489,7 +489,14 @@ class ILetComfortClient(DollinCloudClient):
         """Query a C3 extended subtype and validate its response header and length."""
         command = build_c3_query(subtype)
         response_hex = self.query_hex_command(appliance_code, command)
-        _LOGGER.debug("%s raw response: %s", label, response_hex)
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            # Imported lazily to avoid a circular import (protocols imports api).
+            from .protocols.redact import redact_frame_hex_for_log
+
+            # A 0x10 reply holds the unit serial: log the masked form only.
+            _LOGGER.debug(
+                "%s raw response: %s", label, redact_frame_hex_for_log(response_hex)
+            )
         raw = parse_hex_response(response_hex)
         body_type, body = extract_c3_body(raw)
         if body_type not in expected_types or len(body) < min_len:
@@ -501,14 +508,21 @@ class ILetComfortClient(DollinCloudClient):
 
     def query_atw_unit_params(self, appliance_code: str) -> bytes:
         """Query ATW subtype 0x10 unit parameters for live telemetry (#120)."""
-        from .protocols.atw import ATW_UNIT_PARAMS_MIN_LEN, ATW_UNIT_PARAMS_SUBTYPE
-
-        return self._query_c3_subtype(
-            appliance_code,
+        from .protocols.atw import (
+            ATW_UNIT_PARAMS_MIN_LEN,
             ATW_UNIT_PARAMS_SUBTYPE,
-            expected_types=(ATW_UNIT_PARAMS_SUBTYPE,),
-            min_len=ATW_UNIT_PARAMS_MIN_LEN,
-            label="ATW unit_params (0x10)",
+            mask_atw_unit_params_serial,
+        )
+
+        # The reply holds the unit serial from body[96]; never return it.
+        return mask_atw_unit_params_serial(
+            self._query_c3_subtype(
+                appliance_code,
+                ATW_UNIT_PARAMS_SUBTYPE,
+                expected_types=(ATW_UNIT_PARAMS_SUBTYPE,),
+                min_len=ATW_UNIT_PARAMS_MIN_LEN,
+                label="ATW unit_params (0x10)",
+            )
         )
 
     def query_atw_hmi_params(self, appliance_code: str) -> bytes:
