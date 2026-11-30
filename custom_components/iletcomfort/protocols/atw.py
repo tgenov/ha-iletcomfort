@@ -555,19 +555,26 @@ def apply_atw_energy_notify(
     energy_body: bytes | bytearray,
     status: ITSStatus,
     sensors: ITSSensors | None,
+    *,
+    flags_only: bool = False,
 ) -> tuple[ITSStatus, ITSSensors | None]:
-    """Overlay verified ATW MQTT 0x04 (C3EnergyBody) fields onto status/sensors."""
+    """Overlay verified ATW MQTT 0x04 (C3EnergyBody) fields onto status/sensors.
+
+    ``flags_only`` applies only the ``body[1]`` status flags; the counters
+    and the outdoor temperature then come from 0x10 (#314).
+    """
     body = bytes(energy_body)
     if len(body) < ATW_ENERGY_NOTIFY_MIN_LEN or body[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
         return status, sensors
 
     status_updates: dict[str, Any] = {}
-    total_kwh = (body[2] << 24) | (body[3] << 16) | (body[4] << 8) | body[5]
-    if valid_energy_counter(total_kwh):
-        status_updates["total_kwh"] = total_kwh
-    total_thermal = (body[6] << 24) | (body[7] << 16) | (body[8] << 8) | body[9]
-    if valid_energy_counter(total_thermal):
-        status_updates["total_thermal_kwh"] = total_thermal
+    if not flags_only:
+        total_kwh = (body[2] << 24) | (body[3] << 16) | (body[4] << 8) | body[5]
+        if valid_energy_counter(total_kwh):
+            status_updates["total_kwh"] = total_kwh
+        total_thermal = (body[6] << 24) | (body[7] << 16) | (body[8] << 8) | body[9]
+        if valid_energy_counter(total_thermal):
+            status_updates["total_thermal_kwh"] = total_thermal
     flags = body[ATW_ENERGY_NOTIFY_FLAGS_INDEX]
     status_updates["ibh_running"] = bool(flags & ATW_ENERGY_FLAG_IBH)
     status = dataclasses.replace(status, **status_updates)
@@ -578,7 +585,7 @@ def apply_atw_energy_notify(
         tbh_running=bool(flags & ATW_ENERGY_FLAG_TBH),
     )
 
-    outdoor = _atw_unit_s8(body[10])
+    outdoor = None if flags_only else _atw_unit_s8(body[10])
     if sensors is not None and outdoor is not None:
         sensors = dataclasses.replace(sensors, t4_temp=outdoor)
 
@@ -634,11 +641,30 @@ def apply_atw_overlays(
     *,
     retained_subtypes: bool,
     energy_notify: bytes | None,
+    regular_polling: bool = False,
 ) -> tuple[ITSStatus, ITSSensors | None]:
-    """Apply the ATW optional subtype overlay chain (order documented in build_snapshot)."""
+    """Apply the ATW optional subtype overlay chain (order documented in build_snapshot).
+
+    ``regular_polling`` is True in HA-primary mode. There the poll runs every
+    interval, and push frames arrive only with "Also receive MQTT push" on
+    (epic #312). Then (#314):
+
+    - A retained 0x10 frame is at most one poll interval old, so a push
+      re-applies all of it (compressor, pressures, EXV), not only the
+      counters.
+    - One source for each unit: when this session has a 0x10 frame, the
+      0x10 counters and outdoor temperature are the only source, and a 0x04
+      frame sets only its status flags. Two alternating sources could make a
+      TOTAL_INCREASING counter go down (a false meter reset). A 0x04 frame
+      comes only on a change, so its outdoor value can be hours older than
+      the polled one. Without 0x10 (rejected, e.g. #129), 0x04 gives the
+      counters and t4. ``0x10 in raw_frames`` is stable for a session: a
+      confirmed probe reuses its last frame on a transient error, and a probe
+      is disabled only before its first success.
+    """
     unit_body = raw_frames.get(ATW_UNIT_PARAMS_SUBTYPE)
     if unit_body is not None:
-        if retained_subtypes:
+        if retained_subtypes and not regular_polling:
             status = _apply_atw_unit_counters(unit_body, status)
         elif sensors is not None:
             status, sensors = apply_atw_unit_params(unit_body, status, sensors)
@@ -664,7 +690,12 @@ def apply_atw_overlays(
         else raw_frames.get(ATW_ENERGY_NOTIFY_SUBTYPE)
     )
     if energy_body is not None:
-        status, sensors = apply_atw_energy_notify(energy_body, status, sensors)
+        status, sensors = apply_atw_energy_notify(
+            energy_body,
+            status,
+            sensors,
+            flags_only=regular_polling and unit_body is not None,
+        )
     return status, sensors
 
 
@@ -1028,6 +1059,7 @@ class AtwAdapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        regular_polling: bool = False,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return apply_atw_overlays(
             status,
@@ -1035,6 +1067,7 @@ class AtwAdapter:
             raw_frames,
             retained_subtypes=retained_subtypes,
             energy_notify=energy_notify,
+            regular_polling=regular_polling,
         )
 
     def describe_variant(self, status: ITSStatus | None) -> str:

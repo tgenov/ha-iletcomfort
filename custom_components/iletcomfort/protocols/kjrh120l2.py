@@ -474,6 +474,7 @@ class Kjrh120l2Adapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        regular_polling: bool = False,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return apply_kjrh120l2_telemetry(status, sensors), sensors
 

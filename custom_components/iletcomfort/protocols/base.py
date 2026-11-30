@@ -521,6 +521,7 @@ class ProtocolAdapter(Protocol):
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        regular_polling: bool = False,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         """Overlay this dialect's optional subtype frames (see ``build_snapshot``)."""
 

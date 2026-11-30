@@ -103,6 +103,21 @@ class AcquisitionHealthStateMachine:
         self._status_received_at: datetime | None = None
         self._status_source: str | None = None
         self._energy_received_at: datetime | None = None
+        # HA-primary mode with push (#314): the literal last 0x04 frame, kept
+        # across polls for raw_frames, and the newest pushed 0x01 status that
+        # the next poll must not overwrite with an older status answer.
+        self._last_energy_frame: bytes | None = None
+        self._pending_push_status: tuple[ITSStatus, datetime] | None = None
+
+    @property
+    def _regular_polling(self) -> bool:
+        """True in HA-primary mode, where the poll runs every interval.
+
+        Push frames reach this machine in that mode only when the owner turned
+        on "Also receive MQTT push" (epic #312), so the combined-mode merge
+        rules (#314) key on this policy flag.
+        """
+        return self._policy.allows_background_polling
 
     def _stamp(self, state: HeatPumpState) -> HeatPumpState:
         """Return ``state`` with the last frame receive times."""
@@ -157,6 +172,8 @@ class AcquisitionHealthStateMachine:
             return AcquisitionTransition(health=self._health)
         self._last_on_state = None
         self._atw_energy_notify = None
+        self._last_energy_frame = None
+        self._pending_push_status = None
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
     def record_query_result(
@@ -222,8 +239,24 @@ class AcquisitionHealthStateMachine:
 
         ``status_received_at`` is the wall-clock time the status query
         answered; None when the poll fell back to the cached status.
+
+        In HA-primary mode with push (#314), a 0x01 push that arrived after
+        the poll's status answer (or during a poll that fell back to the
+        cache) is newer than the poll's status. The pushed status then wins,
+        and the status time stays at the push time, so it never moves to a
+        time that shows older data.
         """
-        if status_received_at is not None:
+        regular = self._regular_polling
+        pending = self._pending_push_status if regular else None
+        self._pending_push_status = None
+        if pending is not None and (
+            status_received_at is None or pending[1] > status_received_at
+        ):
+            status = pending[0]
+            raw_frames = dict(raw_frames)
+            if status.raw_body:
+                raw_frames[0x01] = bytes(status.raw_body)
+        elif status_received_at is not None:
             self._status_received_at = status_received_at
             self._status_source = "poll"
         # Track last on-state for power restore.
@@ -239,12 +272,30 @@ class AcquisitionHealthStateMachine:
 
         repair_action = self._advance_offline_repair()
 
-        # A poll's freshly queried 0x10 counters supersede any pushed 0x04
-        # energy state (raw_frames is rebuilt without 0x04 too).
-        self._atw_energy_notify = None
+        if regular:
+            # HA-primary mode with push (#314): the 0x04 state (IBH/DHW flags,
+            # and the counters on a unit without 0x10) is not re-queried by a
+            # poll, so it stays. The dialect picks one counter source per unit.
+            if self._last_energy_frame is not None and 0x04 not in raw_frames:
+                raw_frames = {**raw_frames, 0x04: self._last_energy_frame}
+        else:
+            # Phone app mode: the setup poll's freshly queried 0x10 counters
+            # supersede any pushed 0x04 energy state (raw_frames is rebuilt
+            # without 0x04 too).
+            self._atw_energy_notify = None
+            self._last_energy_frame = None
         adapter = get_adapter(sn8)
         self._last_adapter = adapter
-        state = self._stamp(build_snapshot(adapter, status, sensors, raw_frames))
+        state = self._stamp(
+            build_snapshot(
+                adapter,
+                status,
+                sensors,
+                raw_frames,
+                energy_notify=self._atw_energy_notify,
+                regular_polling=regular,
+            )
+        )
         return AcquisitionTransition(
             health=self._health,
             state=state,
@@ -394,6 +445,11 @@ class AcquisitionHealthStateMachine:
             self._status_received_at = received_at
             self._status_source = "push"
         decoded_status = adapter.decode_status(status)
+        regular = self._regular_polling
+        if regular and received_at is not None:
+            # A poll that is running now must not overwrite this newer
+            # status with its older answer (#314, ``on_poll_complete``).
+            self._pending_push_status = (decoded_status, received_at)
         raw_frames = dict(cached_state.raw_frames)
         if decoded_status.raw_body:
             raw_frames[0x01] = bytes(decoded_status.raw_body)
@@ -405,6 +461,7 @@ class AcquisitionHealthStateMachine:
                 raw_frames,
                 retained_subtypes=True,
                 energy_notify=self._atw_energy_notify,
+                regular_polling=regular,
             )
         )
         return (
@@ -445,6 +502,7 @@ class AcquisitionHealthStateMachine:
 
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[0x04] = bytes(energy_body)
+        self._last_energy_frame = bytes(energy_body)
         self._atw_energy_notify = merge_atw_energy_notify(
             self._atw_energy_notify, bytes(energy_body)
         )
@@ -456,6 +514,7 @@ class AcquisitionHealthStateMachine:
                 raw_frames,
                 retained_subtypes=True,
                 energy_notify=self._atw_energy_notify,
+                regular_polling=self._regular_polling,
             )
         )
         return AcquisitionTransition(

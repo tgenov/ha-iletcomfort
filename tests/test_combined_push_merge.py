@@ -1,0 +1,384 @@
+"""Poll/push merge rules in HA-primary mode with MQTT push (#314, epic #312).
+
+In HA-primary mode, push frames reach the health machine only when the owner
+turned on "Also receive MQTT push" (combined mode, #313). These tests drive
+the pure ``AcquisitionHealthStateMachine`` with real ``171H120F`` frames:
+
+- NØRDIS #120/#132 (corpus ``atw_nordis_27byte_with_0x10_and_0x0a_issue120_132``):
+  a unit that answers ``0x10``.
+- Hyundai HPSI-Split #129 (corpus ``atw_hyundai_25byte_e8_fault_push_issue129``):
+  a unit that rejects ``0x10`` and gets its counters from the ``0x04`` push.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+
+from unittest.mock import AsyncMock, patch
+
+from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.iletcomfort import const
+from custom_components.iletcomfort.api import ITSSensors, ITSStatus
+from custom_components.iletcomfort.const import (
+    CONF_APPLIANCE_CODE,
+    CONF_HA_PRIMARY_PUSH,
+    CONF_OPERATION_MODE,
+    CONF_REGION,
+    DOMAIN,
+    OPERATION_MODE_HA_PRIMARY,
+    OPERATION_MODE_PHONE_APP,
+    REGION_US,
+)
+from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
+from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
+from custom_components.iletcomfort.protocols import HeatPumpState, get_adapter
+from tests.snapshot_helpers import make_state
+
+ATW_SN8 = "171H120F"
+_CORPUS = {
+    case["id"]: case
+    for case in json.loads(
+        (Path(__file__).parent / "corpus" / "atw_171H120F.json").read_text()
+    )
+}
+_T0 = datetime(2026, 11, 30, 17, 0, tzinfo=timezone.utc)
+
+
+def _frame(case_id: str, subtype: str) -> bytes:
+    return bytes.fromhex(_CORPUS[case_id]["frames"][subtype].replace(",", ""))
+
+
+NORDIS = "atw_nordis_27byte_with_0x10_and_0x0a_issue120_132"
+HYUNDAI = "atw_hyundai_25byte_e8_fault_push_issue129"
+NORDIS_0x10_TOTAL_KWH = 6463  # corpus expected_status.total_kwh
+
+# Galmet #38 placeholder 0x02 so the ATW dialect treats the sensors frame as a
+# non-telemetry template (the Hyundai unit sends the 38-byte 03,28 form).
+_HYUNDAI_0x02 = bytes.fromhex(
+    "02" + "0003280000000003280000000003280000000003280000000003280000000003280000"
+)
+
+
+def _energy_frame(*, total_kwh: int, thermal_kwh: int, flags: int, outdoor: int) -> bytes:
+    """Return a 0x04 frame built on the real #129 frame with new fields."""
+    body = bytearray(_frame(HYUNDAI, "0x04"))
+    body[1] = flags
+    body[2:6] = total_kwh.to_bytes(4, "big")
+    body[6:10] = thermal_kwh.to_bytes(4, "big")
+    body[10] = outdoor & 0xFF
+    return bytes(body)
+
+
+def _status(raw: bytes) -> ITSStatus:
+    return get_adapter(ATW_SN8).decode_status(ITSStatus(raw_body=raw))
+
+
+def _poll(
+    sm: AcquisitionHealthStateMachine,
+    case_id: str,
+    *,
+    status_raw: bytes | None = None,
+    received_at: datetime | None,
+    with_0x10: bool,
+) -> HeatPumpState:
+    frames = _CORPUS[case_id]["frames"]
+    status = _status(status_raw if status_raw is not None else _frame(case_id, "0x01"))
+    sensors_raw = _frame(case_id, "0x02") if "0x02" in frames else _HYUNDAI_0x02
+    raw_frames: dict[int, bytes] = {0x01: bytes(status.raw_body), 0x02: sensors_raw}
+    if with_0x10:
+        raw_frames[0x10] = _frame(case_id, "0x10")
+        raw_frames[0x0A] = _frame(case_id, "0x0a")
+    transition = sm.on_poll_complete(
+        sn8=ATW_SN8,
+        status=status,
+        sensors=ITSSensors(raw_body=sensors_raw),
+        raw_frames=raw_frames,
+        status_received_at=received_at,
+    )
+    assert transition.state is not None
+    return transition.state
+
+
+def _push_energy(
+    sm: AcquisitionHealthStateMachine, cached: HeatPumpState, body: bytes, at: datetime
+) -> HeatPumpState:
+    transition = sm.on_push_energy(
+        body, sn8=ATW_SN8, now=0.0, cached_state=cached, received_at=at
+    )
+    assert transition.state is not None
+    return transition.state
+
+
+def _push_status(
+    sm: AcquisitionHealthStateMachine, cached: HeatPumpState, raw: bytes, at: datetime
+) -> HeatPumpState:
+    transition, _ = sm.on_push_status(
+        ITSStatus(raw_body=raw), sn8=ATW_SN8, now=0.0, cached_state=cached, received_at=at
+    )
+    assert transition.state is not None
+    return transition.state
+
+
+def _machine(mode: str = OPERATION_MODE_HA_PRIMARY) -> AcquisitionHealthStateMachine:
+    return AcquisitionHealthStateMachine(operation_mode=mode, initial_sn8=ATW_SN8)
+
+
+# -- 1. the 0x04 state survives a poll -----------------------------------------
+
+
+def test_poll_keeps_the_0x04_flags_and_frame_in_ha_primary_mode() -> None:
+    sm = _machine()
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False)
+    energy = _energy_frame(total_kwh=14230, thermal_kwh=32454, flags=0x11, outdoor=-6)
+    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=10))
+    assert state.ibh_running is True
+
+    state = _poll(sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False)
+
+    assert state.ibh_running is True
+    assert state.status.atw is not None
+    assert state.status.atw.dhw_active is False
+    assert state.status.atw.operation_flags == 0x11
+    assert state.sensors is not None and state.sensors.t4_temp == -6.0
+    assert state.raw_frames[0x04] == energy
+    assert state.energy_received_at == _T0 + timedelta(seconds=10)
+
+
+def test_phone_app_poll_still_clears_the_0x04_state() -> None:
+    sm = _machine(OPERATION_MODE_PHONE_APP)
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False)
+    energy = _energy_frame(total_kwh=14230, thermal_kwh=32454, flags=0x11, outdoor=-6)
+    _push_energy(sm, state, energy, _T0 + timedelta(seconds=10))
+
+    state = _poll(sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False)
+
+    assert sm.atw_energy_notify is None
+    assert 0x04 not in state.raw_frames
+    assert state.ibh_running is None
+
+
+# -- 2. one counter source for each unit -----------------------------------------
+
+
+def test_unit_without_0x10_takes_its_counters_from_0x04_across_polls() -> None:
+    sm = _machine()
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False)
+    assert state.status.total_kwh is None
+    energy = _energy_frame(total_kwh=14230, thermal_kwh=32454, flags=0x01, outdoor=-6)
+    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=10))
+    assert state.status.total_kwh == 14230
+
+    state = _poll(sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False)
+
+    assert state.status.total_kwh == 14230
+    assert state.status.total_thermal_kwh == 32454
+
+
+def test_unit_with_0x10_never_takes_0x04_counters_and_never_decreases() -> None:
+    sm = _machine()
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True)
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    t4_from_0x10 = state.sensors.t4_temp if state.sensors is not None else None
+
+    # 0x04 frames on both sides of the 0x10 value, alternating with polls.
+    seen: list[int | None] = [state.status.total_kwh]
+    at = _T0
+    for kwh in (NORDIS_0x10_TOTAL_KWH - 10, NORDIS_0x10_TOTAL_KWH + 10, 1):
+        at += timedelta(seconds=20)
+        energy = _energy_frame(total_kwh=kwh, thermal_kwh=kwh * 2, flags=0x10, outdoor=-20)
+        state = _push_energy(sm, state, energy, at)
+        seen.append(state.status.total_kwh)
+        assert state.ibh_running is True  # the 0x04 flags still apply
+        at += timedelta(seconds=40)
+        state = _poll(sm, NORDIS, received_at=at, with_0x10=True)
+        seen.append(state.status.total_kwh)
+        assert state.ibh_running is True
+
+    assert seen == [NORDIS_0x10_TOTAL_KWH] * len(seen)
+    # The 0x10 outdoor temperature is fresh each poll; a 0x04 t4 (sent only on
+    # a change, possibly hours old) must not replace it.
+    assert state.sensors is not None and state.sensors.t4_temp == t4_from_0x10
+
+
+def test_phone_app_mode_keeps_0x04_counters_winning_over_retained_0x10() -> None:
+    sm = _machine(OPERATION_MODE_PHONE_APP)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True)
+    energy = _energy_frame(
+        total_kwh=NORDIS_0x10_TOTAL_KWH + 5, thermal_kwh=99, flags=0x00, outdoor=3
+    )
+    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=10))
+
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH + 5
+    assert state.sensors is not None and state.sensors.t4_temp == 3.0
+
+
+# -- 3. live 0x10 telemetry between polls ----------------------------------------
+
+
+def test_push_status_keeps_the_polled_0x10_telemetry_in_ha_primary_mode() -> None:
+    sm = _machine()
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True)
+    expected = (state.status.pressure_h, state.status.exv_drg, state.status.comp_frq)
+    assert expected == (1220, 480, 0)
+
+    state = _push_status(sm, state, _frame(NORDIS, "0x01"), _T0 + timedelta(seconds=20))
+
+    assert (state.status.pressure_h, state.status.exv_drg, state.status.comp_frq) == expected
+    assert state.status.comp_running is False
+
+
+def test_phone_app_push_status_still_drops_the_retained_0x10_telemetry() -> None:
+    sm = _machine(OPERATION_MODE_PHONE_APP)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True)
+
+    state = _push_status(sm, state, _frame(NORDIS, "0x01"), _T0 + timedelta(seconds=20))
+
+    assert state.status.pressure_h is None
+    assert state.status.comp_frq is None
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+
+
+# -- 4. a poll must not overwrite a newer push ------------------------------------
+
+
+def _zone1_off(raw: bytes) -> bytes:
+    body = bytearray(raw)
+    body[1] &= ~0x01
+    return bytes(body)
+
+
+def test_poll_answered_before_a_push_does_not_overwrite_it() -> None:
+    sm = _machine()
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False)
+    assert state.status.mode_name == "Heat"
+
+    # The next poll's status query answers at t0+60 (Zone 1 on); a push at
+    # t0+61 (Zone 1 off) arrives before the poll completes.
+    pushed = _push_status(
+        sm, state, _zone1_off(_frame(HYUNDAI, "0x01")), _T0 + timedelta(seconds=61)
+    )
+    assert pushed.status.mode_name == "Off"
+    state = _poll(sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False)
+
+    assert state.status.mode_name == "Off"
+    assert state.raw_frames[0x01] == _zone1_off(_frame(HYUNDAI, "0x01"))
+    assert state.status_received_at == _T0 + timedelta(seconds=61)
+    assert state.status_source == "push"
+
+
+def test_poll_answered_after_a_push_wins() -> None:
+    sm = _machine()
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False)
+    state = _push_status(
+        sm, state, _zone1_off(_frame(HYUNDAI, "0x01")), _T0 + timedelta(seconds=30)
+    )
+
+    state = _poll(sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False)
+
+    assert state.status.mode_name == "Heat"
+    assert state.status_received_at == _T0 + timedelta(seconds=60)
+    assert state.status_source == "poll"
+
+
+def test_cache_fallback_poll_keeps_a_push_that_arrived_during_the_poll() -> None:
+    sm = _machine()
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False)
+    cached_at_poll_start = state
+    _push_status(
+        sm, state, _zone1_off(_frame(HYUNDAI, "0x01")), _T0 + timedelta(seconds=61)
+    )
+
+    # The status query failed: the coordinator passes the status it cached
+    # when the poll started, which is older than the push.
+    transition = sm.on_poll_complete(
+        sn8=ATW_SN8,
+        status=cached_at_poll_start.status,
+        sensors=ITSSensors(raw_body=_HYUNDAI_0x02),
+        raw_frames={0x01: _frame(HYUNDAI, "0x01"), 0x02: _HYUNDAI_0x02},
+        status_received_at=None,
+    )
+
+    assert transition.state is not None
+    assert transition.state.status.mode_name == "Off"
+    assert transition.state.status_received_at == _T0 + timedelta(seconds=61)
+    assert transition.state.status_source == "push"
+
+
+def test_status_time_never_moves_back_over_repeated_polls() -> None:
+    sm = _machine()
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False)
+    state = _push_status(sm, state, _frame(HYUNDAI, "0x01"), _T0 + timedelta(seconds=61))
+    times = [state.status_received_at]
+    for offset in (60, 90, 150):  # the first poll answered before the push
+        state = _poll(
+            sm, HYUNDAI, received_at=_T0 + timedelta(seconds=offset), with_0x10=False
+        )
+        times.append(state.status_received_at)
+    assert times == sorted(times)
+    assert times[-1] == _T0 + timedelta(seconds=150)
+
+
+# -- 4b. the same through the coordinator's real poll ------------------------------
+
+
+async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
+    hass: HomeAssistant,
+) -> None:
+    """A 0x01 push during ``_poll`` (here: in the 2 s gap) survives the poll."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="HP",
+        unique_id="user@example.com:APPL1:mid-poll",
+        data={
+            CONF_EMAIL: "user@example.com",
+            CONF_PASSWORD: "secret",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        options={
+            CONF_OPERATION_MODE: OPERATION_MODE_HA_PRIMARY,
+            CONF_HA_PRIMARY_PUSH: True,
+        },
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch.object(const, "PRIMARY_PUSH_AVAILABLE", True),
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+    ):
+        coordinator = ILetComfortCoordinator(hass, entry)
+        coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
+        on = _status(_frame(HYUNDAI, "0x01"))
+        coordinator.async_set_updated_data(
+            make_state(on, ITSSensors(raw_body=_HYUNDAI_0x02), sn8=ATW_SN8)
+        )
+        client = cls.return_value
+        client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
+        client.query_status.return_value = on
+        client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
+        client.query_atw_unit_params.return_value = b""
+        client.query_atw_hmi_params.return_value = b""
+        client.query_atw_silent.return_value = b""
+        client.query_atw_eco.return_value = b""
+
+        async def _push_during_gap(_seconds: float) -> None:
+            coordinator._apply_push_status(
+                ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01")))
+            )
+
+        with (
+            patch(
+                "custom_components.iletcomfort.coordinator.asyncio.sleep",
+                new=AsyncMock(side_effect=_push_during_gap),
+            ),
+            patch.object(coordinator, "schedule_push_sync"),
+        ):
+            state = await coordinator._async_update_data()
+
+    assert state.status.mode_name == "Off"
+    assert state.status_source == "push"

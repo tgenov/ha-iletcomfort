@@ -466,6 +466,7 @@ class Kjrh120lAdapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        regular_polling: bool = False,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return status, sensors
 
