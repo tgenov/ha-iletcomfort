@@ -37,11 +37,13 @@ from .const import (
     CONF_APPLIANCE_CODE,
     CONF_C3_BASIC_CONTROL,
     CONF_ENABLE_MQTT_PUSH,
+    CONF_HA_PRIMARY_PUSH,
     CONF_KJRH120L_ZONE1_CAPABLE,
     CONF_OPERATION_MODE,
     CONF_REGION,
     DEFAULT_C3_BASIC_CONTROL,
     DEFAULT_ENABLE_MQTT_PUSH,
+    DEFAULT_HA_PRIMARY_PUSH,
     DEFAULT_OPERATION_MODE,
     DEFAULT_REGION,
     DEFAULT_SCAN_INTERVAL,
@@ -141,8 +143,20 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # reloads only when these change, so a data-only update (the KJRH-120L
         # Zone 1 latch) does not reload the entry.
         self.options_snapshot: dict[str, Any] = dict(entry.options)
-        self._push_enabled = operation_mode == OPERATION_MODE_PHONE_APP
+        self._phone_app = operation_mode == OPERATION_MODE_PHONE_APP
+        # HA-primary mode can also listen for MQTT push next to polling
+        # (#312). It starts only on a dialect that allows it (see
+        # ``_push_wanted``); phone app mode always listens.
+        self._primary_push_requested = not self._phone_app and bool(
+            entry.options.get(CONF_HA_PRIMARY_PUSH, DEFAULT_HA_PRIMARY_PUSH)
+        )
         self._push_client: ILetComfortPushClient | None = None
+        # Set when push failed to start in HA-primary mode. Polling continues,
+        # and push is not started again until the dialect changes or the
+        # entry reloads, so a failing certificate mint is not repeated on
+        # every poll.
+        self._primary_push_failed_for: object | None = None
+        self._push_sync_task: asyncio.Task[None] | None = None
         # Cloud metadata for this appliance (applianceType, modelNumber, sn8, …),
         # cached for model selection and diagnostics. Failed/incomplete lookups
         # are retried until the model code is available. See
@@ -321,8 +335,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             kjrh120l_zone1_latched=self.kjrh120l_zone1_capable,
             # Phone app coexistence mode refuses every write (#266).
             writes_allowed=self.session.policy.allows_writes,
-            # Only phone app mode listens for MQTT push frames (0x04, #129).
-            receives_push=self._push_enabled,
+            # The session listens for MQTT push frames (0x04, #129): always in
+            # phone app mode, and in HA-primary mode when the owner enabled
+            # it (#312). A dialect without push support ignores the flag.
+            receives_push=self._push_requested,
         )
 
     @property
@@ -556,6 +572,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         )
         self._apply_transition(transition, publish=False)
         assert transition.state is not None
+        # The dialect can settle or change on any poll: start or stop
+        # HA-primary push to match (#313). No-op unless the owner enabled it.
+        self.schedule_push_sync()
         return transition.state
 
     def _probe_target(
@@ -711,7 +730,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         await self.async_config_entry_first_refresh()
 
-        await self.async_start_push()
+        await self.async_sync_push()
 
     async def async_execute_command(self, action: Callable[[], Any]) -> Any:
         """Run a blocking write command with uniform safety, re-auth, and refresh.
@@ -807,18 +826,69 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         result: dict[str, Any] = await self.async_execute_command(_run)
         return result
 
-    # -- MQTT real-time push (issue #55, phone-app coexistence mode) --
+    # -- MQTT real-time push (issue #55 phone-app mode; #312 HA-primary option) --
+
+    @property
+    def _push_requested(self) -> bool:
+        """Return whether the owner's options ask for MQTT push (any dialect)."""
+        return self._phone_app or self._primary_push_requested
+
+    def _push_wanted(self) -> bool:
+        """Return whether the push listener should run now.
+
+        Phone app mode always listens. HA-primary mode listens only when the
+        owner enabled it and the selected dialect allows push next to polling
+        (``supports_primary_push``); while ``sn8`` is unknown the STANDARD
+        default does not allow it, so push waits until the dialect settles.
+        """
+        if self._phone_app:
+            return True
+        if not self._primary_push_requested:
+            return False
+        adapter = get_adapter(self.sn8)
+        return (
+            adapter.supports_primary_push
+            and self._primary_push_failed_for is not adapter
+        )
+
+    async def async_sync_push(self) -> None:
+        """Start or stop the MQTT push listener to match the mode and dialect."""
+        if self._push_wanted():
+            await self.async_start_push()
+        elif self._push_client is not None and not self._phone_app:
+            await self.async_stop_push()
+
+    @callback
+    def schedule_push_sync(self) -> None:
+        """Start or stop HA-primary push in the background after a poll (#313).
+
+        The dialect can settle or change on any poll (``sn8`` from metadata).
+        Push start mints a certificate over the network, so it runs as an
+        entry background task and never delays the poll.
+        """
+        if not self._primary_push_requested:
+            return
+        running = self._push_client is not None
+        if self._push_wanted() == running:
+            return
+        if self._push_sync_task is not None and not self._push_sync_task.done():
+            return
+        self._push_sync_task = self.entry.async_create_background_task(
+            self.hass, self.async_sync_push(), "iletcomfort MQTT push sync"
+        )
 
     async def async_start_push(self) -> None:
-        """Start the MQTT push listener if the option is enabled.
+        """Start the MQTT push listener when the mode and dialect want it.
 
-        No-op in HA-primary mode. Phone-app coexistence disables account polling
-        before connecting; if push cannot start, entities are marked unavailable
-        rather than silently restarting the login war.
+        Phone-app coexistence disables account polling before connecting; if
+        push cannot start, entities are marked unavailable rather than
+        silently restarting the login war. In HA-primary mode (#312) polling
+        continues, and a failed start only stops push for this dialect.
         """
-        if not self._push_enabled or self._push_client is not None:
+        if not self._push_wanted() or self._push_client is not None:
             return
-        self.update_interval = None
+        if self._phone_app:
+            self.update_interval = None
         self._push_client = ILetComfortPushClient(
             self.hass,
             self.client,
@@ -832,11 +902,19 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         try:
             await self._push_client.async_start()
         except Exception as err:  # noqa: BLE001 — push is best-effort
-            _LOGGER.warning(
-                "MQTT push failed to start; phone app mode remains read-only "
-                "and unavailable: %s",
-                err,
-            )
+            if self._phone_app:
+                _LOGGER.warning(
+                    "MQTT push failed to start; phone app mode remains read-only "
+                    "and unavailable: %s",
+                    err,
+                )
+            else:
+                _LOGGER.warning(
+                    "MQTT push failed to start; polling continues without push "
+                    "until the entry is reloaded: %s",
+                    err,
+                )
+                self._primary_push_failed_for = get_adapter(self.sn8)
             self._push_client = None
             self._apply_transition(self.health_machine.on_push_start_failed())
 
@@ -928,7 +1006,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         transition = self.health_machine.on_freshness_check(
             sn8=self.sn8,
             now=time.monotonic(),
-            push_enabled=self._push_enabled,
+            push_enabled=self._push_requested,
         )
         self._apply_transition(transition)
 

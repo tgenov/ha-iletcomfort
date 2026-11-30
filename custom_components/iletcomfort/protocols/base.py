@@ -468,6 +468,9 @@ class ProtocolAdapter(Protocol):
     polls_extended_telemetry: bool
     # Whether the options flow offers the opt-in C3 basic control.
     offers_c3_basic_control: bool
+    # Whether HA-primary mode may also run the MQTT push listener next to
+    # polling (#312). Only dialects with merge rules for poll + push set it.
+    supports_primary_push: bool
     # Whether a Zone-1 observation is latched in the config entry (once seen,
     # kept across Zone-1-off frames and restarts) and honoured afterwards.
     latches_zone1_capability: bool

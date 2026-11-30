@@ -6,6 +6,8 @@ certificate minted via :meth:`ILetComfortClient.create_app_cert` authenticates
 app holds the single active account login (the "login war"). This is opt-in and
 disabled by default. In phone-app coexistence mode, a push outage marks entities
 unavailable rather than falling back to account polling and evicting the app.
+In HA-primary mode the owner can also run push next to polling (#312), on
+dialects with ``supports_primary_push``; polling and writes then continue.
 
 Internal seams (#108):
 * :mod:`mqtt_credentials` owns X.509 expiry calculation, renewal scheduling,
