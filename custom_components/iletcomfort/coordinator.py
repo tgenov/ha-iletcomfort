@@ -319,6 +319,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             kjrh120l_zone1_latched=self.kjrh120l_zone1_capable,
             # Phone app coexistence mode refuses every write (#266).
             writes_allowed=self.session.policy.allows_writes,
+            # Only phone app mode listens for MQTT push frames (0x04, #129).
+            receives_push=self._push_enabled,
         )
 
     @property

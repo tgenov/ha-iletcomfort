@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
-from .entity import build_device_info
+from .entity import async_add_supported, build_device_info
 from .protocols import HeatPumpState
 
 
@@ -35,6 +35,8 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[ILetComfortBinarySensorDescription, ...] = (
         device_class=BinarySensorDeviceClass.RUNNING,
         is_on_fn=lambda state: state.compressor_running,
     ),
+    # On 171H120F (ATW) units only the MQTT 0x04 push carries the IBH bit, so
+    # the state is unknown until a push arrives (phone app mode, #129).
     ILetComfortBinarySensorDescription(
         key="ibh_running",
         name="IBH Running",
@@ -49,6 +51,20 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[ILetComfortBinarySensorDescription, ...] = (
     ),
 )
 
+# Fed only by the ATW MQTT 0x04 push (#129); created per the dialect's
+# ``push_operation`` capability.
+PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS: tuple[
+    ILetComfortBinarySensorDescription, ...
+] = (
+    ILetComfortBinarySensorDescription(
+        key="dhw_active",
+        name="DHW Active",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        icon="mdi:water-boiler",
+        is_on_fn=lambda state: state.dhw_active,
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -60,6 +76,16 @@ async def async_setup_entry(
     async_add_entities(
         ILetComfortBinarySensor(coordinator, description)
         for description in BINARY_SENSOR_DESCRIPTIONS
+    )
+    async_add_supported(
+        coordinator,
+        entry,
+        async_add_entities,
+        lambda caps: caps.push_operation,
+        lambda: [
+            ILetComfortBinarySensor(coordinator, description)
+            for description in PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS
+        ],
     )
 
 

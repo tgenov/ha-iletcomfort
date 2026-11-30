@@ -1096,6 +1096,13 @@ class AtwAdapter:
             fast_dhw=EntitySupport(
                 exists=fast_dhw, possible=c3_possible, available=control, writable=fast_dhw
             ),
+            # The 0x04 push is the only source; it arrives only while the
+            # session listens for MQTT push frames (#129).
+            push_operation=EntitySupport(
+                exists=ctx.receives_push,
+                possible=ctx.receives_push,
+                available=ctx.receives_push,
+            ),
         )
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
