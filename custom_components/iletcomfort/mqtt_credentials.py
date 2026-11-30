@@ -197,7 +197,7 @@ class MqttCredentialRotator(Generic[TTransport]):
         """Await executor-backed ``work``; clean up its result if we are cancelled.
 
         The executor job continues when the awaiting task is cancelled (#313),
-        so the work runs as its own shielded task. On cancellation a done
+        so the work runs as its own task that a cancellation does not stop. On cancellation a done
         callback is added and the cancellation is re-raised at once: when the
         work finishes later, ``on_late_result`` cleans up its result (retire a
         transport, wipe key files), or ``on_late_failure`` runs when it failed.
@@ -207,7 +207,11 @@ class MqttCredentialRotator(Generic[TTransport]):
         """
         task = asyncio.ensure_future(work)
         try:
-            return await asyncio.shield(task)
+            # asyncio.wait does not cancel ``task`` when this waiter is
+            # cancelled. asyncio.shield is not used: on newer Python versions
+            # it reports a later exception of the inner task to the loop
+            # exception handler after the outer future was cancelled.
+            await asyncio.wait({task})
         except asyncio.CancelledError:
             task.add_done_callback(
                 lambda done: self._schedule_late_cleanup(
@@ -215,6 +219,7 @@ class MqttCredentialRotator(Generic[TTransport]):
                 )
             )
             raise
+        return task.result()
 
     def _schedule_late_cleanup(
         self,
