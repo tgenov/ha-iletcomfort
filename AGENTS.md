@@ -161,8 +161,15 @@ user to do hard work — re-read the whole thread and check the new signal again
     stops push when the dialect settles or changes. Polling continues (`update_interval = None`
     only in phone app mode). The login war is unchanged: with one shared account the app loses its
     session at HA's next poll.
-  - **Merge rules (#314):** the health machine keys them on `_regular_polling` (HA-primary mode;
-    pushes reach it there only in combined mode) and passes one `OverlayContext`
+  - **Merge rules (#314):** the health machine keys them on `_combined` (#347): HA-primary mode
+    **and** push requested (`primary_push`, from `_primary_push_requested`, passed at construction).
+    "Requested", not "running", so an outage or the hourly retry after a failed start never
+    changes the rules. Plain HA-primary mode gets `OverlayContext(regular_polling=True,
+    counter_source="undecided", reused_subtypes=…)`: it decides, latches and stores no counter
+    source (diagnostics `counter_source` is null), never takes `0x04` counters, and keeps the
+    counters-only reuse of a confirmed `0x10`/`0x0A` on a skipped probe (#331; the coordinator's
+    reuse gate stays on `allows_background_polling`). In combined mode the machine passes one
+    `OverlayContext`
     (`regular_polling`, `counter_source`, `reused_subtypes`, `energy_flags_stale`) through
     `build_snapshot` to `apply_overlays`. The `0x04` state (merged frame and literal
     `raw_frames[0x04]`) is kept across polls. A push `0x01` between polls re-applies the whole
@@ -209,7 +216,7 @@ user to do hard work — re-read the whole thread and check the new signal again
     replay on subscribe at once (the guard still applies), as a rejected `0x10` already did.
   - **Reused frames:** when `0x10` is confirmed and a poll does not ask for it (its `0x02` was not a
     template), the coordinator reuses the last (serial-masked) `0x10` and `0x0A` frames as
-    `reused_subtypes`, in HA-primary mode only: counters (and run hours) only, never live
+    `reused_subtypes`, in HA-primary mode only (with or without push): counters (and run hours) only, never live
     telemetry or `sensors.raw_body`.
   - **Retained replay guard (#334):** "Retained `0x04` counter guard" above. **Availability (#315)
     and Repair/diagnostics (#316):** §4 "Availability in HA-primary mode with push" and "HA-primary
@@ -772,7 +779,8 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - **HA-primary merge state (#345):** the diagnostics `coordinator.merge` block explains the
   combined-mode merge. It includes `counter_source` (the session candidate: `poll`, `push`,
   `undecided`, or null before the first decision and always in phone app mode),
-  `counter_source_latched` (only a latched source reaches the overlay, #344),
+  `counter_source_latched` (only a latched source reaches the overlay, #344; null/False in plain
+  HA-primary mode since #347),
   `counter_source_final` (the dialect said the polled source cannot be confirmed later, or it is
   confirmed), `undecided_polls`, `live_energy_seen` (a live, not retained, `0x04` frame arrived),
   `reused_subtypes` (the optional subtypes the last poll reused without asking again, as

@@ -62,7 +62,7 @@ class OverlayContext:
     ``counter_source`` is the health machine's session counter source (None:
     the rule before #314, used in phone app mode only). In HA-primary mode it
     is always a latched source or "undecided", never an unlatched candidate
-    (#344). ``reused_subtypes`` are
+    (#344); without push requested it is always "undecided" (#347). ``reused_subtypes`` are
     ``raw_frames`` entries that a poll reused from an earlier poll without
     asking again: only their cumulative counters may be applied, never their
     live telemetry.

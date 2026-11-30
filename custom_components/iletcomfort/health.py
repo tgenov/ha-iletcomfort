@@ -82,7 +82,8 @@ class MergeSnapshot:
 
     - ``counter_source``: the session energy counter source candidate:
       ``"poll"`` (0x10), ``"push"`` (0x04), ``"undecided"``, or None before
-      the first poll decision (and always None in phone app mode).
+      the first poll decision (and always None in phone app mode and in
+      HA-primary mode without push, #347).
     - ``counter_source_latched``: the candidate is latched for the session;
       only a latched source reaches the overlay (#344).
     - ``counter_source_final``: the dialect said the candidate cannot change
@@ -232,8 +233,13 @@ class AcquisitionHealthStateMachine:
         *,
         operation_mode: str = DEFAULT_OPERATION_MODE,
         initial_sn8: str | None = None,
+        primary_push: bool = False,
     ) -> None:
         self._policy = SessionPolicy(operation_mode=operation_mode)
+        # The owner asked for MQTT push in HA-primary mode ("Also receive MQTT
+        # push", #312). Requested, not running: the merge rules must not
+        # change during an outage or the hourly retry after a failed start.
+        self._primary_push = primary_push
         self._health = HealthSnapshot(operation_mode=operation_mode)
         self._last_adapter: ProtocolAdapter = get_adapter(initial_sn8)
         self._last_on_state: tuple[int, int] | None = None
@@ -269,14 +275,24 @@ class AcquisitionHealthStateMachine:
 
         None in phone app mode, which keeps the merge rules from before #314.
 
-        Only a latched counter source reaches the overlay (#344). Until the
-        source latches (an unlatched "push" candidate, or no decision yet),
-        the overlay sees "undecided": no counters from 0x04. Otherwise a
-        retained 0x04 replay could publish counters that a later confirmed
-        0x10 source replaces with lower ones.
+        Plain HA-primary mode (no push requested, #347): the regular-polling
+        rules only (a reused 0x10 gives only its counters), and "undecided",
+        so no counters ever come from 0x04. No counter source is decided.
+
+        Combined mode: only a latched counter source reaches the overlay
+        (#344). Until the source latches (an unlatched "push" candidate, or
+        no decision yet), the overlay sees "undecided": no counters from
+        0x04. Otherwise a retained 0x04 replay could publish counters that a
+        later confirmed 0x10 source replaces with lower ones.
         """
         if not self._regular_polling:
             return None
+        if not self._combined:
+            return OverlayContext(
+                regular_polling=True,
+                counter_source="undecided",
+                reused_subtypes=self._reused_subtypes,
+            )
         state = self._counter_source
         source: CounterSource = (
             state.source if isinstance(state, Latched) else "undecided"
@@ -309,13 +325,20 @@ class AcquisitionHealthStateMachine:
 
     @property
     def _regular_polling(self) -> bool:
-        """True in HA-primary mode, where the poll runs every interval.
-
-        Push frames reach this machine in that mode only when the owner turned
-        on "Also receive MQTT push" (epic #312), so the combined-mode merge
-        rules (#314) key on this policy flag.
-        """
+        """True in HA-primary mode, where the poll runs every interval."""
         return self._policy.allows_background_polling
+
+    @property
+    def _combined(self) -> bool:
+        """True in HA-primary mode with MQTT push requested (combined mode).
+
+        The 0x04 merge rules (#314: the counter source latch, the pending
+        push status, the outage and stale flags, #315) key on this, not on
+        the polling policy alone (#347): plain HA-primary mode never decides
+        a counter source. Requested, not running, so an outage or a failed
+        start never changes the rules.
+        """
+        return self._regular_polling and self._primary_push
 
     def _stamp(self, state: HeatPumpState) -> HeatPumpState:
         """Return ``state`` with the last frame receive times."""
@@ -351,7 +374,7 @@ class AcquisitionHealthStateMachine:
         this session stays.
         """
         state = self._counter_source
-        if self._regular_polling and not isinstance(state, Latched):
+        if self._combined and not isinstance(state, Latched):
             self._counter_source = Latched(
                 source=source, final=final, polls=state.polls, live_seen=state.live_seen
             )
@@ -512,9 +535,10 @@ class AcquisitionHealthStateMachine:
         regular = self._regular_polling
         adapter = get_adapter(sn8)
         self._reused_subtypes = frozenset(reused_subtypes)
-        if regular and probe_outcomes is not None:
+        combined = self._combined
+        if combined and probe_outcomes is not None:
             self._resolve_counter_source(adapter, probe_outcomes)
-        pending = self._pending_push_status if regular else None
+        pending = self._pending_push_status if combined else None
         self._pending_push_status = None
         pushed_status_won = pending is not None and (
             status_received_at is None or pending[1] > status_received_at
@@ -714,8 +738,7 @@ class AcquisitionHealthStateMachine:
             self._status_received_at = received_at
             self._status_source = "push"
         decoded_status = adapter.decode_status(status)
-        regular = self._regular_polling
-        if regular and received_at is not None:
+        if self._combined and received_at is not None:
             # A poll that is running now must not overwrite this newer
             # status with its older answer (#314, ``on_poll_complete``).
             self._pending_push_status = (decoded_status, received_at)
@@ -850,7 +873,7 @@ class AcquisitionHealthStateMachine:
         again (:meth:`on_link_restored`). The counters and t4 keep their
         value. The caller lets the entities re-check their availability.
         """
-        if self._regular_polling:
+        if self._combined:
             self._push_outage_exceeded = True
         return AcquisitionTransition(health=self._health)
 
@@ -878,7 +901,7 @@ class AcquisitionHealthStateMachine:
         if not self._push_outage_exceeded:
             return AcquisitionTransition(health=self._health)
         self._push_outage_exceeded = False
-        if not self._regular_polling:
+        if not self._combined:
             return AcquisitionTransition(health=self._health)
         self._energy_flags_stale = True
         if cached_state is None:

@@ -260,8 +260,9 @@ It includes:
 
 - `counter_source`: where the energy counters come from. `poll` is the polled
   `0x10` frame, `push` is the pushed `0x04` frame, and `undecided` means that
-  HA has not decided yet. It is `null` before the first decision and always in
-  phone app mode.
+  HA has not decided yet. It is `null` before the first decision, always in
+  phone app mode, and in HA primary mode without push (then only the polled
+  `0x10` values can give counters).
 - `counter_source_latched`: the source is fixed. HA keeps it across restarts
   until the push option, the operation mode or the unit model changes. Only a
   latched source shows counters.

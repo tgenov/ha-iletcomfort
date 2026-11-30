@@ -49,7 +49,9 @@ def _energy(flags: int) -> bytes:
 
 
 def _machine(mode: str = OPERATION_MODE_HA_PRIMARY) -> AcquisitionHealthStateMachine:
-    return AcquisitionHealthStateMachine(operation_mode=mode, initial_sn8=ATW_SN8)
+    return AcquisitionHealthStateMachine(
+        operation_mode=mode, initial_sn8=ATW_SN8, primary_push=True
+    )
 
 
 def _poll(machine: AcquisitionHealthStateMachine) -> HeatPumpState:

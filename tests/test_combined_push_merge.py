@@ -145,7 +145,11 @@ def _push_status(
 
 
 def _machine(mode: str = OPERATION_MODE_HA_PRIMARY) -> AcquisitionHealthStateMachine:
-    return AcquisitionHealthStateMachine(operation_mode=mode, initial_sn8=ATW_SN8)
+    # Combined mode: "Also receive MQTT push" is on (#347; phone app mode
+    # ignores the flag).
+    return AcquisitionHealthStateMachine(
+        operation_mode=mode, initial_sn8=ATW_SN8, primary_push=True
+    )
 
 
 # -- 1. the 0x04 state survives a poll -----------------------------------------
@@ -1177,3 +1181,84 @@ def test_undecided_replay_below_the_live_value_is_guarded_before_push_latches() 
     seen.append(_counters(state))
 
     assert seen == [(None, None), (None, None), (None, None), (7000, 30000)]
+
+
+# -- #347: the 0x04 merge rules run only with push requested -------------------------
+
+
+async def test_plain_ha_primary_keeps_the_0x10_counters_on_a_skipped_probe(
+    hass: HomeAssistant,
+) -> None:
+    """#331 must not regress: without push the confirmed 0x10 is still reused."""
+    coordinator, client = _make_coordinator(hass, OPERATION_MODE_HA_PRIMARY, "plain-reuse")
+    coordinator._primary_push_requested = False
+    coordinator.health_machine = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_HA_PRIMARY, primary_push=False
+    )
+    first = await _refresh(coordinator)
+    client.query_sensors.return_value = ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
+    client.query_atw_unit_params.reset_mock()
+    second = await _refresh(coordinator)
+
+    client.query_atw_unit_params.assert_not_called()  # the probe was skipped
+    assert first.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    assert _counters(second) == _counters(first)
+    assert second.status.comp_total_run_hours == first.status.comp_total_run_hours
+    assert second.status.comp_total_run_hours is not None
+    # Counters only: never the stale 0x10 telemetry.
+    assert second.status.pressure_h is None
+    assert second.sensors is not None and second.sensors.twin_temp == 30.0
+    assert coordinator.merge_snapshot.reused_subtypes == (0x0A, 0x10)
+
+
+async def test_plain_ha_primary_never_latches_or_stores_a_source(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="HP",
+        unique_id="user@example.com:APPL1:plain-latch",
+        data={
+            CONF_EMAIL: "user@example.com",
+            CONF_PASSWORD: "secret",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        options={CONF_OPERATION_MODE: OPERATION_MODE_HA_PRIMARY, CONF_HA_PRIMARY_PUSH: False},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+        coordinator = ILetComfortCoordinator(hass, entry)
+    coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
+    client = cls.return_value
+    client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
+    client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
+    client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
+    client.query_atw_unit_params.return_value = _frame(NORDIS, "0x10")
+    client.query_atw_hmi_params.return_value = _frame(NORDIS, "0x0a")
+    client.query_atw_silent.return_value = b""
+    client.query_atw_eco.return_value = b""
+
+    state = await _refresh(coordinator)  # a confirmed 0x10 would latch "poll"
+
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    merge = coordinator.merge_snapshot
+    assert (merge.counter_source, merge.counter_source_latched) == (None, False)
+    assert "counter_source" not in entry.data
+
+
+def test_plain_ha_primary_machine_never_takes_0x04_counters() -> None:
+    """No 0x04 frame reaches plain HA-primary mode; if one did, no counters."""
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8
+    )
+    rejected = ProbeOutcome(supported=False, requested=True)
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False, unit_params=rejected)
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=14154, thermal_kwh=32267, flags=0, outdoor=-6),
+        _T0 + timedelta(seconds=5),
+    )
+
+    assert _counters(state) == (None, None)
+    assert sm.merge_snapshot.counter_source is None

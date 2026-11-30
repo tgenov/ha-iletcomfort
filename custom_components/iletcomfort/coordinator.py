@@ -210,8 +210,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             reauth_hook=lambda: self._async_login(),
         )
         # Framework-independent acquisition & health state machine (#112).
+        # The 0x04 merge rules run only with push requested (#347).
         self.health_machine = AcquisitionHealthStateMachine(
             operation_mode=operation_mode,
+            primary_push=self._primary_push_requested,
         )
         # Serialises writes for this appliance: a C3 basic SET is built from a
         # fresh status read, so overlapping read/modify/write transactions
