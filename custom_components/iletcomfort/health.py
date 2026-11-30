@@ -615,9 +615,14 @@ class AcquisitionHealthStateMachine:
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[0x04] = bytes(energy_body)
         self._last_energy_frame = bytes(energy_body)
-        # Any 0x04 frame, also a retained replay on subscribe, is the latest
-        # frame known for the unit, so its flags apply again (#315).
-        self._energy_flags_stale = False
+        if received_at is not None:
+            # Only a live frame ends the post-outage "flags unknown" state
+            # (#315). A retained replay can be hours old (#334), so while
+            # stale it still applies its counters (guarded) and t4, but the
+            # overlay keeps IBH/DHW/TBH unknown. The flags can therefore read
+            # unknown until the unit next changes a flag, which can take
+            # hours; that is by design (a stale "on" would be wrong).
+            self._energy_flags_stale = False
         if received_at is not None:
             # A live frame (not a retained broker replay): the push source
             # delivers, so a pending "push" latches (#314).

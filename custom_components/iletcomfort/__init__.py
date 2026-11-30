@@ -43,6 +43,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up iLetComfort from a config entry."""
     coordinator = ILetComfortCoordinator(hass, entry)
+    try:
+        return await _async_setup_with(hass, entry, coordinator)
+    except BaseException:
+        # A setup that fails (or is cancelled) after push started must not
+        # leave the MQTT client or its grace timer behind (#315): HA does not
+        # call unload for it, and a retry builds a new coordinator.
+        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+        await coordinator.async_stop_push()
+        raise
+
+
+async def _async_setup_with(
+    hass: HomeAssistant, entry: ConfigEntry, coordinator: ILetComfortCoordinator
+) -> bool:
+    """Run the setup steps for ``coordinator``."""
     await coordinator.async_first_refresh_with_login()
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator

@@ -644,12 +644,19 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
     running (failed start, retry pending) or the MQTT link is down. `coordinator._track_push_link`
     (after each poll, link change, start failure and client stop) runs an `async_call_later`
     grace timer and cancels it on reconnect or unload, so the about 2 s `rc=7` reconnects of #129
-    never flap the entities. It is True in phone app mode and when HA-primary push is not requested.
+    never flap the entities. The outage is armed only while push applies to the current dialect
+    (`_primary_push_applies`: requested and allowed), so an unknown `sn8` or a non-push dialect is
+    never an outage; it is not `_push_wanted`, which is also False during the hourly retry after a
+    failed start. It is True in phone app mode and when HA-primary push is not requested. A setup
+    that fails after the first refresh stops push (`async_setup_entry` calls `async_stop_push` and
+    removes the coordinator from `hass.data`), because HA does not call unload for it.
   - **After an outage that outlasted the grace period**, the reconnect calls
     `health.on_push_flags_stale`: the `0x04` status flags (IBH Running, DHW Active, TBH) read
-    unknown (`OverlayContext.energy_flags_stale`) until the next `0x04` frame, because they may have
-    changed unseen. A retained replay on subscribe also ends this: it is the latest frame the broker
-    knows for the unit. The counters and t4 keep their value. A poll in between keeps the flags
+    unknown (`OverlayContext.energy_flags_stale`) until the next **live** `0x04` frame, because they
+    may have changed unseen. A retained replay does not end it: it can be hours old (#334). It still
+    applies its counters (with the #334 guard) and t4, but the flags stay unknown. The unit sends a
+    live frame only when a flag changes, so **the flags can read unknown for hours after a long
+    outage, by design**: a stale "on" would be a wrong current state. A poll in between keeps them
     unknown.
   - Link events carry a token of the client that sent them; an event from a stopped client is
     dropped. `coordinator.entity_capabilities` is cached per data snapshot, `sn8` and view context,

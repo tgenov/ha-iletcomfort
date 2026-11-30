@@ -717,7 +717,9 @@ def apply_atw_overlays(
         )
     if ctx.energy_flags_stale:
         # After a long MQTT outage the flags may have changed unseen (#315):
-        # unknown until the next 0x04 frame; counters and t4 keep their value.
+        # unknown until the next *live* 0x04 frame (the unit sends one only
+        # when a flag changes, so this can take hours, by design). Counters
+        # and t4 keep their value.
         status = dataclasses.replace(status, ibh_running=None)
         status = _replace_atw_features(
             status, operation_flags=None, dhw_active=None, tbh_running=None

@@ -413,8 +413,17 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         flags read unknown until the next 0x04 frame, because they may have
         changed while the link was down.
         """
-        if self._phone_app or not self._primary_push_requested or self._push_closed:
+        if (
+            self._phone_app
+            or self._push_closed
+            or not self._primary_push_applies()
+        ):
+            # Arm the outage only where push is wanted for the current dialect
+            # (``_primary_push_applies``: requested and allowed). Not
+            # ``_push_wanted``: that is also False during the hourly retry
+            # after a failed start, which is the outage this must catch.
             self._cancel_push_outage_timer()
+            self._push_outage_exceeded = False
             return
         if self._push_link_up:
             self._cancel_push_outage_timer()
