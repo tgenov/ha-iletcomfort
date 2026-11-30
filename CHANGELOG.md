@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.41.6](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.5...v0.41.6) (2026-11-30)
+
+
+### Bug Fixes
+
+* ignore a lower energy counter from a retained MQTT 0x04 frame ([#334](https://github.com/tgenov/ha-iletcomfort/issues/334)) ([#336](https://github.com/tgenov/ha-iletcomfort/issues/336)) ([5a33e9f](https://github.com/tgenov/ha-iletcomfort/commit/5a33e9fcc8cad1f9546cd63ed4ecf967f8981635))
+* treat 0 and 0xFFFF in the 16-bit cumulative counters as unknown ([#234](https://github.com/tgenov/ha-iletcomfort/issues/234)) ([#335](https://github.com/tgenov/ha-iletcomfort/issues/335)) ([ee1273a](https://github.com/tgenov/ha-iletcomfort/commit/ee1273a41433eaefbccda4d15baeb7d5d24553f8))
+* treat 0 and 0xFFFF in the 16-bit cumulative counters as unknown ([#234](https://github.com/tgenov/ha-iletcomfort/issues/234)) ([#335](https://github.com/tgenov/ha-iletcomfort/issues/335)) ([c7de929](https://github.com/tgenov/ha-iletcomfort/commit/c7de929d3878d683c04505a6dfa3bdbd2488763b))
+
 ## [0.41.5](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.4...v0.41.5) (2026-11-30)
 
 
