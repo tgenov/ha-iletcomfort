@@ -13,6 +13,7 @@ Home Assistant coordinator publishes.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
@@ -20,7 +21,10 @@ from typing import Literal
 from .api import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
 from .const import DEFAULT_OPERATION_MODE, MQTT_STATUS_STALE_AFTER
 from .protocols import (
+    CounterSource,
     HeatPumpState,
+    OverlayContext,
+    ProbeOutcome,
     ProtocolAdapter,
     build_snapshot,
     get_adapter,
@@ -31,6 +35,11 @@ from .session import SessionPolicy
 # Number of consecutive polls in which both status and sensors fall back to
 # cache before surfacing a "device appears offline" Repair card (~5 min at 60s).
 OFFLINE_REPAIR_THRESHOLD = 5
+
+# HA-primary mode with push (#314): undecided polls in a row (the polled
+# counter source keeps failing transiently) before live push energy frames
+# become the session counter source.
+UNDECIDED_POLLS_BEFORE_PUSH = 3
 
 # Number of consecutive polls a single query (status or sensors) must fall back
 # to cache before escalating from DEBUG to a single WARNING (issue #44).
@@ -103,6 +112,82 @@ class AcquisitionHealthStateMachine:
         self._status_received_at: datetime | None = None
         self._status_source: str | None = None
         self._energy_received_at: datetime | None = None
+        # HA-primary mode with push (#314): the literal last 0x04 frame, kept
+        # across polls for raw_frames, and the newest pushed 0x01 status that
+        # the next poll must not overwrite with an older status answer.
+        self._last_energy_frame: bytes | None = None
+        self._pending_push_status: tuple[ITSStatus, datetime] | None = None
+        # HA-primary mode (#314): the session energy counter source, latched
+        # so it never alternates, and the optional subtypes the last poll
+        # reused without asking again (counters only).
+        self._counter_source: CounterSource | None = None
+        self._counter_source_latched = False
+        self._reused_subtypes: frozenset[int] = frozenset()
+        # A live (not retained) push energy frame arrived this session, and
+        # how many polls in a row the counter source stayed undecided.
+        self._live_energy_seen = False
+        self._undecided_polls = 0
+
+    def _overlay_context(self) -> OverlayContext | None:
+        """Return the overlay context for a snapshot build (#314).
+
+        None in phone app mode, which keeps the merge rules from before #314.
+        """
+        if not self._regular_polling:
+            return None
+        return OverlayContext(
+            regular_polling=True,
+            counter_source=self._counter_source,
+            reused_subtypes=self._reused_subtypes,
+        )
+
+    def _resolve_counter_source(
+        self, adapter: ProtocolAdapter, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> None:
+        """Latch the session energy counter source from this poll (#314).
+
+        - Latched: keep it until a dialect change or a reload.
+        - "poll" (a confirmed polled source): latch.
+        - "push": latch only once a *live* push energy frame arrived this
+          session (``on_push_energy`` latches a pending "push"). A retained
+          broker replay does not count. In HA-primary mode without push no
+          energy frame ever arrives, so a later confirmed polled source can
+          still take over.
+        - "undecided": keep deciding on the next poll. After
+          ``UNDECIDED_POLLS_BEFORE_PUSH`` undecided polls in a row (e.g. the
+          polled source keeps failing with timeouts) while live push energy
+          frames arrive, take "push" and latch it, so the counters do not
+          stay hidden for the whole session.
+
+        A restart decides again and can pick the other source; both are the
+        unit's own counters.
+        """
+        if self._counter_source_latched:
+            return
+        candidate = adapter.counter_source_candidate(probe_outcomes)
+        if candidate == "undecided":
+            self._undecided_polls += 1
+            if (
+                self._undecided_polls >= UNDECIDED_POLLS_BEFORE_PUSH
+                and self._live_energy_seen
+            ):
+                candidate = "push"
+        else:
+            self._undecided_polls = 0
+        self._counter_source = candidate
+        self._counter_source_latched = candidate == "poll" or (
+            candidate == "push" and self._live_energy_seen
+        )
+
+    @property
+    def _regular_polling(self) -> bool:
+        """True in HA-primary mode, where the poll runs every interval.
+
+        Push frames reach this machine in that mode only when the owner turned
+        on "Also receive MQTT push" (epic #312), so the combined-mode merge
+        rules (#314) key on this policy flag.
+        """
+        return self._policy.allows_background_polling
 
     def _stamp(self, state: HeatPumpState) -> HeatPumpState:
         """Return ``state`` with the last frame receive times."""
@@ -157,6 +242,13 @@ class AcquisitionHealthStateMachine:
             return AcquisitionTransition(health=self._health)
         self._last_on_state = None
         self._atw_energy_notify = None
+        self._last_energy_frame = None
+        self._pending_push_status = None
+        self._counter_source = None
+        self._counter_source_latched = False
+        self._reused_subtypes = frozenset()
+        self._live_energy_seen = False
+        self._undecided_polls = 0
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
     def record_query_result(
@@ -217,13 +309,38 @@ class AcquisitionHealthStateMachine:
         sensors: ITSSensors,
         raw_frames: dict[int, bytes],
         status_received_at: datetime | None = None,
+        probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
+        reused_subtypes: frozenset[int] = frozenset(),
     ) -> AcquisitionTransition:
         """Complete a poll cycle: update Repair state and build the snapshot.
 
         ``status_received_at`` is the wall-clock time the status query
         answered; None when the poll fell back to the cached status.
+
+        In HA-primary mode with push (#314), a 0x01 push that arrived after
+        the poll's status answer (or during a poll that fell back to the
+        cache) is newer than the poll's status. The pushed status then wins,
+        and the status time stays at the push time, so it never moves to a
+        time that shows older data. This poll's optional frames (e.g. 0x05
+        Silent) are then older than that status, so they are reconciled with
+        it as on the push path (``retained_subtypes``).
         """
-        if status_received_at is not None:
+        regular = self._regular_polling
+        adapter = get_adapter(sn8)
+        self._reused_subtypes = frozenset(reused_subtypes)
+        if regular and probe_outcomes is not None:
+            self._resolve_counter_source(adapter, probe_outcomes)
+        pending = self._pending_push_status if regular else None
+        self._pending_push_status = None
+        pushed_status_won = pending is not None and (
+            status_received_at is None or pending[1] > status_received_at
+        )
+        if pending is not None and pushed_status_won:
+            status = pending[0]
+            raw_frames = dict(raw_frames)
+            if status.raw_body:
+                raw_frames[0x01] = bytes(status.raw_body)
+        elif status_received_at is not None:
             self._status_received_at = status_received_at
             self._status_source = "poll"
         # Track last on-state for power restore.
@@ -239,12 +356,31 @@ class AcquisitionHealthStateMachine:
 
         repair_action = self._advance_offline_repair()
 
-        # A poll's freshly queried 0x10 counters supersede any pushed 0x04
-        # energy state (raw_frames is rebuilt without 0x04 too).
-        self._atw_energy_notify = None
+        if regular:
+            # HA-primary mode with push (#314): the 0x04 state (IBH/DHW flags,
+            # and the counters on a unit without 0x10) is not re-queried by a
+            # poll, so it stays. The dialect picks one counter source per unit.
+            if self._last_energy_frame is not None and 0x04 not in raw_frames:
+                raw_frames = {**raw_frames, 0x04: self._last_energy_frame}
+        else:
+            # Phone app mode: the setup poll's freshly queried 0x10 counters
+            # supersede any pushed 0x04 energy state (raw_frames is rebuilt
+            # without 0x04 too).
+            self._atw_energy_notify = None
+            self._last_energy_frame = None
         adapter = get_adapter(sn8)
         self._last_adapter = adapter
-        state = self._stamp(build_snapshot(adapter, status, sensors, raw_frames))
+        state = self._stamp(
+            build_snapshot(
+                adapter,
+                status,
+                sensors,
+                raw_frames,
+                retained_subtypes=pushed_status_won,
+                energy_notify=self._atw_energy_notify,
+                context=self._overlay_context(),
+            )
+        )
         return AcquisitionTransition(
             health=self._health,
             state=state,
@@ -394,6 +530,11 @@ class AcquisitionHealthStateMachine:
             self._status_received_at = received_at
             self._status_source = "push"
         decoded_status = adapter.decode_status(status)
+        regular = self._regular_polling
+        if regular and received_at is not None:
+            # A poll that is running now must not overwrite this newer
+            # status with its older answer (#314, ``on_poll_complete``).
+            self._pending_push_status = (decoded_status, received_at)
         raw_frames = dict(cached_state.raw_frames)
         if decoded_status.raw_body:
             raw_frames[0x01] = bytes(decoded_status.raw_body)
@@ -405,6 +546,7 @@ class AcquisitionHealthStateMachine:
                 raw_frames,
                 retained_subtypes=True,
                 energy_notify=self._atw_energy_notify,
+                context=self._overlay_context(),
             )
         )
         return (
@@ -445,6 +587,13 @@ class AcquisitionHealthStateMachine:
 
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[0x04] = bytes(energy_body)
+        self._last_energy_frame = bytes(energy_body)
+        if received_at is not None:
+            # A live frame (not a retained broker replay): the push source
+            # delivers, so a pending "push" latches (#314).
+            self._live_energy_seen = True
+            if self._counter_source == "push":
+                self._counter_source_latched = True
         self._atw_energy_notify = merge_atw_energy_notify(
             self._atw_energy_notify, bytes(energy_body)
         )
@@ -456,6 +605,7 @@ class AcquisitionHealthStateMachine:
                 raw_frames,
                 retained_subtypes=True,
                 energy_notify=self._atw_energy_notify,
+                context=self._overlay_context(),
             )
         )
         return AcquisitionTransition(

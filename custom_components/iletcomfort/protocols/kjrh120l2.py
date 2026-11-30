@@ -44,7 +44,7 @@ from ..c3_basic import C3BasicStatus
 from ..c3_frame import build_c3_frame, build_c3_query, extract_c3_body, parse_hex_response
 from ..cloud import ApiError
 from ..commands import HeatPumpCommand
-from .probes import OptionalProbe
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import (
@@ -474,9 +474,15 @@ class Kjrh120l2Adapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return apply_kjrh120l2_telemetry(status, sensors), sensors
 
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        return None
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         if sensors is None:
             return None

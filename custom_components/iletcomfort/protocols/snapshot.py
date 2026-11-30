@@ -27,6 +27,7 @@ from .atw import (
 )
 from .base import HeatPumpState, ProtocolAdapter
 from .kjrh120l import Kjrh120lStatus
+from .probes import OverlayContext
 
 _ENERGY_COUNTER_SLICES = (slice(2, 6), slice(6, 10))
 _ENERGY_OUTDOOR_INDEX = 10
@@ -67,6 +68,7 @@ def build_snapshot(
     *,
     retained_subtypes: bool = False,
     energy_notify: bytes | None = None,
+    context: OverlayContext | None = None,
 ) -> HeatPumpState:
     """Apply the profile sensors decode and every retained subtype overlay.
 
@@ -100,6 +102,11 @@ def build_snapshot(
     - 0x05 reconciled against the current 0x01 Silent bit
       (``atw._reconcile_retained_silent``).
 
+    ``context`` (HA-primary mode, #314; None in phone app mode) carries the
+    session facts the dialect needs: regular polling, the latched energy
+    counter source, and the frames a poll reused without asking again. See
+    ``probes.OverlayContext`` and ``atw.apply_atw_overlays``.
+
     Whether an optional subtype is *queried* (e.g. 0x0A only after 0x10
     succeeded) is decided by the dialect's ``optional_probes`` and run by the
     coordinator's probing; a frame present in ``raw_frames`` is a reply that
@@ -114,6 +121,7 @@ def build_snapshot(
         raw_frames,
         retained_subtypes=retained_subtypes,
         energy_notify=energy_notify,
+        context=context,
     )
 
     return HeatPumpState(

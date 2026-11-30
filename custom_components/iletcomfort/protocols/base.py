@@ -17,7 +17,7 @@ from .kjrh120l import (
     kjrh120l_status,
     kjrh120l_zone1_range,
 )
-from .probes import OptionalProbe
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import ClimateView, EntityCapabilities, ViewContext, status_active_setpoint
@@ -521,9 +521,20 @@ class ProtocolAdapter(Protocol):
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         """Overlay this dialect's optional subtype frames (see ``build_snapshot``)."""
 
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        """Propose this poll's energy counter source (#314); None: no rule.
+
+        Called in HA-primary mode after each poll. The health machine latches
+        the result for the session (``AcquisitionHealthStateMachine``), so the
+        source of a TOTAL_INCREASING counter never alternates.
+        """
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         """Return the dialect-appropriate climate current temperature."""
 

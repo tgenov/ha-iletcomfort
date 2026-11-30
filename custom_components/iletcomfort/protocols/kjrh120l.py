@@ -26,7 +26,7 @@ from ..commands import (
     SetZoneTargetCommand,
     ZoneRunModeIntent,
 )
-from .probes import OptionalProbe
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
@@ -466,9 +466,15 @@ class Kjrh120lAdapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return status, sensors
 
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        return None
     def observed_zone1(self, status: ITSStatus) -> bool:
         # body[8:10] follow the Zone 1 / Zone 2 power state (00 00 while
         # Zone 1 is off), so the coordinator latches one positive frame.

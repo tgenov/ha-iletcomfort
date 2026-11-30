@@ -8,7 +8,7 @@ import dataclasses
 from ..api import ITSSensors, ITSStatus
 from ..c3_basic import C3BasicStatus
 from ..c3_frame import build_c3_query
-from .probes import OptionalProbe
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from ..commands import HeatPumpCommand
@@ -114,9 +114,15 @@ class AquapuraAdapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return status, sensors
 
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        return None
     def observed_zone1(self, status: ITSStatus) -> bool:
         return False
 

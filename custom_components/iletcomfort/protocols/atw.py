@@ -62,7 +62,7 @@ from ..commands import (
     SetZoneTargetCommand,
 )
 from .kjrh120l import zone1_run_mode_setpoint
-from .probes import OptionalProbe
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .standard import default_climate_temp_bounds
@@ -555,19 +555,29 @@ def apply_atw_energy_notify(
     energy_body: bytes | bytearray,
     status: ITSStatus,
     sensors: ITSSensors | None,
+    *,
+    apply_counters: bool = True,
+    apply_outdoor: bool = True,
 ) -> tuple[ITSStatus, ITSSensors | None]:
-    """Overlay verified ATW MQTT 0x04 (C3EnergyBody) fields onto status/sensors."""
+    """Overlay verified ATW MQTT 0x04 (C3EnergyBody) fields onto status/sensors.
+
+    The ``body[1]`` status flags always apply. ``apply_counters=False`` keeps
+    the energy counters from another source (#314, ``OverlayContext.counter_source``).
+    ``apply_outdoor=False`` keeps t4 from the polled 0x10 frame, which is
+    fresher than a 0x04 frame that comes only on a change.
+    """
     body = bytes(energy_body)
     if len(body) < ATW_ENERGY_NOTIFY_MIN_LEN or body[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
         return status, sensors
 
     status_updates: dict[str, Any] = {}
-    total_kwh = (body[2] << 24) | (body[3] << 16) | (body[4] << 8) | body[5]
-    if valid_energy_counter(total_kwh):
-        status_updates["total_kwh"] = total_kwh
-    total_thermal = (body[6] << 24) | (body[7] << 16) | (body[8] << 8) | body[9]
-    if valid_energy_counter(total_thermal):
-        status_updates["total_thermal_kwh"] = total_thermal
+    if apply_counters:
+        total_kwh = (body[2] << 24) | (body[3] << 16) | (body[4] << 8) | body[5]
+        if valid_energy_counter(total_kwh):
+            status_updates["total_kwh"] = total_kwh
+        total_thermal = (body[6] << 24) | (body[7] << 16) | (body[8] << 8) | body[9]
+        if valid_energy_counter(total_thermal):
+            status_updates["total_thermal_kwh"] = total_thermal
     flags = body[ATW_ENERGY_NOTIFY_FLAGS_INDEX]
     status_updates["ibh_running"] = bool(flags & ATW_ENERGY_FLAG_IBH)
     status = dataclasses.replace(status, **status_updates)
@@ -579,7 +589,7 @@ def apply_atw_energy_notify(
     )
 
     outdoor = _atw_unit_s8(body[10])
-    if sensors is not None and outdoor is not None:
+    if apply_outdoor and sensors is not None and outdoor is not None:
         sensors = dataclasses.replace(sensors, t4_temp=outdoor)
 
     return status, sensors
@@ -634,16 +644,41 @@ def apply_atw_overlays(
     *,
     retained_subtypes: bool,
     energy_notify: bytes | None,
+    context: OverlayContext | None = None,
 ) -> tuple[ITSStatus, ITSSensors | None]:
-    """Apply the ATW optional subtype overlay chain (order documented in build_snapshot)."""
+    """Apply the ATW optional subtype overlay chain (order documented in build_snapshot).
+
+    ``context`` (#314, HA-primary mode; None keeps the rule before #314):
+
+    - ``regular_polling``: a retained 0x10 frame is at most one poll
+      interval old, so a push re-applies all of it (compressor, pressures,
+      EXV), not only the counters.
+    - ``reused_subtypes``: a 0x10 frame that the poll reused without asking
+      again gives only its counters, never live telemetry (that would hide
+      the fresh 0x02 values). 0x0A carries only the run-hours counter.
+    - ``counter_source`` (the latched session source): "poll" means the 0x10
+      counters, and the 0x04 frame sets only its flags (and t4 only when the
+      0x10 t4 is absent). "push" means the 0x04 counters, and 0x10 sets no
+      counters. "undecided" means no counters from 0x04. One source per unit
+      and session, so a TOTAL_INCREASING counter never alternates between
+      two sources (a false meter reset in HA statistics).
+    """
+    ctx = context or OverlayContext()
+    source = ctx.counter_source
     unit_body = raw_frames.get(ATW_UNIT_PARAMS_SUBTYPE)
     if unit_body is not None:
-        if retained_subtypes:
+        counters_only = ATW_UNIT_PARAMS_SUBTYPE in ctx.reused_subtypes or (
+            retained_subtypes and not ctx.regular_polling
+        )
+        before = {field: getattr(status, field) for field in _ATW_UNIT_COUNTER_FIELDS}
+        if counters_only:
             status = _apply_atw_unit_counters(unit_body, status)
         elif sensors is not None:
             status, sensors = apply_atw_unit_params(unit_body, status, sensors)
         else:
             status, _ = apply_atw_unit_params(unit_body, status, ITSSensors())
+        if source == "push":
+            status = dataclasses.replace(status, **before)
     hmi_body = raw_frames.get(ATW_HMI_PARAMS_SUBTYPE)
     if hmi_body is not None:
         status = apply_atw_hmi_params(hmi_body, status)
@@ -664,8 +699,44 @@ def apply_atw_overlays(
         else raw_frames.get(ATW_ENERGY_NOTIFY_SUBTYPE)
     )
     if energy_body is not None:
-        status, sensors = apply_atw_energy_notify(energy_body, status, sensors)
+        status, sensors = apply_atw_energy_notify(
+            energy_body,
+            status,
+            sensors,
+            apply_counters=source in (None, "push"),
+            # On the "poll" source the 0x10 t4 wins; when that frame has no
+            # t4 (0x7F), each live 0x04 frame updates t4 between polls.
+            apply_outdoor=source != "poll"
+            or unit_body is None
+            or _atw_unit_s8(unit_body[8]) is None,
+        )
     return status, sensors
+
+
+def atw_counter_source_candidate(
+    probe_outcomes: Mapping[int, ProbeOutcome],
+) -> CounterSource:
+    """Propose the ATW energy counter source after a poll (#314). Pure.
+
+    From the 0x10 probe outcome of this poll:
+
+    - confirmed (``supported`` True): "poll" (the 0x10 counters);
+    - rejected (``supported`` False): "push" (the 0x04 counters);
+    - asked in this poll but still undecided (``supported`` None, e.g. the
+      first probe failed without an ApiError): "undecided";
+    - not asked in this poll while undecided (the 0x02 frame is not a
+      schedule template): "push".
+
+    The health machine latches the result for the session, so it never
+    switches. After a restart the decision runs again and can pick the other
+    source; both are the unit's own counters.
+    """
+    unit = probe_outcomes.get(ATW_UNIT_PARAMS_SUBTYPE)
+    if unit is None or unit.supported is False:
+        return "push"
+    if unit.supported is True:
+        return "poll"
+    return "undecided" if unit.requested else "push"
 
 
 def _apply_atw_unit_counters(unit_body: bytes, status: ITSStatus) -> ITSStatus:
@@ -1028,6 +1099,7 @@ class AtwAdapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return apply_atw_overlays(
             status,
@@ -1035,7 +1107,13 @@ class AtwAdapter:
             raw_frames,
             retained_subtypes=retained_subtypes,
             energy_notify=energy_notify,
+            context=context,
         )
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        return atw_counter_source_candidate(probe_outcomes)
 
     def describe_variant(self, status: ITSStatus | None) -> str:
         body = bytes(status.raw_body) if status is not None and status.raw_body else b""

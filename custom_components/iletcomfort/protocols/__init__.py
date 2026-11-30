@@ -21,7 +21,7 @@ from .base import HeatPumpState, ProtocolAdapter, profile_climate_temp_bounds
 from .kjr86t3 import Kjr86t3Adapter
 from .kjrh120l import Kjrh120lAdapter
 from .kjrh120l2 import Kjrh120l2Adapter
-from .probes import OptionalProbe
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile, appliance_sn8, resolve_profile, sn8_from_serial
 from .read import ReadPlan, run_read_plan
 from .snapshot import build_snapshot, flatten_status, merge_atw_energy_notify
@@ -137,6 +137,9 @@ __all__ = [
     "Kjrh120lAdapter",
     "Kjrh120l2Adapter",
     "OptionalProbe",
+    "ProbeOutcome",
+    "OverlayContext",
+    "CounterSource",
     "ProtocolAdapter",
     "ReadPlan",
     "run_read_plan",
