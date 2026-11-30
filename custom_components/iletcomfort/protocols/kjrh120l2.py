@@ -184,9 +184,13 @@ def parse_kjrh120l2_page_reply(response_hex: str, page: int) -> bytes:
     """Parse one page reply; raise ``ApiError`` for an echo or another page."""
     _body_type, body = extract_c3_body(parse_hex_response(response_hex))
     if not kjrh120l2_page_matches(body, page):
+        # Never put the reply itself in the text: this message reaches the
+        # HA log and the setup-retry reason, and a page may hold the unit
+        # serial (KJR-86T3 table 1000 does, #130; #320).
         raise ApiError(
             f"Page 0x{page:04X} query returned no device data; device may be "
-            f"offline or unsupported. Raw: {response_hex}"
+            f"offline or unsupported ({len(body)} body bytes, "
+            f"starting {bytes(body[:3]).hex(',') or 'empty'})"
         )
     return bytes(body)
 

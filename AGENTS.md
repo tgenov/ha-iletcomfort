@@ -474,7 +474,8 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   failed. It answers **page** queries through the same `send_hex_command`: message type `0x03`,
   body `00 <page u16 BE> ff 1c ff ff 00 ff ff` (`build_kjrh120l2_page_query`). Reply body
   (frame[10:-1]): `00 <page u16 BE>`, then the page data. A reply shorter than 20 bytes or for another
-  page is an `ApiError`. Values are big-endian: temperatures i16 ×10 (`7fff`/`8000` = unused), other
+  page is an `ApiError`; its text gives only the body length and the first 3 body bytes, never the
+  reply (#320, same rule as KJR-86T3 #130). Values are big-endian: temperatures i16 ×10 (`7fff`/`8000` = unused), other
   u16 `ffff` = unused, u32 counters `0`/`ffffffff` = unknown (`None`, never 0).
 - Reads: `plan_status_read` = pages `0x2010` + `0x2F12`, `plan_sensors_read` = page `0x2F10`.
   Page `0x2F12` is optional: an echo or a reply for another page leaves both energy counters
