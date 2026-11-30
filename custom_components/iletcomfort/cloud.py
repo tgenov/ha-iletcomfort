@@ -92,6 +92,40 @@ def sign_v1(json_body: str, *, use_iot_key: bool = False) -> tuple[str, str]:
     return signature, random_value
 
 
+def build_v1_headers(
+    sign_hex: str,
+    random_value: str,
+    *,
+    now: float | None = None,
+    rand: float | None = None,
+) -> dict[str, str]:
+    """Return the Dollin v1 request headers for a signature from :func:`sign_v1`.
+
+    The v1 client and the energy client (``energy_cloud.py``) use this one
+    header set. ``now`` (epoch seconds) and ``rand`` set the clock and the
+    random value for tests; the defaults are the current time and a new
+    random value.
+    """
+    timestamp = time.time() if now is None else now
+    rand_value = random_module.random() if rand is None else rand
+    return {
+        "random": random_value,
+        "src": "20",
+        "appid": APP_ID,
+        "language": "en_US",
+        "clienttype": "2",
+        "appvnum": "1.6.4",
+        "stamp": time.strftime("%Y%m%d%H%M%S", time.localtime(timestamp)),
+        "deviceid": hashlib.sha256(
+            f"iletcomfort-py-{int(timestamp)}".encode()
+        ).hexdigest()[:32].upper(),
+        "sign": sign_hex,
+        "reqid": hashlib.md5(
+            f"{timestamp}-{rand_value}".encode()
+        ).hexdigest(),
+    }
+
+
 def encrypt_password(plaintext_password: str) -> str:
     """Encrypt a plaintext password for the Dollin v1 login API."""
     password_hash_hex = hashlib.sha256(plaintext_password.encode("utf-8")).hexdigest()
@@ -166,24 +200,7 @@ class DollinCloudClient:
         json_body = json.dumps(body_dict, separators=(",", ":"))
         sign_hex, random_value = sign_v1(json_body, use_iot_key=use_iot_key)
 
-        stamp = time.strftime("%Y%m%d%H%M%S")
-
-        headers = {
-            "random": random_value,
-            "src": "20",
-            "appid": APP_ID,
-            "language": "en_US",
-            "clienttype": "2",
-            "appvnum": "1.6.4",
-            "stamp": stamp,
-            "deviceid": hashlib.sha256(
-                f"iletcomfort-py-{int(time.time())}".encode()
-            ).hexdigest()[:32].upper(),
-            "sign": sign_hex,
-            "reqid": hashlib.md5(
-                f"{time.time()}-{random_module.random()}".encode()
-            ).hexdigest(),
-        }
+        headers = build_v1_headers(sign_hex, random_value)
 
         if include_access_token:
             headers["accessToken"] = self._access_token or ""

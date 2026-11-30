@@ -197,3 +197,26 @@ def test_protocol_adapter_is_sans_io() -> None:
         "ProtocolAdapter dialects must remain pure / sans-I/O (return ReadPlan / WritePlan "
         "instead of taking transport Callable parameters):\n" + "\n".join(violations)
     )
+
+
+def test_energy_cloud_client_has_no_home_assistant_imports() -> None:
+    """energy_cloud.py must load without Home Assistant (dev scripts use it, #277).
+
+    It may use ``requests``, so it is not in PURE_CORE_FILES. Its sibling
+    imports must also stay HA-free.
+    """
+    allowed_siblings = {"cloud", "const", "session"}
+    tree = _parse(PACKAGE_ROOT / "energy_cloud.py")
+    modules, _ = _imported_roots_and_names(tree)
+    assert "homeassistant" not in modules
+    relative: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            if node.module:
+                relative.add(node.module.split(".")[0])
+            else:
+                relative.update(alias.name for alias in node.names)
+    assert relative <= allowed_siblings, relative - allowed_siblings
+    for name in sorted(allowed_siblings):
+        sibling_modules, _ = _imported_roots_and_names(_parse(PACKAGE_ROOT / f"{name}.py"))
+        assert "homeassistant" not in sibling_modules, name

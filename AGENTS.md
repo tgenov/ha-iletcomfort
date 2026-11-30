@@ -94,6 +94,16 @@ user to do hard work — re-read the whole thread and check the new signal again
   because no push frame carries it (0x01 `body[3]` does not change with ECO, #139). Silent on/off
   follows the pushed 0x01 bit; the level comes from the setup 0x05 only while both agree.
   This is documented in `README.md` / `docs/TROUBLESHOOTING.md`. `14xxx` codes are the auth range.
+- **Energy-statistics service (#275, #277):** the app reads its energy history from a separate
+  vendor service, `POST /api/apps-oem/...` on `https://us.ibuildinghvac.com` (`us`) or
+  `https://eu.ibuildinghvac.com`, then `https://hbtapp-prod.mideaibp.com` (`eu`). It uses the Dollin
+  v1 header set signed with the **app** key (not the iot key), plus the account token in an
+  `accessToken` header. A good response has `success: true` and `errorCode: 200`; `data: null` means
+  "no statistics" and is not an error. Codes: `3014` signature rejected, `3010` no token, `3114016`
+  token from another region (try the next host), `500` also for a bogus token. Only `14005`/`12001`
+  start a re-auth (`EnergyAuthError`), but this service was **not** seen to send them: a bogus token
+  gave `errorCode 500`. A stale token therefore most likely shows as `EnergyApiError` (`500`). Do not
+  start a login on `500` (login war). `energy_cloud.py` implements this; the details are in #275.
 
 ---
 
@@ -594,6 +604,7 @@ counter guard until a log line shows the cause.
 |------|----------------|
 | `api.py` | `ILetComfortClient` (login, `list_appliances`, `send_hex_command`, `query_status`/`query_sensors`); frame build/parse (`build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`); decoders `decode_its_status`/`decode_its_sensors` + dataclasses `ITSStatus`/`ITSSensors`; `_temp_offset`; `AuthError`/`ApiError`. Dialect-specific status lives in typed sub-structs (#236): `ITSStatus.kjrh120l` (`Kjrh120lStatus`), `ITSStatus.atw` (`AtwFeatureStatus`, Silent/ECO) and `ITSStatus.c3_basic`; diagnostics and the corpus flatten them back to `kjrh120l_*` / `atw_*` keys via `protocols.flatten_status`. |
 | `error_codes.py` | Vendor C3 numeric `error_code` → panel code + description table; `sensor.py` exposes known entries as attributes while preserving the numeric sensor state. |
+| `energy_cloud.py` | Signed client for the vendor energy-statistics service (#277). Imports no Home Assistant code (only stdlib, `requests`, `cloud`, `session`, `const`; `cloud` also needs `cryptography`), so dev scripts can load it. Pure core: `EnergyQuery` (the six calls, validated `datetime.date` / `EnergyPeriod` params), `build_request`, `build_headers` (v1 headers from `cloud.build_v1_headers`, signed with `cloud.sign_v1` and the app key, plus `accessToken`), `parse_envelope`. Blocking transport `EnergyCloudClient(session, region, token_provider)`: one pass over the region hosts, next host only on `3114016` or a connection error/timeout, keeps the host that worked; `allow_redirects=False`, streamed body capped at 5 MiB. Returns the raw `data`. `EnergyAuthError` is a `session.AuthError` (`14005`/`12001` or no token); other errors: `EnergySignatureError` (`3014`), `EnergyTokenMissingError` (`3010`), `EnergyRegionError`, `EnergyApiError`, `EnergyResponseError`, `EnergyTransportError`. Never logs the token, signature, serial or values. Not used by entities yet (#278). |
 | `scripts/fetch_plugin.py` | **Dev tool, not shipped** — fetches the vendor per-model plugin bundle (`0xC3` = Weex JS) via the `version:"0.0.0"` downgrade on `/v1/product/upgrade/plugin/get/latest`. Source of truth for the control **schema** (not bytes) — see §4. |
 | `scripts/energy_probe.py` | **Dev tool, not shipped, read-only** — asks the vendor energy-statistics service (`/api/apps-oem` on `us.ibuildinghvac.com` for `us`; for `eu` both `eu.ibuildinghvac.com` and `hbtapp-prod.mideaibp.com`, one summary block each, because the EU host is not known; `--host` asks one host only; v1 app-key signing + `accessToken` header, else `errorCode 3014`; `app=iLetComfort`) for each appliance on the account and prints a redacted shape-only summary for public issues (#265). `--checks` adds a `checks:` block (hour labels, time-zone offsets, hourly vs daily sums, thermal/category sums, daily range, other data keys; `--recheck-minutes N` ≤ 30 waits once and counts changed hourly points) that reads the values but prints only yes/no, counts, whole hours/minutes/percents, time-of-day labels and allowlisted units. Messages name the token and `--save-raw` files by file name only, never the folder. Loads `cloud.py` through a stub package, so it runs without Home Assistant. |
 | `scripts/c3_probe.py` | **Dev tool, not shipped, read-only** — sends C3 queries for `171H120F` units and decodes them (midea-local C3 layouts); reads only `ILET_EMAIL`/`ILET_PASSWORD`/`ILET_REGION` from `.env`. Cannot send SET frames. |
