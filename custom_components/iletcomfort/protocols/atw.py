@@ -9,8 +9,10 @@ C3BasicBody layout (see ``c3_basic.py``):
   byte[8]  DHW setpoint in °C (direct value).
   byte[22] DHW tank current temp in °C (direct value, routed to th_temp);
            unavailable when byte[2] lacks the 0x04 DHW capability (#138).
-  byte[23] error_code (byte[24] is a flags byte, see c3_basic.py; byte[24..]
-           are not an error code).
+  byte[23] error_code, decoded only when the frame matches the C3 basic
+           layout (#129: 0x45 = 69 = panel E8 on a Hyundai HPSI-Split, then
+           0x00 five minutes later). byte[24] is a flags byte, see c3_basic.py;
+           byte[24..] are not an error code.
 
 ``comp_running`` / ``comp_frq`` / cumulative counters / pressures are None in
 0x01 and overlaid from subtype 0x10 / 0x0A / MQTT 0x04 when supported.
@@ -229,6 +231,11 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
 
     basic = decode_c3_basic(body)
     status.c3_basic = basic
+    if basic is not None:
+        # body[23] is the C3 basic error code (midea-local C3BasicBody). It
+        # is 0 in every corpus capture; #129 shows 69 (E8) set, then cleared.
+        # Without a C3 basic match there is no evidence for body[23].
+        status.error_code = basic.error_code
     # A C3 basic unit without DHW (cap_dhw False) still fills body[22] with a
     # non-reading (#138: 0xf1 = 241 °C; #47/#123/#139: constant 0x19), so the
     # tank is unavailable. Without a C3 match there is no capability evidence.
