@@ -671,6 +671,13 @@ counter guard until a log line shows the cause.
   `docs:` → patch/none). Its release PRs are **bot-authored, so CI does not fire** on them and
   `enforce_admins` blocks override → **close+reopen the release PR as a real user** to trigger checks,
   then merge. Repo **auto-merge is disabled**.
+- **Release gate:** pushes to `main` run `validate.yml` and `tests.yml` through `release-please.yml`
+  (`workflow_call`, read-only token). release-please runs only after they pass, and only if that
+  commit is still the head of `main` (a newer push hands the release to the newer run). So a
+  release is created after a successful HACS + hassfest run on its commit (the HACS default
+  submission asks for this). On `main` the checks show as `validate / HACS`, `tests / pytest`
+  and so on, under the release-please workflow.
+  `hacs-zip.yml` then uploads `iletcomfort.zip`; run it by hand with a tag if that job fails.
 - **Conventional Commits** required (PR title is checked). Squash-merge keeps the conventional message on
   `main`.
 - **TDD & local quality gates**: write failing tests first; run `pytest`, `ruff check .`, and
