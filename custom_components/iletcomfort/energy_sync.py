@@ -765,6 +765,9 @@ class EnergyHistorySync:
             serial = self._serial()
             if serial is None:
                 return
+            # This pass can import, so an old reason no longer applies. The pass
+            # sets the start-date reasons again when they are still true.
+            self.status.reason = None
             await self._async_execute(functools.partial(self._async_pass, rule, serial))
 
     async def async_import_range(self, start: date, end: date) -> None:

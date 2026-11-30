@@ -355,6 +355,22 @@ async def test_no_serial_skips_the_sync(hass: HomeAssistant) -> None:
     assert h.sync.status.reason == "no_serial"
 
 
+async def test_reason_is_cleared_when_a_later_run_imports(hass: HomeAssistant) -> None:
+    """Diagnostics must not show an old reason while the import runs (#279 docs review)."""
+    h = _harness(hass)
+    meta = h.host.appliance_meta
+    h.host.appliance_meta = None
+    await h.sync.async_run(initial=True)
+    assert h.sync.status.reason == "no_serial"
+
+    h.host.appliance_meta = meta
+    await h.sync.async_run(initial=True)
+
+    assert h.client.calls != []
+    assert h.sync.status.reason in (None, "no_start_date", "start_date_unparsable")
+    assert h.sync.status.reason != "no_serial"
+
+
 # --- incremental sync and re-import ---------------------------------------------
 
 
