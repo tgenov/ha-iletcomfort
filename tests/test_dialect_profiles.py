@@ -755,6 +755,7 @@ def test_kjrh120l_profile_applied_to_status_object():
     assert kjrh.set_temperature == 60
     assert kjrh.error_code == 0
     assert kjrh.comp_running is None
+    assert kjrh.ibh_running is None
     assert kjrh.total_kwh is None
     assert kjrh.comp_frq is None
     assert kjrh.box_bottom_temp is None

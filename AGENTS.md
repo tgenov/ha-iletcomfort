@@ -411,6 +411,9 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   energy and compressor data is the 247-byte `0x10` (`docs/KJRH120L_SYSTEM_DECODE.md`, unmapped).
 - **`comp_running` is unknown (`None`) on KJRH-120L.** The status frame has no confirmed
   compressor-running signal, and DHW/Zone-1 power is not one. Never report it as `False`.
+- **`ibh_running` is unknown (`None`) on KJRH-120L and KJR-86T3 (#130).** No IBH signal is mapped
+  from their frames. `ITSStatus.ibh_running` defaults to `False`, so each of these decoders must set
+  it to `None`. Before this fix, "IBH Running" showed "Not running" on a KJR-86T3 unit.
 - The #148 corpus cases' `0x02` frame appears byte-identical to the #5 frame (50 bytes), while
   `docs/KJRH120L_SYSTEM_DECODE.md` says the #148 unit's `0x02` is 99 bytes, so it is likely filler,
   not a #148 capture.
