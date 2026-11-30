@@ -194,6 +194,131 @@ With the raw frames *and* the real values for your model, re-mapping a field is
 usually straightforward. Without them, a report like "the water temperature is
 always 0" can't be acted on. Thanks for taking the time to gather it!
 
+## 7. Energy history import
+
+This section is about the **Import energy history** option. For a description
+of the import, refer to the
+[README](../README.md#energy-history-import).
+
+### Repair issue: "Energy service refused the request signature"
+
+The energy service refused the signed requests (code `3014`). Possible causes:
+
+- The system clock of Home Assistant is wrong.
+- The vendor changed the request signature.
+
+Do these steps:
+
+1. Make sure that the date, time and time zone of the Home Assistant host are
+   correct.
+2. Reload the integration entry, or restart Home Assistant.
+3. If the repair issue comes back, update the integration when a new version
+   is available. Open an issue and attach the diagnostics.
+
+The import stops until Home Assistant starts again or you reload the entry.
+The other entities are not affected.
+
+### Repair issue: "Energy service refused the account region"
+
+No energy-service host of your account region accepted the account token
+(code `3114016`). The region of the integration entry is probably not the
+region of your iLetComfort account.
+
+Do these steps:
+
+1. Find the region of your iLetComfort account (United States or Europe).
+2. If the region of the entry is wrong, remove the entry and add the
+   integration again with the correct region.
+3. Reload the integration entry, or restart Home Assistant.
+
+The import stops until Home Assistant starts again or you reload the entry.
+The other entities are not affected.
+
+### The import stops with `14005`
+
+Code `14005` means that the cloud replaced the account token. A second login
+with the same account (the phone app, a script, or a second Home Assistant)
+causes this. In the **HA is the primary client** mode, the integration logs in
+again at most one time per run, and the next hourly run continues. In the
+phone app coexistence mode, the integration does not log in again: the import
+continues at the next restart or reload. Refer to
+[the "login war"](#2-heat-pump-keeps-dropping-offline-the-login-war).
+
+### Read the `energy_history` diagnostics
+
+Download diagnostics (see [section 3](#3-download-diagnostics-preferred)).
+The `energy_history` block contains no energy values, no serial and no token.
+
+| Field | Meaning |
+|---|---|
+| `enabled` | The option **Import energy history** is on. |
+| `available` | The import can run for the region of the entry. |
+| `time_zone` | The vendor's time zone that the integration uses for the hour labels. |
+| `lookback_days` | The number of days that each hourly run reads again (3). |
+| `state` | `not_running`: the option is off or not available. `running`: a run is active. `idle`: no run is active. `stopped`: a repair issue stopped the import. |
+| `stopped` | `true` after code `3014` or `3114016`. Reload the entry after you correct the cause. |
+| `reason` | The last reason why a run did not import. See the next table. |
+| `host` | The energy-service host that answered last. |
+| `last_sync` / `last_success` | The end of the last run, and of the last run without an error. |
+| `last_backfill_day` | The last day that the first import completed. In the **HA is the primary client** mode, a day about 3 days before today means that the first import is complete. In the phone app coexistence mode, the day does not move after the run at the start. |
+| `failed_backfill_day` | A day that failed, and the number of runs in which it failed. |
+| `last_error` | `kind` and `code` of the last error. `null` after a run without an error. |
+| `counts.skipped_days` | Days that failed in 3 runs one after the other. The import skipped them. This count stays after a restart. |
+| `counts.requests`, `days`, `rows_written`, `statistics` | Counts since the integration entry was loaded. |
+| `counts.parse_issues` | Data that the integration did not use, by type. `no_data` means that the cloud sent no data for a day. |
+
+Values of `reason`:
+
+| Value | Meaning and action |
+|---|---|
+| `duplicate_appliance` | Another entry for the same heat pump imports the history. Use that entry. |
+| `recorder_not_loaded` | The recorder integration is not loaded. The import needs it. |
+| `no_serial` | The cloud did not send the serial of the unit. The integration tries again at the next run. |
+| `no_start_date` | The cloud has no energy history for this unit. This is not an error. |
+| `start_date_unparsable` | The first day of the history has an unknown format. Open an issue and attach the diagnostics. |
+
+Values of `last_error.kind`:
+
+| Value | Meaning |
+|---|---|
+| `signature`, `region` | Code `3014` or `3114016`. The import stopped. See the repair issues above. |
+| `auth` | The cloud refused the token (for example `14005`), or the login failed. |
+| `token_missing` | The request had no token (code `3010`). |
+| `api`, `response`, `transport` | An error of the energy service or of the network. The next run tries again. |
+| `recorder`, `recorder_timeout` | The recorder did not store the rows. The next run tries again. |
+| `plan`, `unexpected` | An error in the integration. Open an issue and attach the diagnostics and the log. |
+
+A request is tried again two times (after 5 and 15 seconds) after a network
+error or a server error. A day that fails stops the first import for that run.
+The hourly update still runs. The next run tries the day again. After 3 failed
+runs one after the other, the import skips the day and adds it to
+`skipped_days`. To import a skipped day later, use the
+`iletcomfort.import_energy_history` action.
+
+### Energy history: the hours look shifted
+
+The cloud labels each hour in the vendor's time zone, and the integration
+converts the labels with this time zone (`time_zone` in the diagnostics). Home
+Assistant shows the hours in the time zone of your Home Assistant. If the two
+time zones are different, the same energy shows at a different hour in Home
+Assistant than in the app. The daily totals can then also be different,
+because the two time zones start the day at a different time. The total energy
+is the same.
+
+The days of the first import and of the `iletcomfort.import_energy_history`
+action are days in the vendor's time zone. "Today" is also today in that time
+zone.
+
+### Late changes
+
+Each hourly run reads today and the 2 days before it again, and replaces the
+stored hours that changed. The cloud can change a value in an older day. To
+import such a day again, use the `iletcomfort.import_energy_history` action.
+
+An import can undo a sum adjustment (**Developer tools → Statistics**) that
+starts in the imported days or at the first hour after them. The hourly update
+imports the last 3 days.
+
 ## Unrecognized status mode when controlling a device
 
 If a control action reports `Unrecognized status mode`, the integration could

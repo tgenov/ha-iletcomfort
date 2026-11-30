@@ -91,6 +91,198 @@ This uses only core dashboard cards and therefore works in the web and mobile
 apps. If a model does not provide a trustworthy reading, its sensor appears as
 unavailable rather than displaying a guessed value.
 
+## Energy history import
+
+<!-- REMOVE when LABEL_TIME_RULE is set (#281) -->
+> **Note:** The option **Import energy history** is not shown in this release.
+> It appears in a later release, when the time zone of the vendor data is
+> confirmed (#281). Until then, the `iletcomfort.import_energy_history` action
+> refuses all requests.
+
+The iLetComfort app shows an hourly energy history for each heat pump. The
+integration can import this history from the iLetComfort cloud into the Home
+Assistant long-term statistics. You can then use it in the Energy dashboard and
+in statistics graphs.
+
+**Requirements:**
+
+- Home Assistant 2025.11.0 or later.
+- The recorder integration (it is on by default).
+- An account in the **United States** or **Europe** region.
+
+### What the import creates
+
+The import creates up to 11 statistics for each heat pump. All values are in
+kWh. The integration creates a statistic only when the cloud sends data for
+it.
+
+| Energy | Categories |
+|---|---|
+| Electricity used | `all`, `heat`, `dhw`, `cool`, `ibh`, `tbh`, `others` |
+| Thermal energy produced | `all`, `heat`, `dhw`, `cool` |
+
+`ibh` is the backup heater, `tbh` is the tank heater, and `dhw` is hot water.
+`all` is the total.
+
+The statistic ID has this format:
+
+```
+iletcomfort:<appliance code>_<electricity|thermal>_<category>
+```
+
+For example: `iletcomfort:<appliance code>_electricity_all` and
+`iletcomfort:<appliance code>_thermal_heat`. The statistic name has the
+format `<entry title> <electricity|thermal energy> <category>`, for example
+"iLetComfort (Heat pump) electricity heating". The statistic ID does not
+change. To find your IDs, go to **Developer tools → Statistics** and search for
+`iletcomfort:`.
+
+The import does not change the existing energy sensors of the integration.
+
+### Turn on the import
+
+1. Go to **Settings → Devices & Services → iLetComfort Heat Pump**.
+2. Click **Configure**.
+3. Turn on **Import energy history**. The option is off by default.
+4. Click **Submit**. The integration loads again and starts the import.
+
+### Add the statistics to the Energy dashboard
+
+1. Go to **Settings → Dashboards → Energy**.
+2. In **Individual devices**, add a device.
+3. Select the statistic that ends in `_electricity_all`.
+4. Save.
+
+Do not add `_electricity_all` together with the category statistics
+(`_electricity_heat`, `_electricity_dhw`, …). The total already includes the
+categories, so the dashboard counts the energy two times. For the same reason,
+do not add the imported total and an energy sensor of the same heat pump.
+
+The Energy dashboard has no place for thermal energy. To show the thermal
+energy or the categories, use a **Statistics graph** card. Select the
+statistics, set **Chart type** to bar and **Stat types** to change.
+
+### How the import works
+
+**First import (backfill).** The integration asks the cloud for the first day
+of the history. Then it reads one day per request, oldest day first, with
+2 seconds between two requests. One year of history takes about
+12 minutes. The import starts at most 3660 days (about 10 years) before today.
+After each day is in the database, the integration records the day. After a
+restart, the import continues with the next day.
+
+**Hourly update.** In the **HA is the primary client** mode, the integration
+reads today and the 2 days before it again every hour. It writes only hours
+that are complete. If the cloud changes a value in these 3 days, the
+integration replaces the stored hour. For a change in an older day, use the
+`iletcomfort.import_energy_history` action (see below).
+
+An import of the same hours again replaces the stored hours. It does not make
+duplicate hours, and the sum does not go down.
+
+**Days and hours.** The cloud labels the hours in the vendor's time zone. The
+days of the import and of the action are days in this time zone. Refer to
+[Energy history: the hours look shifted](docs/TROUBLESHOOTING.md#energy-history-the-hours-look-shifted).
+
+### Which heat pumps are supported
+
+- **Regions:** United States (`us.ibuildinghvac.com`) and Europe
+  (`eu.ibuildinghvac.com`, then `hbtapp-prod.mideaibp.com`). The option is
+  not shown for other regions.
+- **Units without statistics:** some units have no energy history in the
+  cloud. For these units, the import creates no statistics and shows no
+  error.
+- **Two entries for one heat pump:** if two integration entries (for example
+  two accounts) are for the same heat pump, only the first entry with the
+  option on imports. The other entry does nothing, and diagnostics show
+  `duplicate_appliance`.
+
+### Phone app coexistence mode
+
+In the **Leave the phone app connected (read-only push)** mode, the
+integration uses the account only during the setup login. The import then
+runs one time, in the background, after Home Assistant loads the integration.
+There is no hourly update, and the `iletcomfort.import_energy_history` action
+is refused. The statistics update only when Home Assistant starts again or
+you reload the integration.
+
+The import uses the token of that one login. If you sign in to the phone app
+again before the import is complete, the cloud replaces the token. The energy
+service then answers `14005`, and the import stops. The integration does not
+log in again. The import continues at the next restart or reload, and each
+restart or reload signs the phone app out one time.
+
+To see that the import of this start is complete, download diagnostics. Look
+for `state: idle`, `last_error: null` and a value in `last_success`.
+
+> **Login war:** the cloud allows one login per account. A second login with
+> the same account (the phone app, a script, or a second Home Assistant)
+> replaces the token, and the energy service answers `14005`. In the **HA is
+> the primary client** mode, the integration then logs in again (at most one
+> time per run), and this signs the phone app out. Do not use the phone app with the same
+> account during the first import, or give Home Assistant its own account.
+> Refer to [the "login war"](docs/TROUBLESHOOTING.md#2-heat-pump-keeps-dropping-offline-the-login-war).
+
+### Import a date range again
+
+The action `iletcomfort.import_energy_history` reads a date range from the
+cloud again and replaces the stored hours. Use it if the cloud changed values
+in a day that is older than 3 days.
+
+| Field | Description |
+|---|---|
+| `config_entry_id` | The iLetComfort integration entry (Heat pump). |
+| `start` | The first day to import. |
+| `end` | The last day to import. |
+
+Example (**Developer tools → Actions**, YAML mode):
+
+```yaml
+action: iletcomfort.import_energy_history
+data:
+  config_entry_id: <your entry ID>
+  start: "2026-06-01"
+  end: "2026-06-30"
+```
+
+The integration refuses the action when:
+
+- the integration entry is not loaded;
+- the start date is after the end date;
+- the end date is today or later (the hourly update covers today and the
+  2 days before it);
+- the range has more than 366 days;
+- the start date is before the first day of the history in the cloud;
+- the option **Import energy history** is off;
+- the integration is in the phone app coexistence mode;
+- another entry for the same heat pump imports the history;
+- the import stopped after an error of the energy service (refer to the repair
+  issue).
+
+The first call after a start can read the first day of the history from the
+cloud. If this request fails, the action shows "Could not read the first day
+of the energy history from the cloud". After code `3014` or `3114016`, this
+also stops the import.
+
+The action checks the dates, then starts the import in the background. The import
+reads one day every 2 seconds. A range of 366 days takes about 12 minutes. If
+an import is running, the new import starts after it. The action does
+not show errors that occur later. To see them, look at the log and at the
+`energy_history` block in the diagnostics.
+
+### Turn off the import
+
+1. Go to **Settings → Devices & Services → iLetComfort Heat Pump**.
+2. Click **Configure**.
+3. Turn off **Import energy history**.
+
+The stored statistics stay. The integration forgets the import progress. If you turn on the
+option again, the integration imports the full history again and replaces the
+stored hours.
+
+For problems with the import, refer to
+[Energy history import](docs/TROUBLESHOOTING.md#7-energy-history-import).
+
 ## `171H120F` units (KJRH-120F controller, e.g. Rotenso Aquami)
 
 Units whose diagnostics show `sn8` **`171H120F`** report the standard Midea C3
