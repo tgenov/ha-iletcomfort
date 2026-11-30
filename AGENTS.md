@@ -611,6 +611,12 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   ("DHW Active" binary sensor, "Last Energy Update" sensor); other dialects leave it unsupported.
   It depends on the operation mode, so it is not in `REMOVABLE_CAPABILITIES`: after a change to HA
   primary mode the entities are not created again and their registry entries stay (unavailable).
+- **HA-primary push health (#316):** the diagnostics `coordinator.push` block shows `requested`,
+  `wanted`, `running`, the MQTT link flags, seconds since the last push, the certificate expiry and
+  the last start failure (error class and vendor code only, never the message, which can carry a
+  token). A failed HA-primary push start creates the `push_start_failed_<entry_id>` Repair issue
+  (polling continues). A successful start, the toggle off, a dialect without
+  `supports_primary_push`, or an unload removes it. Phone app mode does not create it.
 - **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no write was ever captured for them
   (they sent DHW-OFF before #229 and refuse since). Because they used to be created for every model,
   `entity.async_remove_unsupported` removes exactly the `<code>_boost` / `<code>_mute` registry entries

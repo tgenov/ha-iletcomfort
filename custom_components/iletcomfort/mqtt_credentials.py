@@ -122,6 +122,8 @@ class MqttCredentialRotator(Generic[TTransport]):
         self._active_transport: TTransport | None = None
         self._active_credentials: MaterializedCredentials | None = None
         self._renewal_handle: TimerHandle | None = None
+        # Expiry of the live certificate, for diagnostics only (#316).
+        self._certificate_expires_at: datetime | None = None
         self._renew_lock = asyncio.Lock()
         self._stopped = False
         # Cleanup of executor work that finished after a cancelled start
@@ -139,6 +141,17 @@ class MqttCredentialRotator(Generic[TTransport]):
     @property
     def renewal_handle(self) -> TimerHandle | None:
         return self._renewal_handle
+
+    @property
+    def certificate_expires_at(self) -> datetime | None:
+        """UTC expiry of the live certificate, or None (#316)."""
+        return self._certificate_expires_at
+
+    def _record_expiry(self, certificate_pem: str) -> None:
+        try:
+            self._certificate_expires_at = self._expiry_fn(certificate_pem)
+        except Exception:  # noqa: BLE001 — diagnostics only; renewal logs its own warning
+            self._certificate_expires_at = None
 
     async def async_start(self) -> TTransport:
         """Mint initial credentials, connect transport, and schedule renewal."""
@@ -165,6 +178,7 @@ class MqttCredentialRotator(Generic[TTransport]):
             raise asyncio.CancelledError("MQTT push stopped during broker connect")
         self._active_transport = transport
         self._active_credentials = creds
+        self._record_expiry(cert.certificate_pem)
         self.schedule_renewal(cert.certificate_pem)
         return transport
 
@@ -343,6 +357,7 @@ class MqttCredentialRotator(Generic[TTransport]):
 
             self._active_transport = new_transport
             self._active_credentials = new_creds
+            self._record_expiry(cert.certificate_pem)
 
             # Retire the previous transport only after the replacement is live,
             # without publishing a false disconnect transition.
@@ -367,6 +382,7 @@ class MqttCredentialRotator(Generic[TTransport]):
         self._active_transport = None
         creds = self._active_credentials
         self._active_credentials = None
+        self._certificate_expires_at = None
         try:
             if transport is not None:
                 await self._retire(transport)

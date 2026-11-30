@@ -169,6 +169,9 @@ async def async_get_config_entry_diagnostics(
             "last_energy_update": _isoformat(
                 state.last_energy_update if state is not None else None
             ),
+            # MQTT push health (#316): requested/running, link, certificate
+            # expiry and the last start failure (error class and code only).
+            "push": coordinator.push_diagnostics(),
         },
         "protocol": {
             "resolved_profile": adapter.profile.value,

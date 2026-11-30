@@ -28,6 +28,7 @@ import ssl
 import tempfile
 from asyncio import TimerHandle
 from collections.abc import Callable
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import paho.mqtt.client as mqtt
@@ -359,6 +360,11 @@ class ILetComfortPushClient:
     @property
     def connected(self) -> bool:
         return self._connected
+
+    @property
+    def certificate_expires_at(self) -> datetime | None:
+        """UTC expiry of the live MQTT certificate, for diagnostics (#316)."""
+        return self._rotator.certificate_expires_at
 
     @property
     def _mqtt(self) -> mqtt.Client | None:

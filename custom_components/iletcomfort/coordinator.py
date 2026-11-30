@@ -6,7 +6,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -97,6 +97,8 @@ _LOGGER = logging.getLogger(__name__)
 PRIMARY_PUSH_RETRY_SECONDS = CERT_RENEW_RETRY.total_seconds()
 
 OFFLINE_REPAIR_ID = "device_offline_{entry_id}"
+# HA-primary MQTT push could not start; polling continues (#316).
+PUSH_START_REPAIR_ID = "push_start_failed_{entry_id}"
 
 
 class _ClientFileTokenStore:
@@ -166,7 +168,12 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # never on every poll. A dialect change starts a new attempt at once.
         self._primary_push_failed_adapter: object | None = None
         self._primary_push_retry_at: float | None = None
+        self._primary_push_retry_wall: datetime | None = None
         self._primary_push_warned = False
+        # Last push start failure, for diagnostics only (#316): the error class
+        # and the vendor code. Never the message (it can carry a token).
+        self._push_start_error: dict[str, Any] | None = None
+        self._push_repair_active = False
         self._push_sync_task: asyncio.Task[None] | None = None
         # Set on unload (async_stop_push): no poll that ends later can start
         # push again.
@@ -874,10 +881,58 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             and time.monotonic() < self._primary_push_retry_at
         )
 
+    def _primary_push_applies(self) -> bool:
+        """Return True when HA-primary push is requested and the dialect allows it."""
+        return (
+            self._primary_push_requested
+            and get_adapter(self.sn8).supports_primary_push
+        )
+
+    def _clear_push_start_repair(self) -> None:
+        """Remove the push-start Repair issue and the stored failure (#316)."""
+        self._push_start_error = None
+        self._primary_push_retry_wall = None
+        self._push_repair_active = False
+        ir.async_delete_issue(
+            self.hass, DOMAIN, PUSH_START_REPAIR_ID.format(entry_id=self.entry.entry_id)
+        )
+
+    def push_diagnostics(self) -> dict[str, Any]:
+        """MQTT push health for diagnostics (#316). No token, key or serial."""
+        health = self.health_machine.health
+        last_push = health.last_push_status_at
+        client = self._push_client
+        expires = getattr(client, "certificate_expires_at", None) if client else None
+        return {
+            "requested": self._push_requested,
+            "wanted": self._push_wanted(),
+            "running": client is not None,
+            "mqtt_transport_connected": health.mqtt_transport_connected,
+            "mqtt_status_fresh": health.mqtt_status_fresh,
+            "seconds_since_last_push": (
+                round(time.monotonic() - last_push, 1) if last_push is not None else None
+            ),
+            "certificate_expires_at": (
+                expires.isoformat() if isinstance(expires, datetime) else None
+            ),
+            "last_start_error": (
+                dict(self._push_start_error) if self._push_start_error else None
+            ),
+            "next_start_retry_at": (
+                self._primary_push_retry_wall.isoformat()
+                if self._primary_push_retry_wall is not None
+                else None
+            ),
+        }
+
     async def async_sync_push(self) -> None:
         """Start or stop the MQTT push listener to match the mode and dialect."""
         if self._push_closed:
             return
+        if not self._phone_app and not self._primary_push_applies():
+            # Toggle off, or a dialect without HA-primary push: a Repair from
+            # an earlier failure (also from an earlier run) no longer applies.
+            self._clear_push_start_repair()
         if self._push_wanted():
             await self.async_start_push()
         elif self._push_client is not None and not self._phone_app:
@@ -893,6 +948,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """
         if self._push_closed or not self._primary_push_requested:
             return
+        if self._push_repair_active and not self._primary_push_applies():
+            # The dialect changed away from one with HA-primary push (#316).
+            self._clear_push_start_repair()
         running = self._push_client is not None
         if self._push_wanted() == running:
             return
@@ -929,6 +987,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         try:
             await self._push_client.async_start()
         except Exception as err:  # noqa: BLE001 — push is best-effort
+            self._push_start_error = {
+                "type": type(err).__name__,
+                "code": getattr(err, "code", None),
+            }
             if self._phone_app:
                 _LOGGER.warning(
                     "MQTT push failed to start; phone app mode remains read-only "
@@ -943,11 +1005,28 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             self._primary_push_failed_adapter = None
             self._primary_push_retry_at = None
             self._primary_push_warned = False
+            self._clear_push_start_repair()
 
     def _record_primary_push_failure(self, err: Exception) -> None:
         """Wait an hour before the next HA-primary push start; warn one time."""
         self._primary_push_failed_adapter = get_adapter(self.sn8)
         self._primary_push_retry_at = time.monotonic() + PRIMARY_PUSH_RETRY_SECONDS
+        self._primary_push_retry_wall = dt_util.utcnow() + timedelta(
+            seconds=PRIMARY_PUSH_RETRY_SECONDS
+        )
+        if not self._push_repair_active:
+            self._push_repair_active = True
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                PUSH_START_REPAIR_ID.format(entry_id=self.entry.entry_id),
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="push_start_failed",
+                translation_placeholders={
+                    "appliance_code": mask_identifier(self.appliance_code),
+                },
+            )
         if self._primary_push_warned:
             _LOGGER.debug("MQTT push failed to start again; next try in 1 hour: %s", err)
             return

@@ -23,7 +23,11 @@ from .const import (
     DOMAIN,
     PLATFORMS,
 )
-from .coordinator import OFFLINE_REPAIR_ID, ILetComfortCoordinator
+from .coordinator import (
+    OFFLINE_REPAIR_ID,
+    PUSH_START_REPAIR_ID,
+    ILetComfortCoordinator,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -110,6 +114,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_stop_push()
         ir.async_delete_issue(
             hass, DOMAIN, OFFLINE_REPAIR_ID.format(entry_id=entry.entry_id),
+        )
+        ir.async_delete_issue(
+            hass, DOMAIN, PUSH_START_REPAIR_ID.format(entry_id=entry.entry_id),
         )
         energy_sync.async_delete_repairs(hass, entry.entry_id)
     return unload_ok
