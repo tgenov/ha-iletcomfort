@@ -29,7 +29,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -282,7 +285,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -535,7 +541,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -787,7 +796,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -1039,7 +1051,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -1292,7 +1307,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -1545,7 +1563,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -1824,7 +1845,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -2103,7 +2127,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -2312,7 +2339,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -2521,7 +2551,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -2730,7 +2763,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -2939,7 +2975,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -3255,7 +3294,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -3571,7 +3613,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -3889,7 +3934,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -4207,7 +4255,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -4413,7 +4464,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -4619,7 +4673,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -4826,7 +4883,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -5033,7 +5093,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -5312,7 +5375,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -5591,7 +5657,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -5797,7 +5866,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -6003,7 +6075,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -6282,7 +6357,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -6561,7 +6639,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -6840,7 +6921,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -7119,7 +7203,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -7398,7 +7485,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -7677,7 +7767,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -7995,7 +8088,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -8313,7 +8409,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -8629,7 +8728,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -8945,7 +9047,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -9224,7 +9329,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -9503,7 +9611,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -9804,7 +9915,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -10105,7 +10219,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -10357,7 +10474,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -10609,7 +10729,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -10861,7 +10984,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -11113,7 +11239,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -11365,7 +11494,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -11617,7 +11749,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {
@@ -11870,7 +12005,10 @@
     "seconds_since_last_push": null,
     "certificate_expires_at": null,
     "last_start_error": null,
-    "next_start_retry_at": null
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
    }
   },
   "protocol": {

@@ -61,7 +61,7 @@ from .health import (
     HealthSnapshot,
 )
 from .mqtt import ILetComfortPushClient
-from .mqtt_credentials import CERT_RENEW_RETRY
+from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
 from .protocols.atw import (
     ATW_ECO_SUBTYPE,
     ATW_HMI_PARAMS_SUBTYPE,
@@ -174,6 +174,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # and the vendor code. Never the message (it can carry a token).
         self._push_start_error: dict[str, Any] | None = None
         self._push_repair_active = False
+        # Monotonic time of the last live push frame (#316); a retained 0x04
+        # broker replay does not count. Diagnostics only.
+        self._last_live_push_at: float | None = None
         self._push_sync_task: asyncio.Task[None] | None = None
         # Set on unload (async_stop_push): no poll that ends later can start
         # push again.
@@ -888,6 +891,42 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             and get_adapter(self.sn8).supports_primary_push
         )
 
+    def _raise_push_repair(self) -> None:
+        """Create the push Repair issue once per failure streak (#316)."""
+        if self._push_repair_active:
+            return
+        self._push_repair_active = True
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            PUSH_START_REPAIR_ID.format(entry_id=self.entry.entry_id),
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="push_start_failed",
+            translation_placeholders={
+                "appliance_code": mask_identifier(self.appliance_code),
+            },
+        )
+
+    def _push_certificate_expired(self) -> bool:
+        """Return True when the live MQTT certificate is past its expiry."""
+        expires = getattr(self._push_client, "certificate_expires_at", None)
+        return isinstance(expires, datetime) and expires <= dt_util.utcnow()
+
+    @callback
+    def _on_push_renewal_failed(self) -> None:
+        """A certificate renewal failed (#316).
+
+        Diagnostics show it in every mode. In HA-primary mode an expired
+        certificate means push has stopped until a renewal works, so the push
+        Repair issue is raised. Phone app mode has its own unavailable state
+        and gets no Repair.
+        """
+        if self._phone_app or self._push_client is None:
+            return
+        if self._push_certificate_expired():
+            self._raise_push_repair()
+
     def _clear_push_start_repair(self) -> None:
         """Remove the push-start Repair issue and the stored failure (#316)."""
         self._push_start_error = None
@@ -900,9 +939,19 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
     def push_diagnostics(self) -> dict[str, Any]:
         """MQTT push health for diagnostics (#316). No token, key or serial."""
         health = self.health_machine.health
-        last_push = health.last_push_status_at
+        last_push = self._last_live_push_at
         client = self._push_client
         expires = getattr(client, "certificate_expires_at", None) if client else None
+        renewal_error = getattr(client, "last_renewal_error", None) if client else None
+        renewal_failed_at = (
+            getattr(client, "last_renewal_failed_at", None) if client else None
+        )
+        retry_pending = (
+            client is None
+            and self._primary_push_retry_wall is not None
+            and self._primary_push_retry_at is not None
+            and self._primary_push_failed_adapter is get_adapter(self.sn8)
+        )
         return {
             "requested": self._push_requested,
             "wanted": self._push_wanted(),
@@ -920,7 +969,22 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             ),
             "next_start_retry_at": (
                 self._primary_push_retry_wall.isoformat()
-                if self._primary_push_retry_wall is not None
+                if retry_pending and self._primary_push_retry_wall is not None
+                else None
+            ),
+            # True when the hourly retry time has passed, so the next poll
+            # tries again. False with no pending retry (e.g. a dialect change).
+            "retry_due": bool(
+                retry_pending
+                and self._primary_push_retry_at is not None
+                and time.monotonic() >= self._primary_push_retry_at
+            ),
+            "last_renewal_error": (
+                dict(renewal_error) if isinstance(renewal_error, dict) else None
+            ),
+            "last_renewal_failed_at": (
+                renewal_failed_at.isoformat()
+                if isinstance(renewal_failed_at, datetime)
                 else None
             ),
         }
@@ -983,14 +1047,12 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             on_energy=self._push_energy_threadsafe,
             on_connected_change=self._push_connected_threadsafe,
             get_certificate=self._async_get_push_certificate,
+            on_renewal_failed=self._on_push_renewal_failed,
         )
         try:
             await self._push_client.async_start()
         except Exception as err:  # noqa: BLE001 — push is best-effort
-            self._push_start_error = {
-                "type": type(err).__name__,
-                "code": getattr(err, "code", None),
-            }
+            self._push_start_error = error_summary(err)
             if self._phone_app:
                 _LOGGER.warning(
                     "MQTT push failed to start; phone app mode remains read-only "
@@ -1014,19 +1076,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._primary_push_retry_wall = dt_util.utcnow() + timedelta(
             seconds=PRIMARY_PUSH_RETRY_SECONDS
         )
-        if not self._push_repair_active:
-            self._push_repair_active = True
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                PUSH_START_REPAIR_ID.format(entry_id=self.entry.entry_id),
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="push_start_failed",
-                translation_placeholders={
-                    "appliance_code": mask_identifier(self.appliance_code),
-                },
-            )
+        self._raise_push_repair()
         if self._primary_push_warned:
             _LOGGER.debug("MQTT push failed to start again; next try in 1 hour: %s", err)
             return
@@ -1083,6 +1133,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         A retained frame is a broker replay, not a new frame from the unit:
         its values are applied, but it does not set the receive time.
         """
+        if not retain:
+            self._last_live_push_at = time.monotonic()
         transition = self.health_machine.on_push_energy(
             energy_body,
             sn8=self.sn8,
@@ -1094,6 +1146,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
     def _apply_push_status(self, status: ITSStatus) -> None:
         """Publish a pushed status to entities, reusing the last polled sensors."""
+        self._last_live_push_at = time.monotonic()
         transition, decoded_status = self.health_machine.on_push_status(
             status,
             sn8=self.sn8,
@@ -1153,3 +1206,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             last_update_success=self.last_update_success,
         )
         self._apply_transition(transition)
+        if self._phone_app or self._push_client is None:
+            return
+        if connected:
+            # Push runs again: a Repair from a failed start or renewal is done.
+            if self._push_repair_active:
+                self._clear_push_start_repair()
+        elif self._push_certificate_expired() and getattr(
+            self._push_client, "last_renewal_error", None
+        ):
+            self._raise_push_repair()

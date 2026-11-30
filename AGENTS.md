@@ -612,11 +612,17 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   It depends on the operation mode, so it is not in `REMOVABLE_CAPABILITIES`: after a change to HA
   primary mode the entities are not created again and their registry entries stay (unavailable).
 - **HA-primary push health (#316):** the diagnostics `coordinator.push` block shows `requested`,
-  `wanted`, `running`, the MQTT link flags, seconds since the last push, the certificate expiry and
-  the last start failure (error class and vendor code only, never the message, which can carry a
-  token). A failed HA-primary push start creates the `push_start_failed_<entry_id>` Repair issue
-  (polling continues). A successful start, the toggle off, a dialect without
-  `supports_primary_push`, or an unload removes it. Phone app mode does not create it.
+  `wanted`, `running`, the MQTT link flags, `seconds_since_last_push` (live frames only; a retained
+  `0x04` broker replay does not count), the certificate expiry, the last start failure with
+  `next_start_retry_at` / `retry_due` (None and False when no retry is pending, e.g. after a
+  dialect change), and the last renewal failure (`last_renewal_error`, `last_renewal_failed_at`,
+  cleared by a successful renewal). Errors are `mqtt_credentials.error_summary`: the error class and
+  the vendor code (kept only when `int` or `str`), never the message, which can carry a token.
+  The `push_start_failed_<entry_id>` Repair issue (once per failure streak; polling continues) is
+  raised in HA-primary mode when a push start fails, or when a renewal fails while the certificate
+  has expired (renewal failure or link drop). Push running again (start or reconnect), the toggle
+  off, a dialect without `supports_primary_push`, or an unload removes it. Phone app mode never
+  creates it; a renewal failure there is diagnostics only.
 - **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no write was ever captured for them
   (they sent DHW-OFF before #229 and refuse since). Because they used to be created for every model,
   `entity.async_remove_unsupported` removes exactly the `<code>_boost` / `<code>_mute` registry entries

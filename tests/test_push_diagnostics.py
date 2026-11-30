@@ -235,6 +235,9 @@ async def test_diagnostics_push_block_while_running(hass: HomeAssistant) -> None
         "certificate_expires_at": "2027-01-01T00:00:00+00:00",
         "last_start_error": None,
         "next_start_retry_at": None,
+        "retry_due": False,
+        "last_renewal_error": None,
+        "last_renewal_failed_at": None,
     }
     assert push["seconds_since_last_push"] is not None
     assert 0 <= push["seconds_since_last_push"] < 5
@@ -340,3 +343,244 @@ async def test_rotation_and_poll_reauth_share_one_login() -> None:
     assert logins == 1
     assert cert.certificate_pem == "pem"
     assert polled == "fresh-1"
+
+
+# -- review round (#316) --------------------------------------------------------------
+
+
+def _rotator(
+    *,
+    get_certificate: AsyncMock,
+    connect: AsyncMock | None = None,
+    on_renewal_failed: MagicMock | None = None,
+    expires: datetime = datetime(2027, 1, 1, tzinfo=timezone.utc),
+) -> MqttCredentialRotator[object]:
+    return MqttCredentialRotator(
+        get_certificate=get_certificate,
+        connect=connect or AsyncMock(return_value=object()),
+        retire=AsyncMock(),
+        schedule_later=MagicMock(),
+        trigger_renewal=MagicMock(),
+        materialize=AsyncMock(return_value=MagicMock()),
+        cleanup_credentials=AsyncMock(),
+        expiry_fn=lambda _pem: expires,
+        now_fn=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc),
+        on_renewal_failed=on_renewal_failed,
+    )
+
+
+def _cert() -> AppCert:
+    return AppCert(private_key="k", certificate_pem="pem", endpoint="e", port=8883)
+
+
+async def test_rotator_records_mint_and_connect_renewal_failures() -> None:
+    failed = MagicMock()
+    mint = AsyncMock(return_value=_cert())
+    connect = AsyncMock(return_value=object())
+    rotator = _rotator(get_certificate=mint, connect=connect, on_renewal_failed=failed)
+    await rotator.async_start()
+    assert rotator.last_renewal_error is None
+    assert rotator.last_renewal_failed_at is None
+
+    mint.side_effect = AuthError(f"token {SECRET}", code=14005)
+    assert await rotator.async_renew() is False
+    assert rotator.last_renewal_error == {"type": "AuthError", "code": 14005}
+    assert rotator.last_renewal_failed_at is not None
+    failed.assert_called_once()
+
+    mint.side_effect = None
+    mint.return_value = _cert()
+    connect.side_effect = OSError("broker refused")
+    assert await rotator.async_renew() is False
+    assert rotator.last_renewal_error == {"type": "OSError", "code": None}
+    assert failed.call_count == 2
+
+    connect.side_effect = None
+    assert await rotator.async_renew() is True
+    assert rotator.last_renewal_error is None
+    assert rotator.last_renewal_failed_at is None
+
+
+async def test_error_code_is_kept_only_when_int_or_str() -> None:
+    mint = AsyncMock(return_value=_cert())
+    rotator = _rotator(get_certificate=mint)
+    await rotator.async_start()
+
+    class _Odd(Exception):
+        code = {"token": SECRET}
+
+    mint.side_effect = _Odd("x")
+    await rotator.async_renew()
+    assert rotator.last_renewal_error == {"type": "_Odd", "code": None}
+
+    class _StrCode(Exception):
+        code = "E8"
+
+    mint.side_effect = _StrCode("x")
+    await rotator.async_renew()
+    assert rotator.last_renewal_error == {"type": "_StrCode", "code": "E8"}
+
+
+async def test_start_error_code_is_kept_only_when_int_or_str(hass: HomeAssistant) -> None:
+    class _Odd(Exception):
+        code = object()
+
+    coordinator, _ = _coordinator(hass)
+    with patch(PUSH_CLS) as push_cls:
+        push_cls.return_value.async_start = AsyncMock(side_effect=_Odd("x"))
+        await coordinator.async_sync_push()
+    assert coordinator.push_diagnostics()["last_start_error"] == {"type": "_Odd", "code": None}
+
+
+def _running_client(push_cls: MagicMock, *, expires: datetime) -> MagicMock:
+    client = push_cls.return_value
+    client.async_start = AsyncMock()
+    type(client).certificate_expires_at = PropertyMock(return_value=expires)
+    type(client).last_renewal_error = PropertyMock(
+        return_value={"type": "AuthError", "code": 14005}
+    )
+    type(client).last_renewal_failed_at = PropertyMock(
+        return_value=datetime(2026, 12, 1, tzinfo=timezone.utc)
+    )
+    return client
+
+
+async def test_expired_certificate_and_failed_renewal_raise_repair_until_push_runs(
+    hass: HomeAssistant,
+) -> None:
+    coordinator, entry = _coordinator(hass)
+    past = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    with patch(PUSH_CLS) as push_cls:
+        _running_client(push_cls, expires=past)
+        await coordinator.async_sync_push()
+        coordinator._apply_push_connected(True)
+        assert _issue(hass, entry) is None
+
+        coordinator._on_push_renewal_failed()
+        assert _issue(hass, entry) is not None
+        coordinator._apply_push_connected(True)
+        assert _issue(hass, entry) is None
+
+        # The link drops while the expired certificate cannot be renewed.
+        coordinator._apply_push_connected(False)
+        assert _issue(hass, entry) is not None
+
+
+async def test_failed_renewal_with_valid_certificate_is_diagnostics_only(
+    hass: HomeAssistant,
+) -> None:
+    coordinator, entry = _coordinator(hass)
+    future = datetime.now(timezone.utc) + timedelta(days=5)
+    with patch(PUSH_CLS) as push_cls:
+        _running_client(push_cls, expires=future)
+        await coordinator.async_sync_push()
+        coordinator._on_push_renewal_failed()
+        coordinator._apply_push_connected(False)
+    assert _issue(hass, entry) is None
+
+
+async def test_phone_app_expired_renewal_creates_no_repair(hass: HomeAssistant) -> None:
+    coordinator, entry = _coordinator(hass, OPERATION_MODE_PHONE_APP, push=None)
+    past = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    with patch(PUSH_CLS) as push_cls:
+        _running_client(push_cls, expires=past)
+        await coordinator.async_sync_push()
+        coordinator._on_push_renewal_failed()
+        coordinator._apply_push_connected(False)
+    assert _issue(hass, entry) is None
+    assert coordinator.push_diagnostics()["last_renewal_error"] == {
+        "type": "AuthError",
+        "code": 14005,
+    }
+
+
+async def test_repair_is_created_once_across_hourly_retry_failures(
+    hass: HomeAssistant,
+) -> None:
+    coordinator, _ = _coordinator(hass)
+    now = [1000.0]
+    with (
+        patch(PUSH_CLS) as push_cls,
+        patch(MONOTONIC, side_effect=lambda: now[0]),
+        patch(
+            "custom_components.iletcomfort.coordinator.ir.async_create_issue",
+            wraps=ir.async_create_issue,
+        ) as create,
+    ):
+        push_cls.return_value.async_start = AsyncMock(side_effect=RuntimeError("mint"))
+        await coordinator.async_sync_push()
+        for _ in range(3):
+            now[0] += 3601
+            coordinator.schedule_push_sync()
+            await hass.async_block_till_done()
+        assert push_cls.call_count == 4
+    pushes = [c for c in create.call_args_list if c.kwargs.get("translation_key") == "push_start_failed"]
+    assert len(pushes) == 1
+
+
+async def test_retry_time_shows_due_and_clears_on_dialect_change(
+    hass: HomeAssistant,
+) -> None:
+    coordinator, _ = _coordinator(hass)
+    now = [1000.0]
+    with patch(PUSH_CLS) as push_cls, patch(MONOTONIC, side_effect=lambda: now[0]):
+        push_cls.return_value.async_start = AsyncMock(side_effect=RuntimeError("mint"))
+        await coordinator.async_sync_push()
+        diag = coordinator.push_diagnostics()
+        assert diag["next_start_retry_at"] is not None
+        assert diag["retry_due"] is False
+
+        now[0] += 3601
+        diag = coordinator.push_diagnostics()
+        assert diag["next_start_retry_at"] is not None
+        assert diag["retry_due"] is True
+
+        coordinator.appliance_meta = {"applianceCode": APPLIANCE_CODE, "sn8": "171000AU"}
+        diag = coordinator.push_diagnostics()
+    assert diag["next_start_retry_at"] is None
+    assert diag["retry_due"] is False
+
+
+async def test_retained_energy_frame_does_not_count_as_a_live_push(
+    hass: HomeAssistant,
+) -> None:
+    coordinator, _ = _coordinator(hass)
+    now = [1000.0]
+    with patch(MONOTONIC, side_effect=lambda: now[0]):
+        coordinator._apply_push_energy(bytes([0x04]) + bytes(20), True)
+        assert coordinator.push_diagnostics()["seconds_since_last_push"] is None
+        coordinator._apply_push_energy(bytes([0x04]) + bytes(20), False)
+        now[0] += 12
+        coordinator._apply_push_energy(bytes([0x04]) + bytes(20), True)
+        assert coordinator.push_diagnostics()["seconds_since_last_push"] == 12.0
+
+
+async def test_push_block_golden_while_running_with_renewal_error(
+    hass: HomeAssistant,
+) -> None:
+    """The full push block for one running, recently pushed client (#316)."""
+    coordinator, entry = _coordinator(hass)
+    now = [5000.0]
+    with patch(PUSH_CLS) as push_cls, patch(MONOTONIC, side_effect=lambda: now[0]):
+        _running_client(push_cls, expires=datetime(2027, 1, 1, tzinfo=timezone.utc))
+        await coordinator.async_sync_push()
+        coordinator._apply_push_connected(True)
+        coordinator._apply_push_energy(bytes([0x04]) + bytes(20), False)
+        now[0] += 30
+        result = await async_get_config_entry_diagnostics(hass, entry)
+    push = result["coordinator"]["push"]
+    push.pop("mqtt_status_fresh")
+    assert push == {
+        "requested": True,
+        "wanted": True,
+        "running": True,
+        "mqtt_transport_connected": True,
+        "seconds_since_last_push": 30.0,
+        "certificate_expires_at": "2027-01-01T00:00:00+00:00",
+        "last_start_error": None,
+        "next_start_retry_at": None,
+        "retry_due": False,
+        "last_renewal_error": {"type": "AuthError", "code": 14005},
+        "last_renewal_failed_at": "2026-12-01T00:00:00+00:00",
+    }
+    assert SECRET not in json.dumps(result)

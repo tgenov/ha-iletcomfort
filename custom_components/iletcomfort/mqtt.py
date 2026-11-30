@@ -29,7 +29,7 @@ import tempfile
 from asyncio import TimerHandle
 from collections.abc import Callable
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import paho.mqtt.client as mqtt
 
@@ -336,6 +336,7 @@ class ILetComfortPushClient:
         on_connected_change: ConnectedCallback,
         on_energy: EnergyCallback | None = None,
         get_certificate: CertificateProvider | None = None,
+        on_renewal_failed: Callable[[], None] | None = None,
     ) -> None:
         self._hass = hass
         self._client = client
@@ -355,6 +356,7 @@ class ILetComfortPushClient:
             schedule_later=self._hass.loop.call_later,
             trigger_renewal=self._schedule_renewal_task,
             expiry_fn=lambda pem: certificate_expiry(pem),
+            on_renewal_failed=on_renewal_failed,
         )
 
     @property
@@ -365,6 +367,15 @@ class ILetComfortPushClient:
     def certificate_expires_at(self) -> datetime | None:
         """UTC expiry of the live MQTT certificate, for diagnostics (#316)."""
         return self._rotator.certificate_expires_at
+
+    @property
+    def last_renewal_error(self) -> dict[str, Any] | None:
+        """Class and vendor code of the last failed renewal (#316)."""
+        return self._rotator.last_renewal_error
+
+    @property
+    def last_renewal_failed_at(self) -> datetime | None:
+        return self._rotator.last_renewal_failed_at
 
     @property
     def _mqtt(self) -> mqtt.Client | None:
