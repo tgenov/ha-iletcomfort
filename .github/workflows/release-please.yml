@@ -12,9 +12,27 @@ jobs:
   release-please:
     name: Open / merge release PR
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@v4
+        id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  # A release that release-please makes with GITHUB_TOKEN does not start other
+  # workflows, so the HACS zip is built here. If this job fails, run the
+  # hacs-zip workflow by hand with the tag: a re-run of this workflow does not
+  # create the release again, so it would skip the zip.
+  hacs-zip:
+    name: HACS zip
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/hacs-zip.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
