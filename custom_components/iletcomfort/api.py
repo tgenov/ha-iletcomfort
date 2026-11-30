@@ -456,7 +456,7 @@ class ILetComfortClient(DollinCloudClient):
 
         plan = get_adapter(sn8).plan_status_read()
         return run_read_plan(
-            plan, lambda command: self.send_hex_command(appliance_code, command)
+            plan, lambda command: self.query_hex_command(appliance_code, command)
         )
 
     def query_sensors(
@@ -473,7 +473,7 @@ class ILetComfortClient(DollinCloudClient):
 
         plan = get_adapter(sn8).plan_sensors_read()
         return run_read_plan(
-            plan, lambda command: self.send_hex_command(appliance_code, command)
+            plan, lambda command: self.query_hex_command(appliance_code, command)
         )
 
     def _query_c3_subtype(
@@ -487,7 +487,7 @@ class ILetComfortClient(DollinCloudClient):
     ) -> bytes:
         """Query a C3 extended subtype and validate its response header and length."""
         command = build_c3_query(subtype)
-        response_hex = self.send_hex_command(appliance_code, command)
+        response_hex = self.query_hex_command(appliance_code, command)
         _LOGGER.debug("%s raw response: %s", label, response_hex)
         raw = parse_hex_response(response_hex)
         body_type, body = extract_c3_body(raw)
