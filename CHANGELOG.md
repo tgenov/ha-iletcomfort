@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.41.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.40.0...v0.41.0) (2026-11-30)
+
+
+### Features
+
+* add read-only KJRH-120L2 page dialect ([#272](https://github.com/tgenov/ha-iletcomfort/issues/272)) ([#305](https://github.com/tgenov/ha-iletcomfort/issues/305)) ([f3c5cdf](https://github.com/tgenov/ha-iletcomfort/commit/f3c5cdf14d9a56fb264cd6794cf8c081a5775742))
+
+
+### Bug Fixes
+
+* keep the KJR-86T3 table status when a 0x01 push arrives ([#308](https://github.com/tgenov/ha-iletcomfort/issues/308)) ([#311](https://github.com/tgenov/ha-iletcomfort/issues/311)) ([7b8afee](https://github.com/tgenov/ha-iletcomfort/commit/7b8afee7940331ce5d9adc0cc528b51322e967cd))
+* report IBH running as unknown on KJR-86T3 and KJRH-120L ([#130](https://github.com/tgenov/ha-iletcomfort/issues/130)) ([#307](https://github.com/tgenov/ha-iletcomfort/issues/307)) ([fb98804](https://github.com/tgenov/ha-iletcomfort/commit/fb98804d44936e8168f33421ad647c2b8accdffd))
+* retry a read once on a stale keep-alive connection ([#306](https://github.com/tgenov/ha-iletcomfort/issues/306)) ([#310](https://github.com/tgenov/ha-iletcomfort/issues/310)) ([89889e5](https://github.com/tgenov/ha-iletcomfort/commit/89889e5f5e6a39f25591c3cdf64d7d46afe56b84))
+
 ## [0.40.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.39.0...v0.40.0) (2026-11-30)
 
 
