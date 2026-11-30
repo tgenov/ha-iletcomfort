@@ -535,6 +535,13 @@ class ProtocolAdapter(Protocol):
         the result for the session (``AcquisitionHealthStateMachine``), so the
         source of a TOTAL_INCREASING counter never alternates.
         """
+
+    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+        """Return True when this poll's candidate can no longer change (#344).
+
+        The health machine then latches it at once. A "push" candidate that is
+        not final latches only once a live push energy frame arrived.
+        """
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         """Return the dialect-appropriate climate current temperature."""
 

@@ -475,6 +475,10 @@ class Kjrh120lAdapter:
         self, probe_outcomes: Mapping[int, ProbeOutcome]
     ) -> CounterSource | None:
         return None
+
+    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+        return False
+
     def observed_zone1(self, status: ITSStatus) -> bool:
         # body[8:10] follow the Zone 1 / Zone 2 power state (00 00 while
         # Zone 1 is off), so the coordinator latches one positive frame.

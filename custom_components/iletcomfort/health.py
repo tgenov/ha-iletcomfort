@@ -168,11 +168,14 @@ class AcquisitionHealthStateMachine:
 
         - Latched: keep it until a dialect change or a reload.
         - "poll" (a confirmed polled source): latch.
-        - "push": latch only once a *live* push energy frame arrived this
-          session (``on_push_energy`` latches a pending "push"). A retained
-          broker replay does not count. In HA-primary mode without push no
-          energy frame ever arrives, so a later confirmed polled source can
-          still take over.
+        - A final "push" (``adapter.counter_source_final``: the polled source
+          was rejected and can never be confirmed this session): latch at
+          once, so a retained broker replay on subscribe publishes (#344).
+        - Any other "push" (the polled source was not asked): latch only once
+          a *live* push energy frame arrived this session (``on_push_energy``
+          latches a pending "push"). A retained broker replay does not count.
+          In HA-primary mode without push no energy frame ever arrives, so a
+          later confirmed polled source can still take over.
         - "undecided": keep deciding on the next poll. After
           ``UNDECIDED_POLLS_BEFORE_PUSH`` undecided polls in a row (e.g. the
           polled source keeps failing with timeouts) while live push energy
@@ -195,8 +198,9 @@ class AcquisitionHealthStateMachine:
         else:
             self._undecided_polls = 0
         self._counter_source = candidate
+        final = candidate is not None and adapter.counter_source_final(probe_outcomes)
         self._counter_source_latched = candidate == "poll" or (
-            candidate == "push" and self._live_energy_seen
+            candidate == "push" and (final or self._live_energy_seen)
         )
 
     @property
@@ -602,7 +606,8 @@ class AcquisitionHealthStateMachine:
         ``retained`` is the MQTT retain flag: the frame is a broker replay.
         The coordinator then also passes ``received_at=None``, so the Last
         Energy Update time does not change. A retained frame's values apply,
-        except a counter lower than the counter in use (#334,
+        except a counter lower than the counter in use (#334; the higher of
+        the published and the merged 0x04 counter, #344,
         ``guard_retained_energy_counters``): that counter is kept, so a replay
         of an older frame never lowers a TOTAL_INCREASING sensor. The ignored
         values are logged at DEBUG with the retain flag, as the cause
@@ -647,6 +652,7 @@ class AcquisitionHealthStateMachine:
                 merge_body,
                 total_kwh=cached_state.status.total_kwh,
                 total_thermal_kwh=cached_state.status.total_thermal_kwh,
+                merged=self._atw_energy_notify,
             )
             log_events = tuple(
                 (

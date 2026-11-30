@@ -173,6 +173,7 @@ def guard_retained_energy_counters(
     *,
     total_kwh: float | None,
     total_thermal_kwh: float | None,
+    merged: bytes | None = None,
 ) -> tuple[bytes, tuple[tuple[str, int, float], ...]]:
     """Keep the counters in use when a retained 0x04 frame is lower (#334).
 
@@ -188,12 +189,31 @@ def guard_retained_energy_counters(
     retained post-reset frame first, the old higher value stays until that
     next live frame.
 
+    ``merged`` is the merged 0x04 state (``merge_atw_energy_notify``). The
+    counter in use is the higher of the published counter and its valid
+    merged value (#344): while the counter source is not latched, the 0x04
+    counters are not published, but a replay must still not lower the
+    latest live value that a later "push" latch publishes.
+
     Returns the guarded frame and ``(field, ignored value, value in use)``
     for each ignored counter.
     """
     if len(frame) < ATW_ENERGY_NOTIFY_MIN_LEN or frame[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
         return bytes(frame), ()
-    in_use = {"total_kwh": total_kwh, "total_thermal_kwh": total_thermal_kwh}
+    in_use: dict[str, float | None] = {
+        "total_kwh": total_kwh,
+        "total_thermal_kwh": total_thermal_kwh,
+    }
+    if (
+        merged is not None
+        and len(merged) >= ATW_ENERGY_NOTIFY_MIN_LEN
+        and merged[0] == ATW_ENERGY_NOTIFY_SUBTYPE
+    ):
+        for name, part in _ENERGY_COUNTERS:
+            kept = int.from_bytes(merged[part], "big")
+            current = in_use[name]
+            if valid_energy_counter(kept) and (current is None or kept > current):
+                in_use[name] = kept
     guarded = bytearray(frame)
     ignored: list[tuple[str, int, float]] = []
     for name, part in _ENERGY_COUNTERS:
