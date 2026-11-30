@@ -1232,8 +1232,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             self.client,
             region=self._region,
             appliance_code=self.appliance_code,
-            on_status=self._push_status_threadsafe,
-            on_energy=self._push_energy_threadsafe,
+            on_status=partial(self._push_status_threadsafe, token=token),
+            on_energy=partial(self._push_energy_threadsafe, token=token),
             on_connected_change=partial(self._push_connected_threadsafe, token=token),
             get_certificate=self._async_get_push_certificate,
             on_renewal_failed=self._on_push_renewal_failed,
@@ -1310,25 +1310,52 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             self._push_client = None
             self._track_push_link()
 
-    def _push_status_threadsafe(self, status: ITSStatus) -> None:
+    def _push_status_threadsafe(
+        self, status: ITSStatus, token: object | None = None
+    ) -> None:
         """Marshal a status push from paho's thread onto the event loop."""
-        self.hass.loop.call_soon_threadsafe(self._apply_push_status, status)
+        self.hass.loop.call_soon_threadsafe(self._apply_push_status, status, token)
 
-    def _push_energy_threadsafe(self, energy_body: bytes, retain: bool = False) -> None:
+    def _push_energy_threadsafe(
+        self, energy_body: bytes, retain: bool = False, token: object | None = None
+    ) -> None:
         """Marshal a subtype-0x04 energy push from paho's thread onto the event loop."""
-        self.hass.loop.call_soon_threadsafe(self._apply_push_energy, energy_body, retain)
+        self.hass.loop.call_soon_threadsafe(
+            self._apply_push_energy, energy_body, retain, token
+        )
+
+    def _push_frame_is_current(self, token: object | None, kind: str) -> bool:
+        """Return False for a frame that must be dropped (#346).
+
+        A frame that paho queued before a stop (unload, reload, dialect change
+        or client restart) can run on the loop after it. Drop every frame after
+        ``async_stop_push``, and a frame whose client ``token`` is not the
+        current client's. None is accepted (callers that are not a push
+        client), like ``_apply_push_connected``.
+        """
+        if self._push_closed or (
+            token is not None and token is not self._push_link_token
+        ):
+            _LOGGER.debug("Ignoring an MQTT %s frame from a stopped push client", kind)
+            return False
+        return True
 
     def _push_connected_threadsafe(
         self, connected: bool, token: object | None = None
     ) -> None:
         self.hass.loop.call_soon_threadsafe(self._apply_push_connected, connected, token)
 
-    def _apply_push_energy(self, energy_body: bytes, retain: bool = False) -> None:
+    def _apply_push_energy(
+        self, energy_body: bytes, retain: bool = False, token: object | None = None
+    ) -> None:
         """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).
 
         A retained frame is a broker replay, not a new frame from the unit:
-        its values are applied, but it does not set the receive time.
+        its values are applied, but it does not set the receive time. A frame
+        from a stopped client is dropped (#346).
         """
+        if not self._push_frame_is_current(token, "energy"):
+            return
         if not retain:
             self._last_live_push_at = time.monotonic()
         transition = self.health_machine.on_push_energy(
@@ -1342,8 +1369,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         )
         self._apply_transition(transition)
 
-    def _apply_push_status(self, status: ITSStatus) -> None:
-        """Publish a pushed status to entities, reusing the last polled sensors."""
+    def _apply_push_status(self, status: ITSStatus, token: object | None = None) -> None:
+        """Publish a pushed status to entities, reusing the last polled sensors.
+
+        A frame from a stopped client is dropped (#346).
+        """
+        if not self._push_frame_is_current(token, "status"):
+            return
         self._last_live_push_at = time.monotonic()
         transition, decoded_status = self.health_machine.on_push_status(
             status,

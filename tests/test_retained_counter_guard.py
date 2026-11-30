@@ -314,6 +314,7 @@ async def test_coordinator_passes_the_retain_flag(hass: HomeAssistant) -> None:
     coordinator.hass = hass
     coordinator.data = None  # type: ignore[assignment]
     coordinator.appliance_meta = {"sn8": ATW_SN8}
+    coordinator._push_closed = False  # no __init__: push is not stopped
     with (
         patch.object(
             AcquisitionHealthStateMachine, "on_push_energy", autospec=True

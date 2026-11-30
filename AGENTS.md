@@ -710,8 +710,11 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
     live frame only when a flag changes, so **the flags can read unknown for hours after a long
     outage, by design**: a stale "on" would be a wrong current state. A poll in between keeps them
     unknown.
-  - Link events carry a token of the client that sent them; an event from a stopped client is
-    dropped. `coordinator.entity_capabilities` is cached per data snapshot, `sn8` and view context,
+  - Status, energy and link events carry a token of the client that sent them; an event from a
+    stopped client is dropped (#346). A frame that paho queued before a stop (unload, reload,
+    dialect change, client restart) can run on the loop after it, so `_apply_push_status` /
+    `_apply_push_energy` also drop every frame after `async_stop_push`, in both operation modes.
+    `coordinator.entity_capabilities` is cached per data snapshot, `sn8` and view context,
     because every entity's `available` reads it.
   - Only the push-only data follows it: the ATW `push_operation` capability (DHW Active, Last
     Energy Update) and the new `EntityCapabilities.ibh_running` (ATW only; IBH comes only from

@@ -533,3 +533,122 @@ async def test_long_outage_and_reconnect_through_the_client_callbacks(
     on_energy(_ibh_energy_frame(), False)  # type: ignore[operator]
     await hass.async_block_till_done()
     assert coordinator.data.ibh_running is True
+
+
+# -- Frames from a stopped push client (#346) ----------------------------------------
+
+
+def _pushed_status() -> ITSStatus:
+    return ITSStatus(raw_body=_frame("0x01"))
+
+
+def _push_effects(coordinator: ILetComfortCoordinator) -> tuple[object, ...]:
+    """Everything a status or energy frame can change on the coordinator."""
+    return (
+        coordinator.data,
+        coordinator.health_snapshot,
+        coordinator._last_live_push_at,
+        coordinator.atw_energy_notify,
+    )
+
+
+async def _queue_frames_then(
+    hass: HomeAssistant, coordinator: ILetComfortCoordinator, stop: str
+) -> tuple[tuple[object, ...], tuple[object, ...]]:
+    """Queue a status and an energy frame, stop push, then let the loop run them.
+
+    The client callbacks queue with ``call_soon_threadsafe``; the stop does
+    not yield to the loop (the fake client stops at once), so the frames run
+    after the stop, as when paho delivers them just before an unload.
+    """
+    captured, fake = _start_real_client(coordinator)
+    with fake:
+        await coordinator.async_start_push()
+    captured["on_connected_change"](True)  # type: ignore[operator]
+    await hass.async_block_till_done()
+
+    captured["on_status"](_pushed_status())  # type: ignore[operator]
+    captured["on_energy"](_ibh_energy_frame(), False)  # type: ignore[operator]
+    if stop == "client":
+        await coordinator._async_stop_push_client()
+    else:
+        await coordinator.async_stop_push()
+    before = _push_effects(coordinator)
+    await hass.async_block_till_done()
+    return before, _push_effects(coordinator)
+
+
+async def test_frames_queued_before_a_client_stop_are_dropped(
+    hass: HomeAssistant,
+) -> None:
+    """A dialect change or client restart stops the client (#346)."""
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    before, after = await _queue_frames_then(hass, coordinator, "client")
+    assert after == before
+    assert coordinator.data.ibh_running is None
+
+
+async def test_frames_queued_before_unload_are_dropped(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    before, after = await _queue_frames_then(hass, coordinator, "unload")
+    assert after == before
+    assert coordinator.data.ibh_running is None
+
+
+async def test_frames_queued_before_unload_are_dropped_in_phone_app_mode(
+    hass: HomeAssistant,
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_PHONE_APP)
+    before, after = await _queue_frames_then(hass, coordinator, "unload")
+    assert after == before
+    assert coordinator.data.ibh_running is None
+
+
+async def test_frames_from_an_old_client_are_dropped_after_a_restart(
+    hass: HomeAssistant,
+) -> None:
+    """A frame from the stopped client must not count for the new client."""
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    old, fake = _start_real_client(coordinator)
+    with fake:
+        await coordinator.async_start_push()
+    await coordinator._async_stop_push_client()
+    new, fake = _start_real_client(coordinator)
+    with fake:
+        await coordinator.async_start_push()
+    new["on_connected_change"](True)  # type: ignore[operator]
+    await hass.async_block_till_done()
+
+    before = _push_effects(coordinator)
+    old["on_status"](_pushed_status())  # type: ignore[operator]
+    old["on_energy"](_ibh_energy_frame(), False)  # type: ignore[operator]
+    await hass.async_block_till_done()
+    assert _push_effects(coordinator) == before
+
+    new["on_energy"](_ibh_energy_frame(), False)  # type: ignore[operator]
+    await hass.async_block_till_done()
+    assert coordinator.data.ibh_running is True
+
+
+@pytest.mark.parametrize("mode", [OPERATION_MODE_HA_PRIMARY, OPERATION_MODE_PHONE_APP])
+async def test_frames_from_the_current_client_still_apply(
+    hass: HomeAssistant, mode: str
+) -> None:
+    coordinator = _coordinator(hass, mode)
+    captured, fake = _start_real_client(coordinator)
+    with fake:
+        await coordinator.async_start_push()
+    captured["on_connected_change"](True)  # type: ignore[operator]
+    await hass.async_block_till_done()
+    data = coordinator.data
+
+    captured["on_status"](_pushed_status())  # type: ignore[operator]
+    await hass.async_block_till_done()
+    assert coordinator.data is not data
+    assert coordinator.health_snapshot.last_push_status_at is not None
+    assert coordinator.health_snapshot.mqtt_status_fresh is True
+    assert coordinator._last_live_push_at is not None
+
+    captured["on_energy"](_ibh_energy_frame(), False)  # type: ignore[operator]
+    await hass.async_block_till_done()
+    assert coordinator.data.ibh_running is True
