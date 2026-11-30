@@ -20,6 +20,7 @@ from .atw import AtwAdapter
 from .base import HeatPumpState, ProtocolAdapter, profile_climate_temp_bounds
 from .kjr86t3 import Kjr86t3Adapter
 from .kjrh120l import Kjrh120lAdapter
+from .kjrh120l2 import Kjrh120l2Adapter
 from .probes import OptionalProbe
 from .profile import ModelProfile, appliance_sn8, resolve_profile, sn8_from_serial
 from .read import ReadPlan, run_read_plan
@@ -50,6 +51,7 @@ _ADAPTERS: dict[ModelProfile, ProtocolAdapter] = {
     ModelProfile.ATW: AtwAdapter(),
     ModelProfile.KJRH120L: Kjrh120lAdapter(),
     ModelProfile.KJR86T3: Kjr86t3Adapter(),
+    ModelProfile.KJRH120L2: Kjrh120l2Adapter(),
 }
 
 
@@ -133,6 +135,7 @@ __all__ = [
     "HeatPumpState",
     "Kjr86t3Adapter",
     "Kjrh120lAdapter",
+    "Kjrh120l2Adapter",
     "OptionalProbe",
     "ProtocolAdapter",
     "ReadPlan",

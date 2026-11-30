@@ -199,10 +199,10 @@ def test_resolve_profile_kjrh120l_sn8():
     assert resolve_profile(KJRH120L_SN8) is ModelProfile.KJRH120L
 
 
-def test_known_unconfirmed_kjrh120l2_sn8_falls_back_to_standard():
-    """The known 120L2 model remains on the safe default until hardware data exists."""
+def test_kjrh120l2_sn8_selects_the_read_only_page_dialect():
+    """The 120L2 answers page queries, not the C3 0x01 query (#272)."""
     assert KJRH120L2_SN8 == "17100007"
-    assert resolve_profile(KJRH120L2_SN8) is ModelProfile.STANDARD
+    assert resolve_profile(KJRH120L2_SN8) is ModelProfile.KJRH120L2
 
 
 # ---------------------------------------------------------------------------
@@ -755,6 +755,7 @@ def test_kjrh120l_profile_applied_to_status_object():
     assert kjrh.set_temperature == 60
     assert kjrh.error_code == 0
     assert kjrh.comp_running is None
+    assert kjrh.ibh_running is None
     assert kjrh.total_kwh is None
     assert kjrh.comp_frq is None
     assert kjrh.box_bottom_temp is None

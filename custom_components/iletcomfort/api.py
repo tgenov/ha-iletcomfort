@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     # ``dataclasses.fields`` / ``protocols.flatten_status`` for introspection.
     from .protocols.atw import AtwFeatureStatus
     from .protocols.kjrh120l import Kjrh120lStatus
+    from .protocols.kjrh120l2 import Kjrh120l2Status
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -171,7 +172,8 @@ class ITSStatus:
     force_heat_valid: bool = False
     sterilize_valid: bool = False
     comp_running: bool | None = False
-    # None (unknown) on dialects that have no IBH signal in this frame (ATW).
+    # None (unknown) on dialects that have no IBH signal in their frames
+    # (ATW, KJRH-120L, KJR-86T3).
     ibh_running: bool | None = False
     sterilize_running: bool = False
     status_flags_raw: int = 0
@@ -213,6 +215,9 @@ class ITSStatus:
     # Standard Midea C3 basic status when an ATW (sn8 171H120F) status frame
     # matches that layout; None otherwise.
     c3_basic: C3BasicStatus | None = None
+    # KJRH-120L2 (sn8 17100007) page 0x2010 / 0x2F12 fields for diagnostics
+    # (#272); None on other dialects.
+    kjrh120l2: Kjrh120l2Status | None = None
     raw_body: bytes = field(default_factory=bytes, repr=False)
 
 
@@ -461,7 +466,7 @@ class ILetComfortClient(DollinCloudClient):
 
         ``sn8`` selects the dialect's read plan: standard/ATW/AQUAPURA query
         subtype 0x02, KJRH-120L uses the short ``ffff020202ff`` form, and
-        KJR-86T3 reads tables 1000 + 900.
+        KJR-86T3 reads tables 1000 + 900, and KJRH-120L2 reads page 0x2F10.
         """
         # Imported lazily to avoid a circular import (protocols imports api).
         from .protocols import get_adapter, run_read_plan

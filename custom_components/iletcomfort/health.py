@@ -383,6 +383,13 @@ class AcquisitionHealthStateMachine:
                 status,
             )
 
+        if not adapter.accepts_status_push:
+            # The dialect does not use the 0x01 layout (#272): keep the polled
+            # state and its receive time; only the MQTT link health changes.
+            return (
+                AcquisitionTransition(health=self._health, watchdog_action=watchdog),
+                cached_state.status,
+            )
         if received_at is not None:
             self._status_received_at = received_at
             self._status_source = "push"

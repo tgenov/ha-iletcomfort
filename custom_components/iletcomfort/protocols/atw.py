@@ -954,10 +954,12 @@ class AtwAdapter:
     # 171H120F sends no periodic 0x01 status, only sporadic 0x04 change
     # notifications (#129), so availability follows the MQTT link alone.
     periodic_status_push = False
+    accepts_status_push = True
     accepts_energy_notify = True
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True
     latches_zone1_capability = False
+    polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
         return build_c3_query(subtype)

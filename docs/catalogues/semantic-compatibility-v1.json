@@ -112,7 +112,7 @@
     {
       "sn8": "17100007",
       "model": "KJRH-120L2",
-      "local_profile": "STANDARD",
+      "local_profile": "KJRH120L2",
       "regions": ["US"],
       "bundle": {
         "status": "available",
@@ -128,12 +128,12 @@
       "constraints": [],
       "parser_probe": {"encode": "untested", "decode": "untested"},
       "parser_endpoint": {"status": "unresolved", "base_url": null, "encode_path": null, "decode_path": null},
-      "evidence": ["bundle_fetch", "static_extraction"],
+      "evidence": ["bundle_fetch", "static_extraction", "local_capture"],
       "notes": [
-        "Known catalogue model with no hardware-confirmed decode profile.",
-        "It intentionally defaults to STANDARD and is not assumed equivalent to other 0xC3 models."
+        "Hardware page reads (pages 0x2010, 0x2F10, 0x2F12) from one unit select a read-only local profile (#272); writes are refused.",
+        "It is not assumed equivalent to other 0xC3 models."
       ],
-      "related_issues": [47, 59]
+      "related_issues": [47, 59, 272]
     }
   ]
 }

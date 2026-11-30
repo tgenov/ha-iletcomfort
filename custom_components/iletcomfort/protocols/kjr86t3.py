@@ -194,6 +194,8 @@ def decode_kjr86t3_status(
     status.error_code = 0
     # No compressor signal has been mapped from these tables: unknown, not off.
     status.comp_running = None
+    # No IBH signal is mapped from these tables either: unknown, not False (#130).
+    status.ibh_running = None
 
     # Status mode 1 ("Heat") projects to HVAC heat, so a powered DHW unit reads
     # on; the controller's own mode byte (0x40 = Eco) is not a C3 mode.
@@ -291,9 +293,12 @@ class Kjr86t3Adapter:
     profile = ModelProfile.KJR86T3
     # No standard 0x01 push has been seen from this controller.
     periodic_status_push = False
+    # Gap: a pushed 0x01 frame would replace the table status; none is seen.
+    accepts_status_push = True
     accepts_energy_notify = False
     offers_c3_basic_control = False
     latches_zone1_capability = False
+    polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
         return build_c3_query(subtype)
