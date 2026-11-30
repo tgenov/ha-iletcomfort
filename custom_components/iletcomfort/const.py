@@ -30,6 +30,13 @@ DEFAULT_SCAN_INTERVAL = 60
 # instead of being re-read from the current frame.
 CONF_KJRH120L_ZONE1_CAPABLE = "kjrh120l_zone1_capable"
 
+# HA-primary mode with MQTT push (#314, #347): the latched session energy
+# counter source, kept across restarts so a restart cannot switch the source
+# and lower a TOTAL_INCREASING counter. A dict {"source": "poll" | "push",
+# "final": bool, "dialect": <dialect label>}. Cleared on a dialect change and
+# when the operation mode or the HA-primary push option changes.
+CONF_COUNTER_SOURCE = "counter_source"
+
 # --- Operation modes / MQTT real-time push (issue #55) ---------------------
 # Legacy v0.9-v0.11 option. True migrates at runtime to phone-app mode and is
 # removed the next time the options form is saved.

@@ -293,8 +293,9 @@ class AcquisitionHealthStateMachine:
     ) -> None:
         """Latch the session energy counter source from this poll (#314).
 
-        The rules are in :func:`resolve_counter_source`. A restart decides
-        again and can pick the other source; both are the unit's own counters.
+        The rules are in :func:`resolve_counter_source`. In combined mode the
+        coordinator stores the latched source and restores it after a restart
+        (:meth:`on_counter_source_restored`, #347).
         """
         if isinstance(self._counter_source, Latched):
             return
@@ -337,6 +338,24 @@ class AcquisitionHealthStateMachine:
     def health(self) -> HealthSnapshot:
         """Current immutable health projection."""
         return self._health
+
+    def on_counter_source_restored(
+        self, source: LatchedSource, *, final: bool
+    ) -> AcquisitionTransition:
+        """Restore a counter source that an earlier run latched (#347).
+
+        The coordinator keeps the latched source in ``entry.data`` and passes
+        it here once the dialect is known and matches. The source is latched
+        at once, with ``final`` as stored, so a restart cannot switch to the
+        other source. HA-primary mode only; a source that is already latched
+        this session stays.
+        """
+        state = self._counter_source
+        if self._regular_polling and not isinstance(state, Latched):
+            self._counter_source = Latched(
+                source=source, final=final, polls=state.polls, live_seen=state.live_seen
+            )
+        return AcquisitionTransition(health=self._health)
 
     @property
     def counter_source_state(self) -> CounterSourceState:

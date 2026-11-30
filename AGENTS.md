@@ -171,7 +171,8 @@ user to do hard work — re-read the whole thread and check the new signal again
     time never moves back, and the polled `0x05` is reconciled with its Silent bit.
   - **Counter source, one per unit and session:** `counter_source_candidate(probe_outcomes)` (ATW:
     `atw_counter_source_candidate`, from this poll's `0x10` `ProbeOutcome`) proposes, and the
-    health machine latches until a dialect change or reload. The session state is one sealed,
+    health machine latches until a dialect change (and keeps it across restarts, see "Persisted
+    counter source" below). The session state is one sealed,
     immutable value (#347): `health.Undecided(candidate, polls, live_seen)` or
     `health.Latched(source, final, polls, live_seen)`; the pure `health.resolve_counter_source`
     (after a poll) and `health.observe_live_energy` (after a live `0x04`) are the only transitions:
@@ -190,8 +191,22 @@ user to do hard work — re-read the whole thread and check the new signal again
     (`ProtocolAdapter.counter_source_final`), so on such a unit (#129) the retained replay on
     subscribe publishes at once. Phone app mode passes no
     context and keeps the rule before #314 (the newest `0x04` counters win). An invalid or short optional reply
-    before any valid one disables that probe for the session, like an `ApiError`. A restart can
-    pick the other source; both are the unit's own counters.
+    before any valid one disables that probe for the session, like an `ApiError`.
+  - **Persisted counter source (#347):** in combined mode the coordinator stores the latched source
+    per appliance in `entry.data[CONF_COUNTER_SOURCE]` (`{"source", "final", "dialect"}`, the
+    dialect is `protocols.dialect_label(sn8)`), written only on a change (the update listener does
+    not reload on a data-only change, as for `CONF_KJRH120L_ZONE1_CAPABLE`). Each poll, after
+    `on_profile_check`, `_restore_counter_source` restores it with
+    `health.on_counter_source_restored` as `Latched` (final as stored), so a restart cannot switch
+    the source and lower a counter. While `sn8` is unknown (STANDARD default) nothing is restored
+    or cleared; a known `sn8` of another dialect, or a record that is not valid, clears it. Setup
+    clears it when the entry is not in combined mode (phone app mode, push option off, kill
+    switch), so turning the push option off and on (each reloads) or changing the operation mode
+    resets it; that is the user's reset. Phone app mode and plain HA-primary mode never store it.
+    **Decision:** a stored `push` stays `push` when `0x10` starts to work later (one source, no
+    drop), and a stored `poll` stays `poll` when `0x10` stops working (the counters then read
+    unknown, never another source's value). A restored `push` publishes the retained `0x04`
+    replay on subscribe at once (the guard still applies), as a rejected `0x10` already did.
   - **Reused frames:** when `0x10` is confirmed and a poll does not ask for it (its `0x02` was not a
     template), the coordinator reuses the last (serial-masked) `0x10` and `0x0A` frames as
     `reused_subtypes`, in HA-primary mode only: counters (and run hours) only, never live

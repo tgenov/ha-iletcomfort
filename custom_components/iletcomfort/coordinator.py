@@ -38,6 +38,7 @@ from . import const
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_C3_BASIC_CONTROL,
+    CONF_COUNTER_SOURCE,
     CONF_ENABLE_MQTT_PUSH,
     CONF_HA_PRIMARY_PUSH,
     CONF_KJRH120L_ZONE1_CAPABLE,
@@ -60,6 +61,7 @@ from .health import (
     AcquisitionHealthStateMachine,
     AcquisitionTransition,
     HealthSnapshot,
+    Latched,
     MergeSnapshot,
 )
 from .mqtt import ILetComfortPushClient
@@ -238,6 +240,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._requested_subtypes: set[int] = set()
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
+        if not self._stores_counter_source and CONF_COUNTER_SOURCE in entry.data:
+            # The operation mode or the push option changed (each change
+            # reloads the entry): a stored source no longer applies (#347).
+            self._clear_stored_counter_source()
 
     @property
     def health_snapshot(self) -> HealthSnapshot:
@@ -545,6 +551,73 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             data={**self.entry.data, CONF_KJRH120L_ZONE1_CAPABLE: True},
         )
 
+    @property
+    def _stores_counter_source(self) -> bool:
+        """The latched counter source is kept in entry.data (#347).
+
+        Only in HA-primary mode with push requested (combined mode, #314):
+        phone app mode and plain HA-primary mode never store it.
+        """
+        return not self._phone_app and self._primary_push_requested
+
+    def _clear_stored_counter_source(self) -> None:
+        data = {**self.entry.data}
+        data.pop(CONF_COUNTER_SOURCE, None)
+        self.hass.config_entries.async_update_entry(self.entry, data=data)
+
+    def _restore_counter_source(self) -> None:
+        """Restore a stored counter source once the dialect is known (#347).
+
+        While ``sn8`` is unknown (the STANDARD default) nothing changes: that
+        is no proof of a dialect change. A known ``sn8`` of another dialect,
+        or a record that is not valid, clears the stored source.
+        """
+        stored = self.entry.data.get(CONF_COUNTER_SOURCE)
+        if stored is None or not self._stores_counter_source:
+            return
+        sn8 = self.sn8
+        if sn8 is None:
+            return
+        source = stored.get("source") if isinstance(stored, dict) else None
+        final = stored.get("final") if isinstance(stored, dict) else None
+        if (
+            source not in ("poll", "push")
+            or not isinstance(final, bool)
+            or stored.get("dialect") != dialect_label(sn8)
+        ):
+            _LOGGER.debug("Clearing the stored energy counter source (dialect changed)")
+            self._clear_stored_counter_source()
+            return
+        self._apply_transition(
+            self.health_machine.on_counter_source_restored(
+                "poll" if source == "poll" else "push", final=final
+            ),
+            publish=False,
+        )
+
+    def _store_counter_source(self) -> None:
+        """Keep a newly latched counter source in entry.data (#347).
+
+        Written only on a change; the entry update listener does not reload
+        for a data-only change (as for the KJRH-120L Zone 1 latch).
+        """
+        if not self._stores_counter_source:
+            return
+        state = self.health_machine.counter_source_state
+        sn8 = self.sn8
+        if not isinstance(state, Latched) or sn8 is None:
+            return
+        record = {
+            "source": state.source,
+            "final": state.final,
+            "dialect": dialect_label(sn8),
+        }
+        if self.entry.data.get(CONF_COUNTER_SOURCE) == record:
+            return
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, CONF_COUNTER_SOURCE: record}
+        )
+
     async def _async_update_data(self) -> HeatPumpState:
         """Fetch status and sensors from the heat pump."""
         try:
@@ -638,6 +711,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             ),
             publish=False,
         )
+        self._restore_counter_source()
         cached: HeatPumpState | None = self.data
         sn8 = self.sn8
 
@@ -780,6 +854,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             reused_subtypes=frozenset(reused_subtypes),
         )
         self._apply_transition(transition, publish=False)
+        self._store_counter_source()
         assert transition.state is not None
         # The dialect can settle or change on any poll: start or stop
         # HA-primary push to match (#313). No-op unless the owner enabled it.
@@ -1398,6 +1473,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             observed_at=dt_util.utcnow(),
         )
         self._apply_transition(transition)
+        self._store_counter_source()
 
     def _apply_push_status(self, status: ITSStatus, token: object | None = None) -> None:
         """Publish a pushed status to entities, reusing the last polled sensors.
