@@ -144,7 +144,8 @@ def test_status_decode() -> None:
     assert status.t5s_def == 55.0
     assert status.set_temperature == 55
     assert status.total_kwh == 532.36
-    assert status.error_code == 0
+    # No fault field is mapped in the tables: unknown, not 0 (#319).
+    assert status.error_code is None
     assert status.mute_valid is False
     # Not exposed by this controller: unknown rather than a fake 0/False.
     assert status.comp_running is None

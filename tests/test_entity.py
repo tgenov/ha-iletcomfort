@@ -98,7 +98,9 @@ def test_odu_current_sensor_exists_and_reads_scaled_amps(hass: HomeAssistant):
     assert sensor.extra_state_attributes is None
 
 
-def _error_code_sensor(hass: HomeAssistant, error_code: int) -> ILetComfortSensor:
+def _error_code_sensor(
+    hass: HomeAssistant, error_code: int | None
+) -> ILetComfortSensor:
     """Build the existing numeric error-code sensor with a selected code."""
     coord = _coordinator(hass)
     coord.data.status.error_code = error_code
@@ -145,3 +147,32 @@ def test_zero_error_code_has_no_fault_attributes(hass: HomeAssistant):
 
     assert sensor.native_value == 0
     assert sensor.extra_state_attributes == {}
+
+
+def _error_binary_sensor(
+    hass: HomeAssistant, error_code: int | None
+) -> ILetComfortBinarySensor:
+    """Build the Error binary sensor with a selected code."""
+    coord = _coordinator(hass)
+    coord.data.status.error_code = error_code
+    desc = next(d for d in BINARY_SENSOR_DESCRIPTIONS if d.key == "error")
+    return ILetComfortBinarySensor(coord, desc)
+
+
+def test_unknown_error_code_sensor_reads_unknown(hass: HomeAssistant):
+    """A dialect with no fault field reports unknown, not 0 (#319)."""
+    sensor = _error_code_sensor(hass, None)
+
+    assert sensor.native_value is None
+    assert sensor.extra_state_attributes == {}
+
+
+def test_error_binary_sensor_is_unknown_when_code_is_unknown(hass: HomeAssistant):
+    """The Error binary sensor does not show OK for an unknown code (#319)."""
+    assert _error_binary_sensor(hass, None).is_on is None
+
+
+def test_error_binary_sensor_follows_a_decoded_code(hass: HomeAssistant):
+    """A decoded code keeps the OK / problem state."""
+    assert _error_binary_sensor(hass, 0).is_on is False
+    assert _error_binary_sensor(hass, 69).is_on is True

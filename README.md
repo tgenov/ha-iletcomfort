@@ -153,6 +153,8 @@ not known if every unit sends a frame for each fault. Some faults, such as E8,
 clear without help after about 5 minutes, so the fault can show for a short
 time only. Limit: when the unit is in **Auto** mode, the status frame does not
 match the decoded layout, and the error code shows `0`.
+On KJRH-120L, KJR-86T3 and KJRH-120L2 controllers, no fault field is known
+yet, so **Error Code** and **Error** show unknown (#319).
 
 **How old is a value?** The **Last Status Update** diagnostic sensor (all
 models) shows when the last status frame arrived. Its `source` attribute is
