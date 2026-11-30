@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -29,6 +30,13 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
+from .energy_sync import (
+    SYNC_STATES,
+    EnergyHistorySync,
+    is_import_owner,
+    sensor_attributes,
+    sync_state,
+)
 from .entity import build_device_info
 from .error_codes import ERROR_CODES
 from .protocols import HeatPumpState
@@ -235,6 +243,22 @@ async def async_setup_entry(
         ILetComfortSensor(coordinator, description)
         for description in SENSOR_DESCRIPTIONS
     )
+    # Only when the entry has an energy-history sync (the label rule is set,
+    # the option is on and the region has energy hosts, #275) and imports for
+    # its appliance. A duplicate entry has the same unique IDs; HA sets up
+    # entries concurrently, so it could win them and hide the owner's state.
+    # When the option
+    # is turned off later, the entities are not created again. Their registry
+    # entries stay (unavailable), because a removal of option-dependent
+    # entities deletes the user's customisations (AGENTS.md §4).
+    sync = coordinator.energy_sync
+    if sync is not None and is_import_owner(hass, entry):
+        async_add_entities(
+            [
+                ILetComfortEnergyHistoryStatusSensor(coordinator, sync),
+                ILetComfortEnergyHistoryLastSuccessSensor(coordinator, sync),
+            ]
+        )
 
 
 class ILetComfortSensor(CoordinatorEntity[ILetComfortCoordinator], SensorEntity):
@@ -268,3 +292,73 @@ class ILetComfortSensor(CoordinatorEntity[ILetComfortCoordinator], SensorEntity)
             return None
         error_code = self.native_value
         return ERROR_CODES.get(error_code, {}).copy()
+
+
+class _EnergyHistorySensor(SensorEntity):
+    """Base of the energy-history diagnostic sensors (#275).
+
+    The state comes from the sync, not from the coordinator: the sync pushes
+    each change (``EnergyHistorySync.async_add_listener``). There is no
+    polling, and a failed device poll does not make these sensors unavailable.
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _key: str
+
+    def __init__(self, coordinator: ILetComfortCoordinator, sync: EnergyHistorySync) -> None:
+        self._sync = sync
+        self._attr_translation_key = self._key
+        self._attr_unique_id = f"{coordinator.appliance_code}_{self._key}"
+        self._attr_device_info = build_device_info(coordinator)
+
+    async def async_added_to_hass(self) -> None:
+        """Listen to the status changes of the sync."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._sync.async_add_listener(self.async_write_ha_state))
+
+
+class ILetComfortEnergyHistoryStatusSensor(_EnergyHistorySensor):
+    """State of the energy-history import: one of ``SYNC_STATES``."""
+
+    _key = "energy_history_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(SYNC_STATES)
+    # The backfill saves its progress once per day (up to MAX_BACKFILL_DAYS),
+    # and each save updates the attributes. Keep them out of the history.
+    _unrecorded_attributes = frozenset(
+        {
+            "last_backfill_day",
+            "skipped_days",
+            "host",
+            "reason",
+            "schedule",
+            "last_error_kind",
+            "last_error_code",
+        }
+    )
+    _attr_icon = "mdi:database-clock-outline"
+
+    @property
+    def native_value(self) -> str:
+        return sync_state(self._sync.status)
+
+    @property
+    def extra_state_attributes(  # pyright: ignore[reportIncompatibleVariableOverride]
+        self,
+    ) -> dict[str, Any]:
+        """Dates, counts, codes and the host only: no energy value, serial or token."""
+        return sensor_attributes(self._sync, self._sync.entry)
+
+
+class ILetComfortEnergyHistoryLastSuccessSensor(_EnergyHistorySensor):
+    """Time of the last sync run without an error. Unknown until the first one."""
+
+    _key = "energy_history_last_success"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:database-check-outline"
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self._sync.status.last_success

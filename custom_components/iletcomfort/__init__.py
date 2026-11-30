@@ -36,12 +36,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Build the sync before the platforms, so that the sensor platform can add
+    # the energy-history sensors (#275), and start it after them.
+    sync = energy_sync.async_build_entry_sync(hass, entry, coordinator)
+    coordinator.energy_sync = sync
+    forwarded = False
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        forwarded = True
+    finally:
+        if sync is not None and not forwarded:
+            # Also on cancellation: close the energy client of a sync that
+            # never started.
+            coordinator.energy_sync = None
+            await sync.async_stop()
 
     # After the setup login: in phone app mode this is the only sync (#278).
-    coordinator.energy_sync = await energy_sync.async_setup_entry_sync(
-        hass, entry, coordinator,
-    )
+    if sync is not None:
+        await sync.async_start()
     return True
 
 

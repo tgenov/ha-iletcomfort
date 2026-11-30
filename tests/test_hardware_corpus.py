@@ -49,7 +49,11 @@ from custom_components.iletcomfort.select import (
     ILetComfortKjrh120lModeSelect,
     ILetComfortMuteSelect,
 )
-from custom_components.iletcomfort.sensor import SENSOR_DESCRIPTIONS
+from custom_components.iletcomfort.sensor import (
+    SENSOR_DESCRIPTIONS,
+    ILetComfortEnergyHistoryLastSuccessSensor,
+    ILetComfortEnergyHistoryStatusSensor,
+)
 from custom_components.iletcomfort.switch import (
     ILetComfortBoostSwitch,
     ILetComfortKjrh120lDhwPowerSwitch,
@@ -279,6 +283,17 @@ def test_platform_unique_id_stability_contract() -> None:
     assert (
         ILetComfortKjrh120lDhwPowerSwitch(coord).unique_id
         == "APPL123_kjrh120l_dhw_power"
+    )
+    # Energy-history diagnostic sensors (#275): created only when the entry
+    # has an energy-history sync.
+    sync = MagicMock()
+    assert (
+        ILetComfortEnergyHistoryStatusSensor(coord, sync).unique_id
+        == "APPL123_energy_history_status"
+    )
+    assert (
+        ILetComfortEnergyHistoryLastSuccessSensor(coord, sync).unique_id
+        == "APPL123_energy_history_last_success"
     )
 
 
