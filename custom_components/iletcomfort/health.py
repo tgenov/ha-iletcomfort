@@ -16,7 +16,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from .api import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
 from .const import DEFAULT_OPERATION_MODE, MQTT_STATUS_STALE_AFTER
@@ -105,6 +105,103 @@ class MergeSnapshot:
     energy_flags_stale: bool = False
 
 
+# A latched session counter source (#314): the polled subtype or the push.
+LatchedSource = Literal["poll", "push"]
+
+
+@dataclass(frozen=True)
+class Undecided:
+    """The session counter source is not latched yet (#314, #347).
+
+    - ``candidate``: the dialect's last proposal (``"poll"`` never stays
+      here, it latches at once): ``"push"`` (waits for a live 0x04 frame),
+      ``"undecided"``, or None before the first decision (and always in
+      phone app mode, and on dialects without a counter source).
+    - ``polls``: undecided polls in a row.
+    - ``live_seen``: a live (not retained) push energy frame arrived.
+    """
+
+    candidate: CounterSource | None = None
+    polls: int = 0
+    live_seen: bool = False
+
+
+@dataclass(frozen=True)
+class Latched:
+    """The session counter source is latched (#314, #344, #347).
+
+    Only a latched source reaches the overlay. ``final`` is True when the
+    dialect said the polled-source probe is decided (ATW: a confirmed 0x10
+    gives "poll", a rejected 0x10 gives "push"). ``polls`` keeps the
+    undecided-poll count at the latch; ``live_seen`` still follows live
+    push energy frames.
+    """
+
+    source: LatchedSource
+    final: bool = False
+    polls: int = 0
+    live_seen: bool = False
+
+
+# One sealed state for the session counter source (#347): replaces four
+# independent fields, so an impossible combination (for example a latched
+# "undecided", or "final" without a latch) cannot be represented.
+CounterSourceState: TypeAlias = Undecided | Latched
+
+
+def resolve_counter_source(
+    state: CounterSourceState,
+    candidate: CounterSource | None,
+    *,
+    final: bool,
+) -> CounterSourceState:
+    """Return the counter-source state after a poll decision (#314). Pure.
+
+    - Latched: keep it until a dialect change or a reload.
+    - "poll" (a confirmed polled source): latch.
+    - A final "push" (the polled source was rejected and can never be
+      confirmed this session): latch at once, so a retained broker replay on
+      subscribe publishes (#344).
+    - Any other "push" (the polled source was not asked): latch only once a
+      *live* push energy frame arrived this session
+      (:func:`observe_live_energy`). A retained broker replay does not count.
+    - "undecided": keep deciding on the next poll. After
+      ``UNDECIDED_POLLS_BEFORE_PUSH`` undecided polls in a row while live
+      push energy frames arrive, take "push" and latch it.
+
+    ``final`` is the dialect's ``counter_source_final`` for this poll; it is
+    used only for a non-None candidate.
+    """
+    if isinstance(state, Latched):
+        return state
+    polls = state.polls
+    if candidate == "undecided":
+        polls += 1
+        if polls >= UNDECIDED_POLLS_BEFORE_PUSH and state.live_seen:
+            candidate = "push"
+    else:
+        polls = 0
+    final = candidate is not None and final
+    if candidate == "poll" or (candidate == "push" and (final or state.live_seen)):
+        return Latched(
+            source=candidate, final=final, polls=polls, live_seen=state.live_seen
+        )
+    return Undecided(candidate=candidate, polls=polls, live_seen=state.live_seen)
+
+
+def observe_live_energy(state: CounterSourceState) -> CounterSourceState:
+    """Return the state after a live push energy frame (#314). Pure.
+
+    A pending "push" candidate latches (not final: the polled source was not
+    rejected). A retained broker replay must not call this.
+    """
+    if isinstance(state, Latched):
+        return replace(state, live_seen=True)
+    if state.candidate == "push":
+        return Latched(source="push", final=False, polls=state.polls, live_seen=True)
+    return replace(state, live_seen=True)
+
+
 @dataclass(frozen=True)
 class AcquisitionTransition:
     """Immutable transition returned by :class:`AcquisitionHealthStateMachine`.
@@ -152,20 +249,10 @@ class AcquisitionHealthStateMachine:
         self._last_energy_frame: bytes | None = None
         self._pending_push_status: tuple[ITSStatus, datetime] | None = None
         # HA-primary mode (#314): the session energy counter source, latched
-        # so it never alternates, and the optional subtypes the last poll
-        # reused without asking again (counters only).
-        self._counter_source: CounterSource | None = None
-        self._counter_source_latched = False
-        # The dialect said the candidate cannot change this session, because
-        # the 0x10 outcome is decided: confirmed gives "poll", rejected gives
-        # "push" (#345, diagnostics only; the latch decision is in
-        # _resolve_counter_source).
-        self._counter_source_final = False
+        # so it never alternates (one sealed state, #347), and the optional
+        # subtypes the last poll reused without asking again (counters only).
+        self._counter_source: CounterSourceState = Undecided()
         self._reused_subtypes: frozenset[int] = frozenset()
-        # A live (not retained) push energy frame arrived this session, and
-        # how many polls in a row the counter source stayed undecided.
-        self._live_energy_seen = False
-        self._undecided_polls = 0
         # The last retained-frame counter guard (#334): field names and when.
         self._energy_counter_guard: (
             tuple[tuple[str, ...], datetime | None] | None
@@ -187,10 +274,9 @@ class AcquisitionHealthStateMachine:
         """
         if not self._regular_polling:
             return None
+        state = self._counter_source
         source: CounterSource = (
-            self._counter_source
-            if self._counter_source_latched and self._counter_source is not None
-            else "undecided"
+            state.source if isinstance(state, Latched) else "undecided"
         )
         return OverlayContext(
             regular_polling=True,
@@ -204,42 +290,17 @@ class AcquisitionHealthStateMachine:
     ) -> None:
         """Latch the session energy counter source from this poll (#314).
 
-        - Latched: keep it until a dialect change or a reload.
-        - "poll" (a confirmed polled source): latch.
-        - A final "push" (``adapter.counter_source_final``: the polled source
-          was rejected and can never be confirmed this session): latch at
-          once, so a retained broker replay on subscribe publishes (#344).
-        - Any other "push" (the polled source was not asked): latch only once
-          a *live* push energy frame arrived this session (``on_push_energy``
-          latches a pending "push"). A retained broker replay does not count.
-          In HA-primary mode without push no energy frame ever arrives, so a
-          later confirmed polled source can still take over.
-        - "undecided": keep deciding on the next poll. After
-          ``UNDECIDED_POLLS_BEFORE_PUSH`` undecided polls in a row (e.g. the
-          polled source keeps failing with timeouts) while live push energy
-          frames arrive, take "push" and latch it, so the counters do not
-          stay hidden for the whole session.
-
-        A restart decides again and can pick the other source; both are the
-        unit's own counters.
+        The rules are in :func:`resolve_counter_source`. A restart decides
+        again and can pick the other source; both are the unit's own counters.
         """
-        if self._counter_source_latched:
+        if isinstance(self._counter_source, Latched):
             return
         candidate = adapter.counter_source_candidate(probe_outcomes)
-        if candidate == "undecided":
-            self._undecided_polls += 1
-            if (
-                self._undecided_polls >= UNDECIDED_POLLS_BEFORE_PUSH
-                and self._live_energy_seen
-            ):
-                candidate = "push"
-        else:
-            self._undecided_polls = 0
-        self._counter_source = candidate
-        final = candidate is not None and adapter.counter_source_final(probe_outcomes)
-        self._counter_source_final = final
-        self._counter_source_latched = candidate == "poll" or (
-            candidate == "push" and (final or self._live_energy_seen)
+        self._counter_source = resolve_counter_source(
+            self._counter_source,
+            candidate,
+            final=candidate is not None
+            and adapter.counter_source_final(probe_outcomes),
         )
 
     @property
@@ -275,14 +336,21 @@ class AcquisitionHealthStateMachine:
         return self._health
 
     @property
+    def counter_source_state(self) -> CounterSourceState:
+        """The session counter-source state (#347)."""
+        return self._counter_source
+
+    @property
     def merge_snapshot(self) -> MergeSnapshot:
         """Current immutable poll/push merge projection (#345)."""
+        state = self._counter_source
+        latched = isinstance(state, Latched)
         return MergeSnapshot(
-            counter_source=self._counter_source,
-            counter_source_latched=self._counter_source_latched,
-            counter_source_final=self._counter_source_final,
-            undecided_polls=self._undecided_polls,
-            live_energy_seen=self._live_energy_seen,
+            counter_source=state.source if isinstance(state, Latched) else state.candidate,
+            counter_source_latched=latched,
+            counter_source_final=state.final if isinstance(state, Latched) else False,
+            undecided_polls=state.polls,
+            live_energy_seen=state.live_seen,
             reused_subtypes=tuple(sorted(self._reused_subtypes)),
             energy_flags_stale=self._energy_flags_stale,
         )
@@ -325,12 +393,8 @@ class AcquisitionHealthStateMachine:
         self._atw_energy_notify = None
         self._last_energy_frame = None
         self._pending_push_status = None
-        self._counter_source = None
-        self._counter_source_latched = False
-        self._counter_source_final = False
+        self._counter_source = Undecided()
         self._reused_subtypes = frozenset()
-        self._live_energy_seen = False
-        self._undecided_polls = 0
         self._energy_counter_guard = None
         self._energy_flags_stale = False
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
@@ -695,12 +759,12 @@ class AcquisitionHealthStateMachine:
         if received_at is not None:
             # A live frame (not a retained broker replay): the push source
             # delivers, so a pending "push" latches (#314).
-            self._live_energy_seen = True
-            if self._counter_source == "push":
-                self._counter_source_latched = True
+            self._counter_source = observe_live_energy(self._counter_source)
         merge_body = bytes(energy_body)
         log_events: tuple[tuple[int, str], ...] = ()
-        if retained and self._counter_source != "poll":
+        source_state = self._counter_source
+        latched_poll = isinstance(source_state, Latched) and source_state.source == "poll"
+        if retained and not latched_poll:
             merge_body, ignored = guard_retained_energy_counters(
                 merge_body,
                 total_kwh=cached_state.status.total_kwh,
@@ -801,11 +865,17 @@ class AcquisitionHealthStateMachine:
 __all__ = [
     "AcquisitionHealthStateMachine",
     "AcquisitionTransition",
+    "CounterSourceState",
     "HealthSnapshot",
+    "Latched",
+    "LatchedSource",
     "MergeSnapshot",
     "OFFLINE_REPAIR_THRESHOLD",
     "QueryKind",
     "RepairAction",
     "SUSTAINED_FAILURE_THRESHOLD",
+    "Undecided",
     "WatchdogAction",
+    "observe_live_energy",
+    "resolve_counter_source",
 ]

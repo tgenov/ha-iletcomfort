@@ -171,7 +171,10 @@ user to do hard work — re-read the whole thread and check the new signal again
     time never moves back, and the polled `0x05` is reconciled with its Silent bit.
   - **Counter source, one per unit and session:** `counter_source_candidate(probe_outcomes)` (ATW:
     `atw_counter_source_candidate`, from this poll's `0x10` `ProbeOutcome`) proposes, and the
-    health machine latches (`_resolve_counter_source`) until a dialect change or reload:
+    health machine latches until a dialect change or reload. The session state is one sealed,
+    immutable value (#347): `health.Undecided(candidate, polls, live_seen)` or
+    `health.Latched(source, final, polls, live_seen)`; the pure `health.resolve_counter_source`
+    (after a poll) and `health.observe_live_energy` (after a live `0x04`) are the only transitions:
 
     | `0x10` probe after this poll | candidate | latched |
     |---|---|---|
