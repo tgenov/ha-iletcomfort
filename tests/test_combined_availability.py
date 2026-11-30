@@ -1,0 +1,274 @@
+"""Availability in HA-primary mode with MQTT push (#315, epic #312).
+
+- Overall availability follows polling only.
+- An MQTT outage (or push not running) makes only the push-only data
+  unavailable: DHW Active, Last Energy Update and, on ATW, IBH Running.
+- A push never makes entities available again after a failed poll.
+- Pushes never move the poll timer.
+- Phone app mode is unchanged.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+import json
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import UpdateFailed
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from custom_components.iletcomfort import const
+from custom_components.iletcomfort.api import ITSSensors, ITSStatus
+from custom_components.iletcomfort.binary_sensor import (
+    BINARY_SENSOR_DESCRIPTIONS,
+    PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS,
+    ILetComfortBinarySensor,
+)
+from custom_components.iletcomfort.const import (
+    CONF_APPLIANCE_CODE,
+    CONF_HA_PRIMARY_PUSH,
+    CONF_OPERATION_MODE,
+    CONF_REGION,
+    DOMAIN,
+    OPERATION_MODE_HA_PRIMARY,
+    OPERATION_MODE_PHONE_APP,
+    REGION_US,
+)
+from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
+from custom_components.iletcomfort.protocols import get_adapter
+from custom_components.iletcomfort.sensor import (
+    PUSH_DATA_AGE_SENSOR_DESCRIPTIONS,
+    ILetComfortSensor,
+)
+from tests.snapshot_helpers import make_state
+
+ATW_SN8 = "171H120F"
+_CORPUS = {
+    case["id"]: case
+    for case in json.loads(
+        (Path(__file__).parent / "corpus" / "atw_171H120F.json").read_text()
+    )
+}
+HYUNDAI = "atw_hyundai_25byte_e8_fault_push_issue129"
+
+
+def _frame(subtype: str) -> bytes:
+    return bytes.fromhex(_CORPUS[HYUNDAI]["frames"][subtype].replace(",", ""))
+
+
+@pytest.fixture(autouse=True)
+def _primary_push_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The feature is hidden until epic #312 is done (#317 flips it)."""
+    monkeypatch.setattr(const, "PRIMARY_PUSH_AVAILABLE", True)
+
+
+def _coordinator(
+    hass: HomeAssistant, mode: str, *, push: bool = True, sn8: str = ATW_SN8
+) -> ILetComfortCoordinator:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="HP",
+        unique_id=f"user@example.com:APPL1:{mode}:{push}:{sn8}",
+        data={
+            CONF_EMAIL: "user@example.com",
+            CONF_PASSWORD: "secret",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        options={CONF_OPERATION_MODE: mode, CONF_HA_PRIMARY_PUSH: push},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    coordinator = ILetComfortCoordinator(hass, entry)
+    coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": sn8}
+    status = get_adapter(sn8).decode_status(ITSStatus(raw_body=_frame("0x01")))
+    coordinator.async_set_updated_data(make_state(status, ITSSensors(), sn8=sn8))
+    return coordinator
+
+
+def _running(coordinator: ILetComfortCoordinator, *, connected: bool) -> None:
+    """Pretend the push client runs, with the MQTT link up or down."""
+    coordinator._push_client = MagicMock()
+    coordinator._apply_push_connected(connected)
+
+
+def _entities(coordinator: ILetComfortCoordinator) -> dict[str, object]:
+    ibh = next(d for d in BINARY_SENSOR_DESCRIPTIONS if d.key == "ibh_running")
+    error = next(d for d in BINARY_SENSOR_DESCRIPTIONS if d.key == "error")
+    return {
+        "ibh": ILetComfortBinarySensor(coordinator, ibh),
+        "error": ILetComfortBinarySensor(coordinator, error),
+        "dhw_active": ILetComfortBinarySensor(
+            coordinator, PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS[0]
+        ),
+        "last_energy": ILetComfortSensor(coordinator, PUSH_DATA_AGE_SENSOR_DESCRIPTIONS[0]),
+    }
+
+
+def _available(coordinator: ILetComfortCoordinator) -> dict[str, bool]:
+    return {name: entity.available for name, entity in _entities(coordinator).items()}  # type: ignore[attr-defined]
+
+
+# -- MQTT outage in combined mode ----------------------------------------------------
+
+
+async def test_mqtt_disconnect_makes_only_push_data_unavailable(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    assert _available(coordinator) == {
+        "ibh": True, "error": True, "dhw_active": True, "last_energy": True
+    }
+
+    with patch.object(coordinator, "async_set_update_error") as set_error:
+        coordinator._apply_push_connected(False)
+    set_error.assert_not_called()
+
+    assert coordinator.last_update_success is True
+    assert _available(coordinator) == {
+        "ibh": False, "error": True, "dhw_active": False, "last_energy": False
+    }
+
+
+async def test_reconnect_restores_the_push_data(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=False)
+    listener = MagicMock()
+    coordinator.async_add_listener(listener)
+    coordinator._apply_push_connected(True)
+    listener.assert_called()  # entities re-evaluate availability
+    assert _available(coordinator) == {
+        "ibh": True, "error": True, "dhw_active": True, "last_energy": True
+    }
+
+
+async def test_push_not_running_makes_push_data_unavailable(hass: HomeAssistant) -> None:
+    """Toggle on, but the client did not start (failed start, retry pending)."""
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    assert coordinator._push_client is None
+    assert _available(coordinator)["dhw_active"] is False
+    assert _available(coordinator)["ibh"] is False
+    assert _available(coordinator)["error"] is True
+
+
+async def test_disconnect_notifies_listeners(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    listener = MagicMock()
+    coordinator.async_add_listener(listener)
+    coordinator._apply_push_connected(False)
+    listener.assert_called()
+
+
+async def test_plain_ha_primary_keeps_ibh_available(hass: HomeAssistant) -> None:
+    """Without the push option nothing changes (IBH stays unknown, available)."""
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY, push=False)
+    assert coordinator.entity_capabilities.ibh_running.available is True
+    assert not coordinator.entity_capabilities.push_operation.exists
+
+
+async def test_other_dialects_keep_ibh_available(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY, sn8="171000AU")
+    assert coordinator.entity_capabilities.ibh_running.available is True
+
+
+# -- a push never hides a failed poll --------------------------------------------------
+
+
+async def test_a_push_after_a_failed_poll_keeps_entities_unavailable(
+    hass: HomeAssistant,
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    coordinator.async_set_update_error(UpdateFailed("poll failed"))
+    assert coordinator.last_update_success is False
+
+    energy = bytearray(_frame("0x04"))
+    energy[1] = 0x10
+    coordinator._apply_push_energy(bytes(energy))
+    coordinator._apply_push_status(ITSStatus(raw_body=_frame("0x01")))
+
+    assert coordinator.last_update_success is False
+    assert not any(_available(coordinator).values())
+    # The pushed data is kept for when the poll recovers.
+    assert coordinator.data.ibh_running is True
+
+
+async def test_a_push_after_a_good_poll_updates_entities(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    listener = MagicMock()
+    coordinator.async_add_listener(listener)
+    energy = bytearray(_frame("0x04"))
+    energy[1] = 0x10
+    coordinator._apply_push_energy(bytes(energy))
+    listener.assert_called()
+    assert coordinator.last_update_success is True
+    assert coordinator.data.ibh_running is True
+
+
+async def test_a_retained_replay_does_not_change_last_energy_update(
+    hass: HomeAssistant,
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    coordinator._apply_push_energy(_frame("0x04"))
+    first = coordinator.data.last_energy_update
+    assert first is not None
+    coordinator._apply_push_energy(_frame("0x04"), retain=True)
+    assert coordinator.data.last_energy_update == first
+
+
+# -- pushes never move the poll timer --------------------------------------------------
+
+
+async def test_frequent_pushes_do_not_starve_the_poll(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    polls = 0
+
+    async def _fake_update() -> object:
+        nonlocal polls
+        polls += 1
+        return coordinator.data
+
+    coordinator._async_update_data = _fake_update  # type: ignore[method-assign]
+    unsub = coordinator.async_add_listener(MagicMock())  # starts the schedule
+    # A push every 20 s for 5 minutes; the poll interval is 60 s.
+    for _ in range(15):
+        freezer.tick(timedelta(seconds=20))
+        coordinator._apply_push_energy(_frame("0x04"))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    unsub()
+    assert polls >= 4
+
+
+# -- phone app mode is unchanged --------------------------------------------------------
+
+
+async def test_phone_app_disconnect_still_marks_everything_unavailable(
+    hass: HomeAssistant,
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_PHONE_APP)
+    _running(coordinator, connected=True)
+    coordinator._apply_push_connected(False)
+    assert coordinator.last_update_success is False
+
+
+async def test_phone_app_push_still_restores_success(hass: HomeAssistant) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_PHONE_APP)
+    _running(coordinator, connected=True)
+    coordinator.async_set_update_error(UpdateFailed("x"))
+    coordinator._apply_push_energy(_frame("0x04"))
+    assert coordinator.last_update_success is True
+    assert coordinator.view_context.push_live is True

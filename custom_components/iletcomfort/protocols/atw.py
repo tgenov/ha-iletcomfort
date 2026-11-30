@@ -1205,11 +1205,16 @@ class AtwAdapter:
                 exists=fast_dhw, possible=c3_possible, available=control, writable=fast_dhw
             ),
             # The 0x04 push is the only source; it arrives only while the
-            # session listens for MQTT push frames (#129).
+            # session listens for MQTT push frames (#129). In HA-primary mode
+            # an MQTT outage makes only this data unavailable (#315).
             push_operation=EntitySupport(
                 exists=ctx.receives_push,
                 possible=ctx.receives_push,
-                available=ctx.receives_push,
+                available=ctx.receives_push and ctx.push_live,
+            ),
+            # On ATW only the 0x04 push carries the IBH bit (#129, #315).
+            ibh_running=EntitySupport(
+                exists=True, possible=True, available=ctx.push_live
             ),
         )
 

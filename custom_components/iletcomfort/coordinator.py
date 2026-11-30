@@ -368,6 +368,21 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             # it (#312). "Requested", not "running": while sn8 is unknown the
             # push-only entities must stay possible (see ViewContext).
             receives_push=self._push_requested,
+            push_live=self._push_data_live,
+        )
+
+    @property
+    def _push_data_live(self) -> bool:
+        """False while requested HA-primary push data cannot arrive (#315).
+
+        True in phone app mode (an MQTT outage there makes every entity
+        unavailable) and when HA-primary push is not requested.
+        """
+        if self._phone_app or not self._primary_push_requested:
+            return True
+        return (
+            self._push_client is not None
+            and self.health_snapshot.mqtt_transport_connected is True
         )
 
     @property
@@ -470,7 +485,24 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             if transition.update_error is not None:
                 self.async_set_update_error(UpdateFailed(transition.update_error))
             elif transition.publish_state and transition.state is not None:
-                self.async_set_updated_data(transition.state)
+                if self._phone_app:
+                    # Push is the only source: a push restores availability.
+                    self.async_set_updated_data(transition.state)
+                else:
+                    self._publish_without_poll_success(transition.state)
+
+    def _publish_without_poll_success(self, state: HeatPumpState) -> None:
+        """Publish push data in HA-primary mode (#315).
+
+        ``async_set_updated_data`` would set ``last_update_success`` to True,
+        which hides a failed poll, and reschedule the next poll, so pushes
+        less than one interval apart would stop polling. Here only the data
+        and the entities change: availability and the poll schedule stay
+        with polling. After a failed poll the entities stay unavailable, and
+        the pushed data is kept for when the poll recovers.
+        """
+        self.data = state
+        self.async_update_listeners()
 
     async def _poll(self) -> HeatPumpState:
         """Run the actual polling calls in the executor."""
@@ -1268,6 +1300,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             last_update_success=self.last_update_success,
         )
         self._apply_transition(transition)
+        if not self._phone_app:
+            # Only the push-only entities follow the link in HA-primary mode
+            # (#315): let them re-check their availability.
+            self.async_update_listeners()
         if self._phone_app or self._push_client is None:
             return
         if connected:

@@ -18,7 +18,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
 from .entity import async_add_supported, build_device_info
-from .protocols import HeatPumpState
+from .protocols import EntityCapabilities, EntitySupport, HeatPumpState
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -26,6 +26,8 @@ class ILetComfortBinarySensorDescription(BinarySensorEntityDescription):
     """Describe an iLetComfort binary sensor."""
 
     is_on_fn: Callable[[HeatPumpState], bool | None]
+    # The dialect projection that backs the entity's data, if any (#315).
+    support_fn: Callable[[EntityCapabilities], EntitySupport] | None = None
 
 
 BINARY_SENSOR_DESCRIPTIONS: tuple[ILetComfortBinarySensorDescription, ...] = (
@@ -36,12 +38,15 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[ILetComfortBinarySensorDescription, ...] = (
         is_on_fn=lambda state: state.compressor_running,
     ),
     # On 171H120F (ATW) units only the MQTT 0x04 push carries the IBH bit, so
-    # the state is unknown until a push arrives (phone app mode, #129).
+    # the state is unknown until a push arrives (phone app mode, #129). In
+    # HA-primary mode with push it is unavailable while push data cannot
+    # arrive (#315); other dialects keep it available.
     ILetComfortBinarySensorDescription(
         key="ibh_running",
         name="IBH Running",
         device_class=BinarySensorDeviceClass.RUNNING,
         is_on_fn=lambda state: state.ibh_running,
+        support_fn=lambda caps: caps.ibh_running,
     ),
     ILetComfortBinarySensorDescription(
         key="error",
@@ -62,6 +67,7 @@ PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS: tuple[
         device_class=BinarySensorDeviceClass.RUNNING,
         icon="mdi:water-boiler",
         is_on_fn=lambda state: state.dhw_active,
+        support_fn=lambda caps: caps.push_operation,
     ),
 )
 
@@ -106,6 +112,14 @@ class ILetComfortBinarySensor(
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.appliance_code}_{description.key}"
         self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def available(self) -> bool:
+        support_fn = self.entity_description.support_fn
+        return super().available and (
+            support_fn is None
+            or support_fn(self.coordinator.entity_capabilities).available
+        )
 
     @property
     def is_on(self) -> bool | None:
