@@ -13,6 +13,7 @@ the pure ``AcquisitionHealthStateMachine`` with real ``171H120F`` frames:
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import random
 import json
 from pathlib import Path
 
@@ -713,29 +714,320 @@ def test_three_undecided_polls_with_live_0x04_latch_push() -> None:
     assert state.status.total_kwh == 7000
 
 
+def _push_retained(
+    sm: AcquisitionHealthStateMachine, cached: HeatPumpState, body: bytes
+) -> HeatPumpState:
+    """Apply a retained 0x04 broker replay (the coordinator passes no time)."""
+    transition = sm.on_push_energy(
+        body, sn8=ATW_SN8, now=0.0, cached_state=cached, received_at=None, retained=True
+    )
+    assert transition.state is not None
+    return transition.state
+
+
+def _counters(state: HeatPumpState) -> tuple[float | None, float | None]:
+    return state.status.total_kwh, state.status.total_thermal_kwh
+
+
 def test_a_retained_0x04_replay_never_latches_push() -> None:
+    """Every published counter value, not only the last one (#344)."""
     sm = _machine()
     never_asked = ProbeOutcome(supported=None, requested=False)
     state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=never_asked)
-    replay = _energy_frame(total_kwh=7000, thermal_kwh=9000, flags=0, outdoor=2)
-    transition = sm.on_push_energy(
-        replay, sn8=ATW_SN8, now=0.0, cached_state=state, received_at=None
-    )
-    assert transition.state is not None
+    seen = [_counters(state)]
+    replay = _energy_frame(total_kwh=7000, thermal_kwh=30000, flags=0x10, outdoor=2)
+    state = _push_retained(sm, state, replay)
+    seen.append(_counters(state))
+    assert state.ibh_running is True  # the replay's flags still apply
     state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=True)
-    # Not latched by the replay: the confirmed 0x10 becomes the source.
-    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    seen.append(_counters(state))
+    # Not latched by the replay: the confirmed 0x10 becomes the source, and the
+    # unlatched "push" candidate never published the replay's counters.
+    assert seen == [(None, None), (None, None), (NORDIS_0x10_TOTAL_KWH, 24312)]
 
     undecided = ProbeOutcome(supported=None, requested=True)
     sm2 = _machine()
     state = _poll(sm2, NORDIS, received_at=_T0, with_0x10=False, unit_params=undecided)
-    sm2.on_push_energy(replay, sn8=ATW_SN8, now=0.0, cached_state=state, received_at=None)
+    seen = [_counters(state)]
+    state = _push_retained(sm2, state, replay)
+    seen.append(_counters(state))
     for n in (1, 2, 3):
         state = _poll(
             sm2, NORDIS, received_at=_T0 + timedelta(seconds=60 * n), with_0x10=False,
             unit_params=undecided,
         )
-    assert state.status.total_kwh is None  # a replay does not count as live
+        seen.append(_counters(state))
+    assert seen == [(None, None)] * 5  # a replay does not count as live
+
+
+# -- #344: only a latched counter source reaches the overlay ------------------------
+
+
+def test_unlatched_push_candidate_publishes_no_counters_before_0x10_is_confirmed() -> None:
+    """The #344 sequence: a not-asked poll, a replay, then a confirmed 0x10."""
+    sm = _machine()
+    never_asked = ProbeOutcome(supported=None, requested=False)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=never_asked)
+    seen = [_counters(state)]
+    replay = _energy_frame(total_kwh=7000, thermal_kwh=30000, flags=0, outdoor=2)
+    state = _push_retained(sm, state, replay)
+    seen.append(_counters(state))
+    state = _push_status(sm, state, _frame(NORDIS, "0x01"), _T0 + timedelta(seconds=20))
+    seen.append(_counters(state))
+    # A cache-fallback poll (no status answer) that again did not ask for 0x10.
+    state = _poll(sm, NORDIS, received_at=None, with_0x10=False, unit_params=never_asked)
+    seen.append(_counters(state))
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=120), with_0x10=True)
+    seen.append(_counters(state))
+    state = _push_status(sm, state, _frame(NORDIS, "0x01"), _T0 + timedelta(seconds=130))
+    seen.append(_counters(state))
+
+    assert seen == [(None, None)] * 4 + [(NORDIS_0x10_TOTAL_KWH, 24312)] * 2
+
+
+def test_a_pushed_status_that_wins_the_poll_uses_only_the_latched_source() -> None:
+    """The pending-push win path builds with the same (latched) context."""
+    sm = _machine()
+    never_asked = ProbeOutcome(supported=None, requested=False)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=never_asked)
+    state = _push_retained(
+        sm, state, _energy_frame(total_kwh=7000, thermal_kwh=30000, flags=0, outdoor=2)
+    )
+    seen = [_counters(state)]
+    # A push newer than the next poll's status answer wins in on_poll_complete.
+    state = _push_status(sm, state, _frame(NORDIS, "0x01"), _T0 + timedelta(seconds=61))
+    seen.append(_counters(state))
+    state = _poll(
+        sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=False,
+        unit_params=never_asked,
+    )
+    assert state.status_source == "push"
+    seen.append(_counters(state))
+    assert seen == [(None, None)] * 3
+
+
+def test_undecided_source_latches_push_after_live_frames_and_never_drops() -> None:
+    sm = _machine()
+    undecided = ProbeOutcome(supported=None, requested=True)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=undecided)
+    seen = [_counters(state)]
+    state = _push_retained(
+        sm, state, _energy_frame(total_kwh=6990, thermal_kwh=29990, flags=0, outdoor=2)
+    )
+    seen.append(_counters(state))
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=7000, thermal_kwh=30000, flags=0, outdoor=2),
+        _T0 + timedelta(seconds=5),
+    )
+    seen.append(_counters(state))
+    for n in (1, 2):
+        state = _poll(
+            sm, NORDIS, received_at=_T0 + timedelta(seconds=60 * n), with_0x10=False,
+            unit_params=undecided,
+        )
+        seen.append(_counters(state))
+    # Latched "push" on the third undecided poll. A later replay of the older
+    # frame is guarded, a live frame raises the counters, and a confirmed
+    # 0x10 never takes over.
+    state = _push_retained(
+        sm, state, _energy_frame(total_kwh=6990, thermal_kwh=29990, flags=0, outdoor=2)
+    )
+    seen.append(_counters(state))
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=7002, thermal_kwh=30005, flags=0, outdoor=2),
+        _T0 + timedelta(seconds=150),
+    )
+    seen.append(_counters(state))
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=180), with_0x10=True)
+    seen.append(_counters(state))
+
+    assert seen == [
+        (None, None),
+        (None, None),
+        (None, None),
+        (None, None),
+        (7000, 30000),
+        (7000, 30000),
+        (7002, 30005),
+        (7002, 30005),
+    ]
+
+
+def test_never_asked_unit_shows_its_counters_from_the_first_live_0x04() -> None:
+    """Counters appear when "push" latches: on the first live frame."""
+    sm = _machine()
+    never_asked = ProbeOutcome(supported=None, requested=False)
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False, unit_params=never_asked)
+    seen = [_counters(state)]
+    state = _push_retained(
+        sm, state, _energy_frame(total_kwh=14151, thermal_kwh=32260, flags=0, outdoor=-6)
+    )
+    seen.append(_counters(state))
+    state = _push_status(sm, state, _frame(HYUNDAI, "0x01"), _T0 + timedelta(seconds=10))
+    seen.append(_counters(state))
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=14154, thermal_kwh=32267, flags=0x01, outdoor=-6),
+        _T0 + timedelta(seconds=20),
+    )
+    seen.append(_counters(state))
+    state = _push_retained(
+        sm, state, _energy_frame(total_kwh=14151, thermal_kwh=32260, flags=0, outdoor=-6)
+    )
+    seen.append(_counters(state))
+    state = _poll(
+        sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False,
+        unit_params=never_asked,
+    )
+    seen.append(_counters(state))
+
+    assert seen == [(None, None)] * 3 + [(14154, 32267)] * 3
+
+
+def test_a_live_0x04_before_the_first_poll_publishes_no_counters() -> None:
+    """In HA-primary mode the overlay never sees the pre-#314 (None) rule."""
+    sm = _machine()
+    cached = make_state(
+        _status(_frame(NORDIS, "0x01")), ITSSensors(raw_body=_frame(NORDIS, "0x02")),
+        sn8=ATW_SN8,
+    )
+    state = _push_energy(
+        sm, cached, _energy_frame(total_kwh=7000, thermal_kwh=30000, flags=0, outdoor=2),
+        _T0,
+    )
+    seen = [_counters(state)]
+    state = _poll(sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=True)
+    seen.append(_counters(state))
+    assert seen == [(None, None), (NORDIS_0x10_TOTAL_KWH, 24312)]
+
+
+_0x10_COUNTERS = (NORDIS_0x10_TOTAL_KWH, 24312)  # corpus NØRDIS 0x10 frame
+
+
+def _random_session(seed: int) -> list[tuple[str, float | None, float | None]]:
+    """Drive one random HA-primary push session; return every published counter.
+
+    The probe model follows the coordinator. ``requested`` means the dialect
+    asked for 0x10 this poll (the 0x02 frame was a schedule template); it does
+    not depend on the probe state, so it stays True after a rejection. The
+    probe state is sticky: a confirmed 0x10 stays confirmed (reused,
+    serial-masked, when not asked), a rejected one stays rejected, and a
+    transient failure stays undecided.
+
+    Live 0x04 counters only rise. Half of the sessions start them above the
+    corpus 0x10 counters and half below, so a switch between the sources in
+    either direction is visible. A retained 0x04 frame replays an earlier
+    live value or a value from before the session. Every third seed follows
+    the #129 pattern: 0x02 is a template on every poll, the first poll gets
+    the final 0x10 answer, and the broker replays a retained 0x04 frame on
+    subscribe.
+    """
+    rng = random.Random(seed)
+    sm = _machine()
+    supports_0x10 = rng.random() < 0.5
+    probe: bool | None = None
+    restart_pattern = seed % 3 == 0
+    template_rate = 1.0 if restart_pattern else rng.choice((0.3, 0.7))
+    below_0x10 = rng.random() < 0.5
+    live_kwh = (5000 if below_0x10 else 7000) + rng.randrange(100)
+    live_thermal = (20000 if below_0x10 else 30000) + rng.randrange(100)
+    history: list[tuple[int, int]] = [
+        (live_kwh - rng.randrange(1, 50), live_thermal - rng.randrange(1, 50))
+    ]
+    at = _T0
+    published: list[tuple[str, float | None, float | None]] = []
+
+    def poll(first: bool = False) -> HeatPumpState:
+        nonlocal probe
+        requested = rng.random() < template_rate
+        if requested and probe is None and (
+            (first and restart_pattern) or rng.random() < 0.5
+        ):
+            probe = supports_0x10
+        outcome = ProbeOutcome(supported=probe, requested=requested)
+        cache_fallback = rng.random() < 0.2
+        reused = probe is True and not requested
+        return _poll(
+            sm, NORDIS, received_at=None if cache_fallback else at,
+            with_0x10=probe is True, unit_params=outcome,
+            unit_params_frame=(
+                mask_atw_unit_params_serial(_frame(NORDIS, "0x10")) if reused else None
+            ),
+            reused=reused,
+        )
+
+    state = poll(first=True)
+    published.append(("poll", *_counters(state)))
+    if restart_pattern:
+        kwh, thermal = rng.choice(history)
+        state = _push_retained(
+            sm, state,
+            _energy_frame(total_kwh=kwh, thermal_kwh=thermal, flags=0, outdoor=2),
+        )
+        published.append(("retained", *_counters(state)))
+    for _ in range(40):
+        at += timedelta(seconds=rng.randrange(1, 60))
+        action = rng.choice(("poll", "live", "retained", "status"))
+        if action == "poll":
+            state = poll()
+        elif action == "live":
+            live_kwh += rng.randrange(0, 3)
+            live_thermal += rng.randrange(0, 5)
+            history.append((live_kwh, live_thermal))
+            state = _push_energy(
+                sm, state,
+                _energy_frame(
+                    total_kwh=live_kwh, thermal_kwh=live_thermal, flags=0, outdoor=2
+                ),
+                at,
+            )
+        elif action == "retained":
+            kwh, thermal = rng.choice(history)
+            state = _push_retained(
+                sm, state,
+                _energy_frame(total_kwh=kwh, thermal_kwh=thermal, flags=0, outdoor=2),
+            )
+        else:
+            state = _push_status(sm, state, _frame(NORDIS, "0x01"), at)
+        published.append((action, *_counters(state)))
+    return published
+
+
+def test_published_counters_never_decrease_in_random_sessions() -> None:
+    """Property-style check (#344): seeded random poll/push/replay sequences."""
+    failing = [seed for seed in range(300) if not _monotonic(_random_session(seed))]
+    assert failing == []
+
+
+def test_the_counter_source_never_changes_in_random_sessions() -> None:
+    """Once counters are published, they come from one source for the session."""
+    failing = [seed for seed in range(300) if not _one_source(_random_session(seed))]
+    assert failing == []
+
+
+def _monotonic(published: list[tuple[str, float | None, float | None]]) -> bool:
+    """True when each counter never decreases and never goes back to unknown."""
+    for index in (1, 2):
+        values = [step[index] for step in published]
+        known = [value for value in values if value is not None]
+        if known != sorted(known):
+            return False
+        if known and None in values[values.index(known[0]):]:
+            return False
+    return True
+
+
+def _one_source(published: list[tuple[str, float | None, float | None]]) -> bool:
+    """True when all published counters come from one source (0x10 or 0x04).
+
+    The 0x10 frame always carries the corpus counters, and the 0x04 values
+    never equal them, so the value pair tags its source.
+    """
+    sources = {
+        "poll" if (kwh, thermal) == _0x10_COUNTERS else "push"
+        for _, kwh, thermal in published
+        if kwh is not None or thermal is not None
+    }
+    return len(sources) <= 1
 
 
 def test_live_0x04_keeps_updating_t4_when_the_0x10_t4_is_absent() -> None:
@@ -788,3 +1080,100 @@ def test_a_winning_pushed_0x01_reconciles_silent_with_the_polled_0x05() -> None:
     assert state.status.atw is not None
     assert state.status.atw.silent_mode is False  # follows the pushed 0x01 bit
     assert state.status.atw.eco_mode is True
+
+
+# -- #344 refinement: a rejected 0x10 latches "push" at once -------------------------
+
+
+def test_rejected_0x10_latches_push_at_once_so_a_replay_on_subscribe_publishes() -> None:
+    """Hyundai #129: the 0x10 probe is rejected on the first poll after a restart.
+
+    The rejection disables the probe for the session, so 0x10 can never be
+    confirmed later and no source switch is possible: "push" latches on that
+    poll. The retained replay on subscribe then publishes its counters, an
+    older replay is guarded, and live frames raise them.
+    """
+    sm = _machine()
+    rejected = ProbeOutcome(supported=False, requested=True)
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False, unit_params=rejected)
+    seen = [_counters(state)]
+    state = _push_retained(
+        sm, state, _energy_frame(total_kwh=14154, thermal_kwh=32267, flags=0, outdoor=-6)
+    )
+    seen.append(_counters(state))
+    # An older frame replayed again (the #129 drop: 14154 -> 14151).
+    state = _push_retained(
+        sm, state, _energy_frame(total_kwh=14151, thermal_kwh=32260, flags=0, outdoor=-6)
+    )
+    seen.append(_counters(state))
+    state = _poll(
+        sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False,
+        unit_params=ProbeOutcome(supported=False, requested=False),
+    )
+    seen.append(_counters(state))
+    state = _push_status(sm, state, _frame(HYUNDAI, "0x01"), _T0 + timedelta(seconds=70))
+    seen.append(_counters(state))
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=14157, thermal_kwh=32275, flags=0x11, outdoor=-6),
+        _T0 + timedelta(seconds=80),
+    )
+    seen.append(_counters(state))
+    state = _poll(
+        sm, HYUNDAI, received_at=_T0 + timedelta(seconds=120), with_0x10=False,
+        unit_params=ProbeOutcome(supported=False, requested=False),
+    )
+    seen.append(_counters(state))
+
+    assert seen == [
+        (None, None),
+        (14154, 32267),
+        (14154, 32267),
+        (14154, 32267),
+        (14154, 32267),
+        (14157, 32275),
+        (14157, 32275),
+    ]
+    assert sm.energy_counter_guard is not None
+    assert sm.energy_counter_guard[0] == ("total_kwh", "total_thermal_kwh")
+
+
+def test_never_asked_and_undecided_still_wait_for_a_live_0x04() -> None:
+    """Only a rejection is final; the other "push" candidates wait as before."""
+    for outcome in (
+        ProbeOutcome(supported=None, requested=False),
+        ProbeOutcome(supported=None, requested=True),
+    ):
+        sm = _machine()
+        state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False, unit_params=outcome)
+        state = _push_retained(
+            sm, state,
+            _energy_frame(total_kwh=14154, thermal_kwh=32267, flags=0, outdoor=-6),
+        )
+        assert _counters(state) == (None, None), outcome
+
+
+def test_undecided_replay_below_the_live_value_is_guarded_before_push_latches() -> None:
+    """While unlatched, the guard compares against the merged live counters too."""
+    sm = _machine()
+    undecided = ProbeOutcome(supported=None, requested=True)
+    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=False, unit_params=undecided)
+    seen = [_counters(state)]
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=7000, thermal_kwh=30000, flags=0, outdoor=2),
+        _T0 + timedelta(seconds=5),
+    )
+    seen.append(_counters(state))
+    state = _push_retained(
+        sm, state, _energy_frame(total_kwh=6990, thermal_kwh=29990, flags=0, outdoor=2)
+    )
+    seen.append(_counters(state))
+    assert sm.energy_counter_guard is not None
+    assert sm.energy_counter_guard[0] == ("total_kwh", "total_thermal_kwh")
+    # The next poll does not ask for 0x10: "push" latches (a live frame arrived).
+    state = _poll(
+        sm, NORDIS, received_at=_T0 + timedelta(seconds=60), with_0x10=False,
+        unit_params=ProbeOutcome(supported=None, requested=False),
+    )
+    seen.append(_counters(state))
+
+    assert seen == [(None, None), (None, None), (None, None), (7000, 30000)]

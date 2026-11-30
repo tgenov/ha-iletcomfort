@@ -753,6 +753,19 @@ def atw_counter_source_candidate(
     return "undecided" if unit.requested else "push"
 
 
+def atw_counter_source_final(probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+    """Return True when the ATW counter source candidate is final (#344). Pure.
+
+    The 0x10 probe outcome is session-sticky once decided: a confirmed probe
+    gives "poll", and a rejected one (``supported`` False: an ApiError or an
+    invalid first reply disables the probe for the session) gives "push",
+    because 0x10 can never be confirmed later. A not-asked or undecided probe
+    could still be asked and confirmed, so that candidate is not final.
+    """
+    unit = probe_outcomes.get(ATW_UNIT_PARAMS_SUBTYPE)
+    return unit is not None and unit.supported is not None
+
+
 def _apply_atw_unit_counters(unit_body: bytes, status: ITSStatus) -> ITSStatus:
     """Re-apply only the cumulative (TOTAL_INCREASING) counters from a 0x10 frame."""
     full, _ = apply_atw_unit_params(unit_body, status, ITSSensors())
@@ -1128,6 +1141,9 @@ class AtwAdapter:
         self, probe_outcomes: Mapping[int, ProbeOutcome]
     ) -> CounterSource | None:
         return atw_counter_source_candidate(probe_outcomes)
+
+    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+        return atw_counter_source_final(probe_outcomes)
 
     def describe_variant(self, status: ITSStatus | None) -> str:
         body = bytes(status.raw_body) if status is not None and status.raw_body else b""

@@ -60,7 +60,9 @@ class OverlayContext:
     ``regular_polling`` is True in HA-primary mode (the poll runs every
     interval; pushes arrive only with "Also receive MQTT push" on).
     ``counter_source`` is the health machine's session counter source (None:
-    the rule before #314, used in phone app mode). ``reused_subtypes`` are
+    the rule before #314, used in phone app mode only). In HA-primary mode it
+    is always a latched source or "undecided", never an unlatched candidate
+    (#344). ``reused_subtypes`` are
     ``raw_frames`` entries that a poll reused from an earlier poll without
     asking again: only their cumulative counters may be applied, never their
     live telemetry.

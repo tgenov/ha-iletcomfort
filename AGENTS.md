@@ -136,6 +136,9 @@ user to do hard work — re-read the whole thread and check the new signal again
   applies. The guarded counter is written as the invalid sentinel into the merged `0x04` state, so
   `merge_atw_energy_notify` keeps the previous value and no later poll or push rebuild brings the
   lower value back. This covers phone app mode and HA-primary mode with the latched `push` source.
+  The counter in use is the higher of the published counter and the merged `0x04` counter (#344):
+  before the source latches the `0x04` counters are not published, but a replay must not lower the
+  latest live value that the latch then publishes.
   A **live** frame is never guarded, so a real meter reset (a replaced or reset controller) still
   shows on its first live frame. Edge case: if an MQTT reconnect after a real reset replays the
   retained (lower, post-reset) frame before any live frame, the sensor keeps the old higher value
@@ -173,13 +176,17 @@ user to do hard work — re-read the whole thread and check the new signal again
     | `0x10` probe after this poll | candidate | latched |
     |---|---|---|
     | confirmed (`supported` True) | `poll` | at once |
-    | rejected (`supported` False) | `push` | once a *live* `0x04` arrived |
+    | rejected (`supported` False) | `push` | at once (#344; the probe is off for the session) |
     | asked this poll, undecided | `undecided` | no; after 3 undecided polls with live `0x04` → `push` |
     | not asked this poll, undecided | `push` | once a *live* `0x04` arrived |
 
     `poll`: `0x04` sets only its flags, and t4 only when the `0x10` frame has no t4. `push`: `0x10`
-    sets no counters. `undecided`: no `0x04` counters. Phone app mode passes no context and keeps
-    the rule before #314 (the newest `0x04` counters win). An invalid or short optional reply
+    sets no counters. `undecided`: no `0x04` counters. Only a latched source reaches the overlay
+    (#344): until the source latches, the overlay sees `undecided`, so a retained `0x04` replay
+    never publishes counters that a later confirmed `0x10` could lower. A rejected `0x10` is final
+    (`ProtocolAdapter.counter_source_final`), so on such a unit (#129) the retained replay on
+    subscribe publishes at once. Phone app mode passes no
+    context and keeps the rule before #314 (the newest `0x04` counters win). An invalid or short optional reply
     before any valid one disables that probe for the session, like an `ApiError`. A restart can
     pick the other source; both are the unit's own counters.
   - **Reused frames:** when `0x10` is confirmed and a poll does not ask for it (its `0x02` was not a

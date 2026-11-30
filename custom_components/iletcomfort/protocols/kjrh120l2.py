@@ -483,6 +483,10 @@ class Kjrh120l2Adapter:
         self, probe_outcomes: Mapping[int, ProbeOutcome]
     ) -> CounterSource | None:
         return None
+
+    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+        return False
+
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         if sensors is None:
             return None
