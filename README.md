@@ -130,11 +130,15 @@ The statistic ID has this format:
 iletcomfort:<appliance code>_<electricity|thermal>_<category>
 ```
 
-For example: `iletcomfort:<appliance code>_electricity_all` and
-`iletcomfort:<appliance code>_thermal_heat`. The statistic name has the
-format `<entry title> <electricity|thermal energy> <category>`, for example
-"iLetComfort (Heat pump) electricity heating". The statistic ID does not
-change. To find your IDs, go to **Developer tools → Statistics** and search for
+The appliance code is in lower case. Each other character than `a-z` and
+`0-9` becomes `_`. For example: `iletcomfort:<appliance code>_electricity_all`
+and `iletcomfort:<appliance code>_thermal_heat`.
+
+The statistic name has the format
+`<entry title> <electricity|thermal energy> <category name>`. The category
+names are total, heating, hot water, cooling, backup heater, tank heater and
+other. For example: "iLetComfort (Heat pump) electricity heating". The
+statistic name can change, but the statistic ID does not change. To find your IDs, go to **Developer tools → Statistics** and search for
 `iletcomfort:`.
 
 The import does not change the existing energy sensors of the integration.
@@ -148,6 +152,8 @@ The import does not change the existing energy sensors of the integration.
 
 ### Add the statistics to the Energy dashboard
 
+These steps are written for Home Assistant 2025.11.
+
 1. Go to **Settings → Dashboards → Energy**.
 2. In **Individual devices**, add a device.
 3. Select the statistic that ends in `_electricity_all`.
@@ -155,8 +161,9 @@ The import does not change the existing energy sensors of the integration.
 
 Do not add `_electricity_all` together with the category statistics
 (`_electricity_heat`, `_electricity_dhw`, …). The total already includes the
-categories, so the dashboard counts the energy two times. For the same reason,
-do not add the imported total and an energy sensor of the same heat pump.
+categories, so the device breakdown shows the energy two times. For the same
+reason, do not add the imported total and an energy sensor of the same heat
+pump.
 
 The Energy dashboard has no place for thermal energy. To show the thermal
 energy or the categories, use a **Statistics graph** card. Select the
@@ -166,7 +173,7 @@ statistics, set **Chart type** to bar and **Stat types** to change.
 
 **First import (backfill).** The integration asks the cloud for the first day
 of the history. Then it reads one day per request, oldest day first, with
-2 seconds between two requests. One year of history takes about
+2 seconds between two requests. One year of history takes at least about
 12 minutes. The import starts at most 3660 days (about 10 years) before today.
 After each day is in the database, the integration records the day. After a
 restart, the import continues with the next day.
@@ -188,7 +195,7 @@ days of the import and of the action are days in this time zone. Refer to
 
 - **Regions:** United States (`us.ibuildinghvac.com`) and Europe
   (`eu.ibuildinghvac.com`, then `hbtapp-prod.mideaibp.com`). The option is
-  not shown for other regions.
+  not shown when the region has no energy service.
 - **Units without statistics:** some units have no energy history in the
   cloud. For these units, the import creates no statistics and shows no
   error.
@@ -217,10 +224,11 @@ for `state: idle`, `last_error: null` and a value in `last_success`.
 
 > **Login war:** the cloud allows one login per account. A second login with
 > the same account (the phone app, a script, or a second Home Assistant)
-> replaces the token, and the energy service answers `14005`. In the **HA is
-> the primary client** mode, the integration then logs in again (at most one
-> time per run), and this signs the phone app out. Do not use the phone app with the same
-> account during the first import, or give Home Assistant its own account.
+> replaces the token. The energy service then answers `14005`. In the **HA is
+> the primary client** mode, the integration then logs in again, at most one
+> time per run. This login signs the phone app out. Do not use the phone app
+> with the same account during the first import. As an alternative, give Home
+> Assistant its own account.
 > Refer to [the "login war"](docs/TROUBLESHOOTING.md#2-heat-pump-keeps-dropping-offline-the-login-war).
 
 ### Import a date range again
@@ -265,7 +273,7 @@ of the energy history from the cloud". After code `3014` or `3114016`, this
 also stops the import.
 
 The action checks the dates, then starts the import in the background. The import
-reads one day every 2 seconds. A range of 366 days takes about 12 minutes. If
+reads one day every 2 seconds. A range of 366 days takes at least about 12 minutes. If
 an import is running, the new import starts after it. The action does
 not show errors that occur later. To see them, look at the log and at the
 `energy_history` block in the diagnostics.

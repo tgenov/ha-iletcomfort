@@ -196,6 +196,11 @@ always 0" can't be acted on. Thanks for taking the time to gather it!
 
 ## 7. Energy history import
 
+<!-- REMOVE when LABEL_TIME_RULE is set (#281) -->
+> **Note:** The option **Import energy history** is not shown in this release.
+> It appears in a later release, when the time zone of the vendor data is
+> confirmed (#281).
+
 This section is about the **Import energy history** option. For a description
 of the import, refer to the
 [README](../README.md#energy-history-import).
@@ -221,15 +226,18 @@ The other entities are not affected.
 ### Repair issue: "Energy service refused the account region"
 
 No energy-service host of your account region accepted the account token
-(code `3114016`). The region of the integration entry is probably not the
-region of your iLetComfort account.
+(code `3114016`). A possible cause is that the region of the integration
+entry is not the region of your iLetComfort account.
 
 Do these steps:
 
 1. Find the region of your iLetComfort account (United States or Europe).
-2. If the region of the entry is wrong, remove the entry and add the
-   integration again with the correct region.
-3. Reload the integration entry, or restart Home Assistant.
+2. If the region of the entry is wrong, remove the entry. Add the integration
+   again with the correct region.
+3. Open **Configure** and turn on **Import energy history** again. The new
+   entry does not keep the options of the old entry.
+
+If the region is correct, open an issue and attach the diagnostics.
 
 The import stops until Home Assistant starts again or you reload the entry.
 The other entities are not affected.
@@ -253,11 +261,12 @@ The `energy_history` block contains no energy values, no serial and no token.
 |---|---|
 | `enabled` | The option **Import energy history** is on. |
 | `available` | The import can run for the region of the entry. |
+| `time_rule` | The rule that the integration uses for the vendor's hour labels. `null` means that the import is not available yet. |
 | `time_zone` | The vendor's time zone that the integration uses for the hour labels. |
 | `lookback_days` | The number of days that each hourly run reads again (3). |
 | `state` | `not_running`: the option is off or not available. `running`: a run is active. `idle`: no run is active. `stopped`: a repair issue stopped the import. |
 | `stopped` | `true` after code `3014` or `3114016`. Reload the entry after you correct the cause. |
-| `reason` | The last reason why a run did not import. See the next table. |
+| `reason` | The last reason why a run did not import. See the next table. The value can stay from an earlier run. Read it together with `last_error` and `last_success`. |
 | `host` | The energy-service host that answered last. |
 | `last_sync` / `last_success` | The end of the last run, and of the last run without an error. |
 | `last_backfill_day` | The last day that the first import completed. In the **HA is the primary client** mode, a day about 3 days before today means that the first import is complete. In the phone app coexistence mode, the day does not move after the run at the start. |
@@ -273,7 +282,7 @@ Values of `reason`:
 |---|---|
 | `duplicate_appliance` | Another entry for the same heat pump imports the history. Use that entry. |
 | `recorder_not_loaded` | The recorder integration is not loaded. The import needs it. |
-| `no_serial` | The cloud did not send the serial of the unit. The integration tries again at the next run. |
+| `no_serial` | The cloud did not send the serial of the unit. In the **HA is the primary client** mode, the integration tries again at the next run. In the phone app coexistence mode, there is no next run: reload the entry. |
 | `no_start_date` | The cloud has no energy history for this unit. This is not an error. |
 | `start_date_unparsable` | The first day of the history has an unknown format. Open an issue and attach the diagnostics. |
 
@@ -289,10 +298,12 @@ Values of `last_error.kind`:
 | `plan`, `unexpected` | An error in the integration. Open an issue and attach the diagnostics and the log. |
 
 A request is tried again two times (after 5 and 15 seconds) after a network
-error or a server error. A day that fails stops the first import for that run.
-The hourly update still runs. The next run tries the day again. After 3 failed
-runs one after the other, the import skips the day and adds it to
-`skipped_days`. To import a skipped day later, use the
+error or a server error. If the energy service gives an error for a day, the
+first import stops for that run. The hourly update still runs. The next run
+tries the day again. If the energy service gives an error for the same day in
+3 runs one after the other, the import skips the day and adds it to
+`skipped_days`. Login errors and recorder errors do not count toward these
+3 runs. A recorder error stops the full run, also the hourly update. To import a skipped day later, use the
 `iletcomfort.import_energy_history` action.
 
 ### Energy history: the hours look shifted
