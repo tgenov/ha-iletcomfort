@@ -333,6 +333,17 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   counters (`total_kwh`, `total_thermal_kwh`) use the same sentinel filter as `0x04`
   (`atw.valid_energy_counter`: `0`/`0xFFFFFFFF` are never applied; the field keeps the base status
   value, i.e. unknown after a fresh poll/push decode, never `0`; #232).
+- **The `0x10` reply holds the unit serial:** the full reply is about 200 bytes. From `body[96]` it
+  has string blocks: `-` padding at 96..159 on #118, and the unit serial in ASCII at 160..191 (the
+  `sn8` at 169..176). No decoded field is at or after `body[96]` (the last one is the thermal counter
+  at 71..74). `mask_atw_unit_params_serial` sets `body[96:]` to zero and keeps the length. It runs
+  in `query_atw_unit_params`, in the coordinator before the body goes into `raw_frames` or the
+  transient cache (`OptionalProbe.sanitize`), and in `apply_atw_unit_params` before `raw_body`
+  is set. So diagnostics (`raw_frames`, `sensors.raw_body`) never show the serial. The debug log
+  lines use `protocols.redact.redact_frame_hex_for_log`, which masks any C3 body that starts with
+  `0x10`, and the fresh-read and short-sensors `ApiError`s give only the body length and the first
+  3 bytes. Before this fix the diagnostics file and the debug log published the serial. If a new
+  field is decoded from `body[96]` or later, move the mask start and pin the change with a test.
 - **Airwell Wellea Split (`sn8 171H120F`, #139) controlled Silent/ECO test:** 27-byte status with
   `body[2]=0x73`, `body[3]=0x90`, tail `e0,05,00` (does not match the `body[3:6] == a0,03,03`
   Galmet/NØRDIS signature). Both Silent Level 1 and Super Silent (Level 2) set `body[3] & 0x02`
@@ -456,8 +467,12 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   byte from 125 to the end to zero (no decoded field is there). It runs before the frame is stored,
   so diagnostics (`raw_body`, `sensors_temperature_scan`) never show the serial.
   `redact_kjr86t3_frame` masks the same bytes in the MQTT debug log lines, and the table-mismatch
-  `ApiError` gives only the body length and the first 3 bytes, never the reply. Never log or raise
-  a raw table 1000 reply. Before this fix the diagnostics file published the serial.
+  `ApiError` gives only the body length and the first 3 bytes, never the reply. Before this fix the
+  diagnostics file published the serial.
+  **General rule:** never store, log or raise a raw table 1000 reply or a raw ATW `0x10` reply
+  (both hold the unit serial). Mask the body before it is stored. Send every frame hex that goes
+  into a log line through `protocols.redact.redact_frame_hex_for_log` (it applies both rules). An
+  error text gives only the body length and the first 3 body bytes, never the reply.
   A second unit (#130) agrees with the app: setpoint 46 °C, tank 50.2 °C (app 50), T4 14.1 °C
   (app 14), energy 210.49 kWh (exact).
 - **Reads are declarative (`ReadPlan`):** `ProtocolAdapter.plan_status_read` / `plan_sensors_read`
@@ -746,10 +761,11 @@ counter guard until a log line shows the cause.
 | `energy_cloud.py` | Signed client for the vendor energy-statistics service (#277). Imports no Home Assistant code (only stdlib, `requests`, `cloud`, `session`, `const`; `cloud` also needs `cryptography`), so dev scripts can load it. Pure core: `EnergyQuery` (the six calls, validated `datetime.date` / `EnergyPeriod` params), `build_request`, `build_headers` (v1 headers from `cloud.build_v1_headers`, signed with `cloud.sign_v1` and the app key, plus `accessToken`), `parse_envelope`. Blocking transport `EnergyCloudClient(session, region, token_provider)`: one pass over the region hosts, next host only on `3114016` or a connection error/timeout, keeps the host that worked; `allow_redirects=False`, streamed body capped at 5 MiB. Returns the raw `data`. `EnergyAuthError` is a `session.AuthError` (`14005`/`12001` or no token); other errors: `EnergySignatureError` (`3014`), `EnergyTokenMissingError` (`3010`), `EnergyRegionError`, `EnergyApiError`, `EnergyResponseError`, `EnergyTransportError`. Never logs the token, signature, serial or values. Used by `energy_sync.py` (#278). |
 | `scripts/fetch_plugin.py` | **Dev tool, not shipped** — fetches the vendor per-model plugin bundle (`0xC3` = Weex JS) via the `version:"0.0.0"` downgrade on `/v1/product/upgrade/plugin/get/latest`. Source of truth for the control **schema** (not bytes) — see §4. |
 | `scripts/energy_probe.py` | **Dev tool, not shipped, read-only** — asks the vendor energy-statistics service (`/api/apps-oem` on `us.ibuildinghvac.com` for `us`; for `eu` both `eu.ibuildinghvac.com` and `hbtapp-prod.mideaibp.com`, one summary block each, because the EU host is not known; `--host` asks one host only; v1 app-key signing + `accessToken` header, else `errorCode 3014`; `app=iLetComfort`) for each appliance on the account and prints a redacted shape-only summary for public issues (#265). `--checks` adds a `checks:` block (hour labels, time-zone offsets, hourly vs daily sums, thermal/category sums, daily range, other data keys; `--recheck-minutes N` ≤ 30 waits once and counts changed hourly points) that reads the values but prints only yes/no, counts, whole hours/minutes/percents, time-of-day labels and allowlisted units. Messages name the token and `--save-raw` files by file name only, never the folder. Loads `cloud.py` through a stub package, so it runs without Home Assistant. |
-| `scripts/c3_probe.py` | **Dev tool, not shipped, read-only** — sends C3 queries for `171H120F` units and decodes them (midea-local C3 layouts); reads only `ILET_EMAIL`/`ILET_PASSWORD`/`ILET_REGION` from `.env`. Cannot send SET frames. |
+| `scripts/c3_probe.py` | **Dev tool, not shipped, read-only** — sends C3 queries for `171H120F` units and decodes them (midea-local C3 layouts); reads only `ILET_EMAIL`/`ILET_PASSWORD`/`ILET_REGION` from `.env`. Cannot send SET frames. Masks the `0x10` unit serial before it prints or stores a reply. |
 | `protocols/__init__.py` / `protocols/profile.py` | Dialect selection: `ModelProfile` enum, `_SN8_PROFILES` table, `resolve_profile`, and the adapter registry `get_adapter(sn8)`. |
 | `protocols/{standard,aquapura,atw,kjrh120l,kjr86t3,kjrh120l2}.py` | One `ProtocolAdapter` per dialect (`kjr86t3`: table reads/writes, #126; `kjrh120l2`: read-only page reads, #272): query encoding, status/sensors decode, optional probes and overlays, write planning, entity projections and capability flags. **Add new model support here** (see §4 "Adding a dialect"). |
-| `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`): what a dialect asks the coordinator to probe. |
+| `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`, `sanitize`): what a dialect asks the coordinator to probe. `sanitize` maps the reply body to the stored form (ATW `0x10`: serial masked). |
+| `protocols/redact.py` | `redact_frame_for_log` / `redact_frame_hex_for_log`: mask the KJR-86T3 table 1000 serial and the ATW `0x10` serial in a frame for log text. Use it for every frame hex in a log line. |
 | `protocols/snapshot.py` | `build_snapshot(adapter, status, sensors, raw_frames, *, retained_subtypes=False, energy_notify=None)` — the **one** pure step that applies the profile sensors decode and every ATW overlay (0x10 → 0x0A → 0x05/0x07 when C3 basic → 0x04 last). `_poll`, `_apply_push_status` and `_apply_push_energy` and the corpus contract all use it (#225); never re-implement the overlay chain elsewhere. Pushes pass `retained_subtypes=True` (0x10 counters only, 0x05 reconciled with the 0x01 Silent bit) and the coordinator's sentinel-filtered 0x04 state as `energy_notify`; `raw_frames[0x04]` stays literal. The overlay chain itself is the dialect's `apply_overlays` (ATW: `atw.apply_atw_overlays`; no-op elsewhere). What to probe is the dialect's `optional_probes`; running the probes stays in the coordinator. |
 | `c3_basic.py` | Standard Midea C3 basic status decode (`decode_c3_basic`, `C3BasicStatus`) and validated SET builders (`apply_basic_changes`, `build_basic_set`, `build_feature_set`) for `171H120F`; used by the ATW dialect's `plan_write`. |
 | `c3_frame.py` | Low-level C3 framing (`build_c3_frame`, `build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`, `_temp_offset`). |

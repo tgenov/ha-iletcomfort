@@ -41,7 +41,7 @@ from .api import (
     parse_hex_response,
 )
 from .protocols.atw import ATW_ENERGY_NOTIFY_MIN_LEN, ATW_ENERGY_NOTIFY_SUBTYPE
-from .protocols.kjr86t3 import redact_kjr86t3_frame
+from .protocols.redact import redact_frame_for_log, redact_frame_hex_for_log
 from .mqtt_credentials import (
     CERT_RENEW_BEFORE,
     CERT_RENEW_RETRY,
@@ -106,17 +106,12 @@ def _message_retain(msg: object) -> bool | None:
 
 
 def _log_frame_hex(command_hex: str) -> str:
-    """Return ``command_hex`` for a debug log, with the KJR-86T3 serial masked.
+    """Return ``command_hex`` for a debug log, with unit serials masked.
 
-    A KJR-86T3 table 1000 reply holds the unit serial (#130). A frame that
-    does not parse is logged as received (lower case), as before.
+    A KJR-86T3 table 1000 reply (#130) and an ATW 0x10 reply hold the unit
+    serial. A frame that does not parse is logged as received (lower case).
     """
-    try:
-        frame = bytes(parse_hex_response(command_hex))
-    except (TypeError, ValueError):
-        return command_hex.lower()
-    redacted = redact_kjr86t3_frame(frame)
-    return command_hex.lower() if redacted is frame else redacted.hex()
+    return redact_frame_hex_for_log(command_hex)
 
 
 def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
@@ -137,7 +132,7 @@ def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
         command_hex = data.get("commandHex") if isinstance(data, dict) else None
         # The frame was already decoded, so parse_hex_response accepts it. Log
         # it in one normal form (also for comma-separated or long frames).
-        frame_hex = redact_kjr86t3_frame(
+        frame_hex = redact_frame_for_log(
             bytes(parse_hex_response(command_hex))
         ).hex() if isinstance(command_hex, str) else None
     except (TypeError, ValueError):

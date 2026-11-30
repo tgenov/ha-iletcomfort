@@ -62,3 +62,47 @@ def test_probe_cannot_send_control_frames(probe):
     assert not hasattr(probe, "cmd_set")
     assert not hasattr(probe, "build_c3_frame")
     assert probe.build_c3_query is build_c3_query
+
+
+def _unit_params_frame_hex() -> str:
+    from tests.test_atw_unit_params import NORDIS_UNIT_PARAMS_0X10_FULL
+
+    body = NORDIS_UNIT_PARAMS_0X10_FULL
+    frame = bytes([0xAA, len(body) + 10, 0xC3, 0, 0, 0, 0, 0, 0, 0x03]) + body
+    return (frame + bytes([(~sum(frame[1:]) + 1) & 0xFF])).hex()
+
+
+def test_describe_response_checks_the_received_checksum(probe) -> None:
+    """Masking the serial must not make a good frame look corrupt."""
+    from tests.test_atw_unit_params import FAKE_ATW_SERIAL
+
+    frame_hex = _unit_params_frame_hex()
+    decoded = probe.describe_response(frame_hex)
+    assert decoded["checksum_ok"] is True
+    assert FAKE_ATW_SERIAL.hex() not in str(decoded)
+    broken = frame_hex[:-2] + f"{(int(frame_hex[-2:], 16) ^ 0xFF):02x}"
+    assert probe.describe_response(broken)["checksum_ok"] is False
+
+
+def test_probe_output_and_capture_do_not_contain_the_0x10_serial(
+    probe, tmp_path, capsys, monkeypatch
+):
+    """Reporters paste the probe output: the 0x10 unit serial must be masked."""
+    from unittest.mock import MagicMock
+
+    from tests.test_atw_unit_params import FAKE_ATW_SERIAL
+
+    capture = tmp_path / "captures" / "c3_probe.jsonl"
+    monkeypatch.setattr(probe, "CAPTURE_FILE", capture)
+    client = MagicMock()
+    client.send_hex_command.return_value = _unit_params_frame_hex()
+
+    probe.run_query(client, "APPL1", 0x10, "test")
+    decoded = probe.describe_response(_unit_params_frame_hex())
+
+    out = capsys.readouterr().out + capture.read_text("utf-8") + str(decoded)
+    flat = out.replace(" ", "").replace(",", "").lower()
+    assert FAKE_ATW_SERIAL.hex() not in flat
+    assert FAKE_ATW_SERIAL.decode() not in out
+    assert decoded["body_len"] == 200
+    assert decoded["decoded"]["T4_outdoor_C"] == 14

@@ -54,6 +54,9 @@ from custom_components.iletcomfort.api import (  # noqa: E402
     parse_hex_response,
 )
 from custom_components.iletcomfort.const import REGION_URLS  # noqa: E402
+from custom_components.iletcomfort.protocols.redact import (  # noqa: E402
+    redact_frame_hex_for_log,
+)
 
 TARGET_SN8 = "171H120F"
 
@@ -269,14 +272,20 @@ DECODERS = {
 
 
 def describe_response(response_hex: str) -> dict[str, Any]:
-    """Parse a cloud response hex into header info + decoded body."""
+    """Parse a cloud response hex into header info + decoded body.
+
+    The 0x10 unit serial is masked first: reporters paste this output.
+    """
     try:
-        raw = parse_hex_response(response_hex)
+        original = parse_hex_response(response_hex)
+        raw = parse_hex_response(redact_frame_hex_for_log(response_hex))
     except ValueError as err:
         return {"parse_error": str(err)}
     info = split_frame(raw)
     if not info.get("valid"):
         return {"parse_error": "not an AA frame", "len": len(raw)}
+    # The mask does not recalculate the checksum: check the received frame.
+    info["checksum_ok"] = split_frame(original)["checksum_ok"]
     body: bytearray = info["body"]
     body_type = body[0] if body else None
     result: dict[str, Any] = {
@@ -388,6 +397,8 @@ def run_query(client: ILetComfortClient, code: str, body_type: int,
         print(f"  REJECTED: {err}")
         record(label, body_type, command, None, str(err))
         return
+    # A 0x10 reply holds the unit serial: never print or store it.
+    response = redact_frame_hex_for_log(response)
     record(label, body_type, command, response, None)
     print(f"  raw: {response}")
     print(json.dumps(describe_response(response), indent=2, ensure_ascii=False))

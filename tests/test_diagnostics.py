@@ -339,3 +339,50 @@ async def test_diagnostics_do_not_contain_the_kjr86t3_serial(hass: HomeAssistant
         if key in scan:
             assert scan[key] in (None, -35.0), offset
 
+
+async def test_diagnostics_do_not_contain_the_atw_0x10_serial(hass: HomeAssistant):
+    """The ATW 0x10 reply holds the unit serial; no part of diagnostics shows it."""
+    from unittest.mock import AsyncMock
+
+    from custom_components.iletcomfort.api import decode_its_sensors
+    from custom_components.iletcomfort.protocols.atw import decode_atw_status
+    from custom_components.iletcomfort.protocols.profile import ATW_SN8
+    from tests.test_atw_unit_params import (
+        FAKE_ATW_SERIAL,
+        NORDIS_HMI_PARAMS_0X0A,
+        NORDIS_UNIT_PARAMS_0X10_FULL,
+    )
+    from tests.test_dialect_profiles import (
+        ATW_PLACEHOLDER_SENSORS_BODY,
+        NORDIS_ATW_STATUS_FRAMES,
+    )
+
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+        coord = ILetComfortCoordinator(hass, entry)
+    coord.appliance_meta = {"applianceCode": APPLIANCE_CODE, "sn8": ATW_SN8}
+    client = cls.return_value
+    client.query_status.return_value = decode_atw_status(
+        NORDIS_ATW_STATUS_FRAMES["issue132"]
+    )
+    client.query_sensors.return_value = decode_its_sensors(
+        ATW_PLACEHOLDER_SENSORS_BODY
+    )
+    client.query_atw_unit_params.return_value = NORDIS_UNIT_PARAMS_0X10_FULL
+    client.query_atw_hmi_params.return_value = NORDIS_HMI_PARAMS_0X0A
+    with patch(
+        "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+    ):
+        coord.data = await coord._poll()
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(result)
+    # The poll really ran and the stored frame keeps its length.
+    assert result["sensors"]["t4_temp"] == 14.0
+    assert len(result["protocol"]["raw_frames"]["0x10"].split(",")) == 200
+    assert len(result["sensors"]["raw_body"].split(",")) == 200
+    assert FAKE_ATW_SERIAL.hex() not in text.replace(",", "")
+    assert FAKE_ATW_SERIAL.decode() not in text
+

@@ -51,6 +51,17 @@ NORDIS_UNIT_PARAMS_0X10 = _bytes(
     "00,5e,f8,00,00,19,3f,00,00,5e,e9,00,05,00,00,00,00,4b,70,00,00,00,10,41"
 )
 
+# A full-length (200-byte) 0x10 reply. The real reply holds a string block at
+# body[96..159] ('-' padding on #118) and the unit serial in ASCII at
+# body[160..191] (sn8 at 169..176). The serial here is FAKE, same layout
+# (<4>C3<3><sn8><15>). No decoded field is at or after body[96].
+FAKE_ATW_SERIAL = b"0000C3000171H120FFAKESERIAL00001"
+assert len(FAKE_ATW_SERIAL) == 32
+NORDIS_UNIT_PARAMS_0X10_FULL = (
+    NORDIS_UNIT_PARAMS_0X10 + b"-" * 64 + FAKE_ATW_SERIAL + bytes(8)
+)
+assert len(NORDIS_UNIT_PARAMS_0X10_FULL) == 200
+
 # Real subtype 0x0A HMI parameters prefix from NØRDIS Optimus Pro (issue #120):
 # body[4..5] = 0x1c, 0x8f → 7311 compressor total run hours.
 NORDIS_HMI_PARAMS_0X0A = _bytes(

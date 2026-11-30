@@ -53,13 +53,23 @@ def run_read_plan(plan: ReadPlan[T], send: Callable[[str], str]) -> T:
     return plan.decode(replies)
 
 
+def _log_raw_response(label: str, response_hex: str) -> None:
+    """Debug-log a reply with every unit serial area masked."""
+    if not _LOGGER.isEnabledFor(logging.DEBUG):
+        return
+    # Imported lazily: redact imports the dialects, which import this module.
+    from .redact import redact_frame_hex_for_log
+
+    _LOGGER.debug("%s raw response: %s", label, redact_frame_hex_for_log(response_hex))
+
+
 def c3_status_read_plan(adapter: ProtocolAdapter) -> ReadPlan[ITSStatus]:
     """Standard single-query C3 subtype 0x01 status read plan."""
     command = adapter.build_query(0x01)
 
     def _decode(replies: tuple[str, ...]) -> ITSStatus:
         response_hex = replies[0]
-        _LOGGER.debug("query_status raw response: %s", response_hex)
+        _log_raw_response("query_status", response_hex)
         raw = parse_hex_response(response_hex)
         _body_type, body = extract_c3_body(raw)
         if len(body) < STATUS_MIN_BODY_LEN:
@@ -79,14 +89,16 @@ def c3_sensors_read_plan(adapter: ProtocolAdapter) -> ReadPlan[ITSSensors]:
 
     def _decode(replies: tuple[str, ...]) -> ITSSensors:
         response_hex = replies[0]
-        _LOGGER.debug("query_sensors raw response: %s", response_hex)
+        _log_raw_response("query_sensors", response_hex)
         raw = parse_hex_response(response_hex)
         _body_type, body = extract_c3_body(raw)
         if len(body) < SENSORS_MIN_BODY_LEN:
+            # Never put the reply itself in the text (it reaches the log).
             raise ApiError(
                 f"Sensors query returned a truncated frame "
-                f"({len(body)} body bytes); device may be offline or "
-                f"unsupported. Raw: {response_hex}"
+                f"({len(body)} body bytes, starting "
+                f"{bytes(body[:3]).hex(',') or 'empty'}); device may be "
+                f"offline or unsupported"
             )
         return decode_its_sensors(body)
 
