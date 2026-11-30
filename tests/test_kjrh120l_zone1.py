@@ -406,7 +406,7 @@ async def test_dual_unit_gets_entities_at_setup_and_latches_without_reload(
     assert _kjrh_entities_present(hass)
 
 
-@pytest.mark.parametrize("sn8", [None, "171H120F", "171000AU", "17100007"])
+@pytest.mark.parametrize("sn8", [None, "171H120F", "171000AU"])
 async def test_non_kjrh_unit_gets_no_zone1_entities_even_with_flag(
     hass: HomeAssistant, mock_client, sn8
 ):

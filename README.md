@@ -160,6 +160,23 @@ models) shows when the last status frame arrived. Its `source` attribute is
 come from this frame. In phone app mode a `171H120F` unit sends it only now
 and then, so these values can be some hours old.
 
+## `17100007` units (KJRH-120L2 controller, e.g. Kaisai KHC-12RY3-B)
+
+Units whose diagnostics show `sn8` **`17100007`** do not answer the standard
+status query. The integration reads three data pages from them instead (#272).
+Support is **read-only**:
+
+- The **Heat Pump** climate shows Zone-1 Heat/Off and the Zone-1 water target.
+  Commands are refused; use the iLetComfort app to change settings.
+- The sensors show the water inlet and outlet, outdoor and condenser (T3)
+  temperatures, compressor frequency, run hours, high pressure, ODU current and
+  voltage, total electrical energy, and (disabled by default) water flow, DC bus
+  voltage and current, expansion valve opening and total thermal energy.
+- Boost, Silent Mode, Zone 2 and Hot Water entities are not created.
+
+The values were compared with controller photos from one unit. If a value does
+not match your controller or the app, please report it with a diagnostics file.
+
 ## Troubleshooting & reporting issues
 
 If a sensor reads `0`/empty, the integration errors, or something else

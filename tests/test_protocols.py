@@ -26,6 +26,8 @@ from custom_components.iletcomfort.protocols.profile import (
     AQUAPURA_SN8,
     ATW_SN8,
     KJRH120L_SN8,
+    KJR86T3_SN8,
+    KJRH120L2_SN8,
     ModelProfile,
 )
 from custom_components.iletcomfort.protocols import (
@@ -323,14 +325,20 @@ def test_dialect_selection_hooks_per_adapter() -> None:
             get_adapter(sn8).accepts_energy_notify,
             get_adapter(sn8).offers_c3_basic_control,
             get_adapter(sn8).latches_zone1_capability,
+            get_adapter(sn8).accepts_status_push,
+            get_adapter(sn8).polls_extended_telemetry,
         )
-        for sn8 in (None, AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8)
+        for sn8 in (
+            None, AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8, KJR86T3_SN8, KJRH120L2_SN8
+        )
     }
     assert flags == {
-        None: (False, False, False),
-        AQUAPURA_SN8: (False, False, False),
-        ATW_SN8: (True, True, False),
-        KJRH120L_SN8: (False, False, True),
+        None: (False, False, False, True, False),
+        AQUAPURA_SN8: (False, False, False, True, False),
+        ATW_SN8: (True, True, False, True, False),
+        KJRH120L_SN8: (False, False, True, True, False),
+        KJR86T3_SN8: (False, False, False, True, False),
+        KJRH120L2_SN8: (False, False, False, False, True),
     }
 
     atw = get_adapter(ATW_SN8)

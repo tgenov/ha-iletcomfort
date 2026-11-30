@@ -418,9 +418,11 @@ class Kjrh120lAdapter:
 
     profile = ModelProfile.KJRH120L
     periodic_status_push = True
+    accepts_status_push = True
     accepts_energy_notify = False
     offers_c3_basic_control = False
     latches_zone1_capability = True
+    polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
         return "ffff%02x%02x%02xff" % (subtype, subtype, subtype)

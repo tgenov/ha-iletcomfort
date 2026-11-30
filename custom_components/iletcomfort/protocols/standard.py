@@ -211,9 +211,11 @@ class StandardAdapter:
 
     profile = ModelProfile.STANDARD
     periodic_status_push = True
+    accepts_status_push = True
     accepts_energy_notify = False
     offers_c3_basic_control = False
     latches_zone1_capability = False
+    polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
         return build_c3_query(subtype)

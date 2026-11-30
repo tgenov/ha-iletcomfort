@@ -81,9 +81,18 @@ class HeatPumpState:
         return 0x10 in self.raw_frames
 
     @property
+    def _has_extended_telemetry(self) -> bool:
+        """ATW 0x10 or a dialect that polls extended telemetry populated this state."""
+        if self.has_atw_0x10:
+            return True
+        from . import get_adapter
+
+        return get_adapter(self.profile).polls_extended_telemetry
+
+    @property
     def _has_energy_frame(self) -> bool:
-        """ATW 0x10 or MQTT 0x04 energy telemetry populated this state."""
-        return self.has_atw_0x10 or 0x04 in self.raw_frames
+        """ATW 0x10, MQTT 0x04 or polled extended energy telemetry populated this state."""
+        return self._has_extended_telemetry or 0x04 in self.raw_frames
 
     # -- temperatures ---------------------------------------------------------
 
@@ -155,7 +164,7 @@ class HeatPumpState:
 
     @property
     def total_thermal_energy_kwh(self) -> int | None:
-        """Cumulative thermal energy in kWh from ATW 0x10 / MQTT 0x04 only."""
+        """Cumulative thermal energy in kWh from ATW 0x10 / MQTT 0x04 / energy pages only."""
         if not self._has_energy_frame:
             return None
         return self.status.total_thermal_kwh
@@ -177,30 +186,30 @@ class HeatPumpState:
 
     @property
     def exv_opening(self) -> int | None:
-        """Electronic expansion valve opening (steps), from live ATW 0x10 only."""
-        if not self.has_atw_0x10:
+        """Electronic expansion valve opening (steps), from extended telemetry only."""
+        if not self._has_extended_telemetry:
             return None
         return self.status.exv_drg
 
     @property
     def water_flow_m3h(self) -> float | None:
-        """Water flow in m³/h, from live ATW 0x10 only."""
-        if not self.has_atw_0x10 or self.sensors is None:
+        """Water flow in m³/h, from extended telemetry only."""
+        if not self._has_extended_telemetry or self.sensors is None:
             return None
         flow = self.sensors.water_flow
         return round(flow / 100.0, 2) if flow is not None else None
 
     @property
     def dc_bus_voltage(self) -> int | None:
-        """Inverter DC bus voltage in V, from live ATW 0x10 only."""
-        if not self.has_atw_0x10 or self.sensors is None:
+        """Inverter DC bus voltage in V, from extended telemetry only."""
+        if not self._has_extended_telemetry or self.sensors is None:
             return None
         return self.sensors.dc_voltage
 
     @property
     def dc_current(self) -> int | None:
-        """Inverter DC current in A, from live ATW 0x10 only."""
-        if not self.has_atw_0x10 or self.sensors is None:
+        """Inverter DC current in A, from extended telemetry only."""
+        if not self._has_extended_telemetry or self.sensors is None:
             return None
         return self.sensors.dc_current
 
@@ -451,6 +460,12 @@ class ProtocolAdapter(Protocol):
     # Whether an unsolicited MQTT 0x04 energy notification carries values this
     # dialect overlays (``apply_overlays(energy_notify=...)``).
     accepts_energy_notify: bool
+    # Whether an MQTT 0x01 status push is decoded and published. False keeps
+    # the polled state when the dialect does not use the 0x01 layout.
+    accepts_status_push: bool
+    # Whether each poll reads extended telemetry outside ATW 0x10 (EXV, water
+    # flow, DC bus, thermal energy), so HeatPumpState may publish those values.
+    polls_extended_telemetry: bool
     # Whether the options flow offers the opt-in C3 basic control.
     offers_c3_basic_control: bool
     # Whether a Zone-1 observation is latched in the config entry (once seen,
