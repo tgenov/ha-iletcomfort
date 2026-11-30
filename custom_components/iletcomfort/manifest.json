@@ -1,6 +1,9 @@
 {
   "domain": "iletcomfort",
   "name": "iLetComfort Heat Pump",
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@tgenov"
   ],
