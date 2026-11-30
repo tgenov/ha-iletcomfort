@@ -61,6 +61,18 @@ def renewal_delay_seconds(
     return max(1.0, (remaining - renew_before).total_seconds())
 
 
+def error_summary(err: BaseException) -> dict[str, Any]:
+    """Return the error class and vendor code for diagnostics (#316).
+
+    Never the message, which can carry a token. The code is kept only when it
+    is an ``int`` or a ``str``; anything else becomes None.
+    """
+    code = getattr(err, "code", None)
+    if isinstance(code, bool) or not isinstance(code, (int, str)):
+        code = None
+    return {"type": type(err).__name__, "code": code}
+
+
 class MaterializedCredentials:
     """Private 0700 temp directory holding 0600 cert/key files for TLS.
 
@@ -109,6 +121,7 @@ class MqttCredentialRotator(Generic[TTransport]):
         cleanup_credentials: Callable[[MaterializedCredentials], Awaitable[None]] | None = None,
         expiry_fn: Callable[[str], datetime] = certificate_expiry,
         now_fn: Callable[[], datetime] | None = None,
+        on_renewal_failed: Callable[[], None] | None = None,
     ) -> None:
         self._get_certificate = get_certificate
         self._connect = connect
@@ -122,6 +135,13 @@ class MqttCredentialRotator(Generic[TTransport]):
         self._active_transport: TTransport | None = None
         self._active_credentials: MaterializedCredentials | None = None
         self._renewal_handle: TimerHandle | None = None
+        # Expiry of the live certificate, for diagnostics only (#316).
+        self._certificate_expires_at: datetime | None = None
+        # Last failed renewal, for diagnostics only (#316): error class and
+        # vendor code, never the message. Cleared by a successful renewal.
+        self._last_renewal_error: dict[str, Any] | None = None
+        self._last_renewal_failed_at: datetime | None = None
+        self._on_renewal_failed = on_renewal_failed
         self._renew_lock = asyncio.Lock()
         self._stopped = False
         # Cleanup of executor work that finished after a cancelled start
@@ -139,6 +159,35 @@ class MqttCredentialRotator(Generic[TTransport]):
     @property
     def renewal_handle(self) -> TimerHandle | None:
         return self._renewal_handle
+
+    @property
+    def certificate_expires_at(self) -> datetime | None:
+        """UTC expiry of the live certificate, or None (#316)."""
+        return self._certificate_expires_at
+
+    @property
+    def last_renewal_error(self) -> dict[str, Any] | None:
+        """Class and vendor code of the last failed renewal, or None (#316)."""
+        return dict(self._last_renewal_error) if self._last_renewal_error else None
+
+    @property
+    def last_renewal_failed_at(self) -> datetime | None:
+        return self._last_renewal_failed_at
+
+    def _record_renewal_failure(self, err: BaseException) -> None:
+        self._last_renewal_error = error_summary(err)
+        self._last_renewal_failed_at = self._now_fn()
+        if self._on_renewal_failed is not None:
+            try:
+                self._on_renewal_failed()
+            except Exception as cb_err:  # noqa: BLE001 — diagnostics hook only
+                _LOGGER.debug("MQTT renewal-failure callback failed: %r", cb_err)
+
+    def _record_expiry(self, certificate_pem: str) -> None:
+        try:
+            self._certificate_expires_at = self._expiry_fn(certificate_pem)
+        except Exception:  # noqa: BLE001 — diagnostics only; renewal logs its own warning
+            self._certificate_expires_at = None
 
     async def async_start(self) -> TTransport:
         """Mint initial credentials, connect transport, and schedule renewal."""
@@ -165,6 +214,7 @@ class MqttCredentialRotator(Generic[TTransport]):
             raise asyncio.CancelledError("MQTT push stopped during broker connect")
         self._active_transport = transport
         self._active_credentials = creds
+        self._record_expiry(cert.certificate_pem)
         self.schedule_renewal(cert.certificate_pem)
         return transport
 
@@ -310,6 +360,7 @@ class MqttCredentialRotator(Generic[TTransport]):
             except Exception as err:  # noqa: BLE001 — retry while old cert remains live
                 _LOGGER.warning("MQTT certificate renewal failed; retrying later: %s", err)
                 self.schedule_renewal(retry=True)
+                self._record_renewal_failure(err)
                 return False
 
             if self._stopped:
@@ -332,6 +383,7 @@ class MqttCredentialRotator(Generic[TTransport]):
                     err,
                 )
                 self.schedule_renewal(retry=True)
+                self._record_renewal_failure(err)
                 return False
 
             if self._stopped:
@@ -343,6 +395,9 @@ class MqttCredentialRotator(Generic[TTransport]):
 
             self._active_transport = new_transport
             self._active_credentials = new_creds
+            self._record_expiry(cert.certificate_pem)
+            self._last_renewal_error = None
+            self._last_renewal_failed_at = None
 
             # Retire the previous transport only after the replacement is live,
             # without publishing a false disconnect transition.
@@ -367,6 +422,7 @@ class MqttCredentialRotator(Generic[TTransport]):
         self._active_transport = None
         creds = self._active_credentials
         self._active_credentials = None
+        self._certificate_expires_at = None
         try:
             if transport is not None:
                 await self._retire(transport)
@@ -382,5 +438,6 @@ __all__ = [
     "MaterializedCredentials",
     "MqttCredentialRotator",
     "certificate_expiry",
+    "error_summary",
     "renewal_delay_seconds",
 ]

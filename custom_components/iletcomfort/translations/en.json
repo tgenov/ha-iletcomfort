@@ -89,6 +89,10 @@
     }
   },
   "issues": {
+    "push_start_failed": {
+      "title": "MQTT push is not running; polling continues",
+      "description": "Home Assistant could not start MQTT push for device `{appliance_code}`, or its expired push certificate could not be renewed, so the values that come only from push (DHW Active, Last Energy Update, IBH Running and, on units without the 0x10 query, the energy counters) do not update. Polling continues, and the other entities are not affected. Home Assistant tries again at most once an hour. The diagnostics file shows the error type and code under `coordinator.push`. The card clears automatically when push runs again, or when you turn off \"Also receive MQTT push\" in the integration options."
+    },
     "device_offline": {
       "title": "Heat pump appears offline",
       "description": "Home Assistant has been receiving empty responses from device `{appliance_code}` for several minutes, so entities are showing the last known values. This usually means the heat pump has lost its connection to the iLetComfort cloud, or has been powered off. Check the device in the official iLetComfort / BTRI mobile app — if it shows as offline there too, the issue is on the device or vendor cloud side, not Home Assistant. The card will clear automatically once the device starts responding again."
