@@ -143,6 +143,8 @@ class FakeEnergyClient:
     def _check(self, name: str, arg: Any) -> None:
         token = self._token_provider()
         self.calls.append((name, arg, token))
+        if not token:
+            raise EnergyAuthError("No access token for the energy service")
         if token in self.rejected_tokens:
             raise EnergyAuthError("Energy service rejected the access token (code=14005)", code=14005)
 
@@ -158,6 +160,8 @@ class FakeEnergyClient:
         assert sn == SERIAL
         self._check("hour", day)
         result = self.days.get(day, None) if day in self.days else hourly_data(day)
+        if isinstance(result, list):
+            result = result.pop(0) if len(result) > 1 else result[0]
         if isinstance(result, Exception):
             raise result
         self.active_host = "https://eu.ibuildinghvac.com"
@@ -191,11 +195,12 @@ def make_entry(
     enabled: bool = True,
     region: str = REGION_EU,
     data: Mapping[str, Any] | None = None,
+    unique_id: str = f"{EMAIL}:{APPLIANCE_CODE}",
 ) -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
         title="Heat pump",
-        unique_id=f"{EMAIL}:{APPLIANCE_CODE}",
+        unique_id=unique_id,
         data={
             CONF_EMAIL: EMAIL,
             CONF_PASSWORD: PASSWORD,

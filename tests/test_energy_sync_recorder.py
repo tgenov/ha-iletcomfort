@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -188,3 +189,99 @@ async def test_the_baseline_comes_from_a_stored_row_after_an_empty_day(
     assert gap.baseline is not None and float(gap.baseline.sum) == pytest.approx(eleventh[2])
     assert gap.first_after is not None and gap.first_after.start == datetime(2026, 6, 14, tzinfo=WARSAW)
     assert timedelta(0) < datetime(2026, 6, 14, tzinfo=WARSAW) - datetime(2026, 6, 12, tzinfo=WARSAW)
+
+
+def _labelled_data(labels: list[str], value: str = "0.5") -> dict[str, Any]:
+    """A ``getHourInfoList`` data object with the given labels, in order."""
+    from tests.energy_sync_helpers import ELECTRICITY_CATEGORIES, THERMAL_CATEGORIES
+
+    return {
+        "electricityInfoDTOS": [
+            {
+                "type": c,
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": lb, "value": value, "unit": "kWh", "type": c} for lb in labels
+                ],
+            }
+            for c in ELECTRICITY_CATEGORIES
+        ],
+        "energyInfoListDTOS": [
+            {
+                "type": c,
+                "energyInfoListDTOS": [
+                    {"statisticalTime": lb, "allEnergyProduce": value, "energyProduce": value,
+                     "energyReProduce": "0", "type": c, "unit": "kWh"}
+                    for lb in labels
+                ],
+            }
+            for c in THERMAL_CATEGORIES
+        ],
+    }
+
+
+async def test_a_warsaw_dst_day_has_25_hourly_rows(recorder_mock: Any, hass: HomeAssistant) -> None:
+    """25 October 2026: 02:00 comes two times (summer, then winter time)."""
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+    )
+
+    now = datetime(2026, 10, 28, 10, 30, tzinfo=WARSAW)
+    dst_day = date(2026, 10, 25)
+    hours = [0, 1, 2, 2, *range(3, 24)]
+    labels = [f"2026-10-25 {h:02d}:00:00" for h in hours]
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    host = make_host(hass, entry)
+    client = FakeEnergyClient(lambda: host.client.access_token, start_date="2026-10-25")
+    client.days[dst_day] = _labelled_data(labels)
+    sync = EnergyHistorySync(
+        hass, entry, host, client=client,  # type: ignore[arg-type]
+        store=RecorderStatisticsStore(hass), sleep=RecordingSleep(), now=lambda: now,
+    )
+
+    await sync.async_run(initial=True)
+    await async_wait_recording_done(hass)
+
+    rows = await _rows(hass, SID_ALL)
+    day_start = datetime(2026, 10, 25, tzinfo=WARSAW).timestamp()
+    day_end = datetime(2026, 10, 26, tzinfo=WARSAW).timestamp()
+    dst_rows = [r for r in rows if day_start <= r[0] < day_end]
+    assert len(dst_rows) == 25
+    starts = [r[0] for r in rows]
+    assert all(b - a == 3600 for a, b in zip(starts, starts[1:], strict=False))
+    assert _continuous(rows)
+    assert sync.status.last_error is None
+
+
+async def test_the_store_refuses_rows_that_are_not_read_back(
+    recorder_mock: Any, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from custom_components.iletcomfort.energy_statistics import RowPlan, build_metadata
+
+    store = RecorderStatisticsStore(hass)
+    monkeypatch.setattr(store, "_stored_row", lambda sid, start: None)
+    row = RowPlan(datetime(2026, 6, 15, tzinfo=WARSAW), Decimal("1"), Decimal("1"))
+
+    with pytest.raises(energy_sync.StatisticsNotStoredError):
+        await store.async_write(build_metadata(SID_ALL, "x"), [row], None, Decimal(0))
+
+
+async def test_the_store_gives_up_when_the_recorder_does_not_commit(
+    recorder_mock: Any, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.tasks import SynchronizeTask
+
+    from custom_components.iletcomfort.energy_statistics import RowPlan, build_metadata
+
+    instance = get_instance(hass)
+    original = instance.queue_task
+    monkeypatch.setattr(
+        instance, "queue_task",
+        lambda task: None if isinstance(task, SynchronizeTask) else original(task),
+    )
+    store = RecorderStatisticsStore(hass, timeout=0.05)
+    row = RowPlan(datetime(2026, 6, 15, tzinfo=WARSAW), Decimal("1"), Decimal("1"))
+
+    with pytest.raises(energy_sync.RecorderTimeoutError):
+        await store.async_write(build_metadata(SID_ALL, "x"), [row], None, Decimal(0))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_EMAIL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
@@ -53,19 +53,29 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     reload, because the platforms add the new entities themselves.
     """
     coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-    if coordinator is not None and dict(entry.options) == coordinator.options_snapshot:
+    if coordinator is None:
+        # Not loaded, or the unload is running: a late data update (for
+        # example from the energy sync) must not reload the entry. A changed
+        # option still retries an entry whose setup failed.
+        if entry.state in (ConfigEntryState.SETUP_RETRY, ConfigEntryState.SETUP_ERROR):
+            await hass.config_entries.async_reload(entry.entry_id)
+        return
+    if dict(entry.options) == coordinator.options_snapshot:
         return
     await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
+    # Stop the energy sync first: a running backfill must not update the
+    # entry while the coordinator leaves hass.data.
+    loaded = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if loaded is not None and loaded.energy_sync is not None:
+        await loaded.energy_sync.async_stop()
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         coordinator = hass.data[DOMAIN].pop(entry.entry_id)
         await coordinator.async_stop_push()
-        if coordinator.energy_sync is not None:
-            await coordinator.energy_sync.async_stop()
         ir.async_delete_issue(
             hass, DOMAIN, OFFLINE_REPAIR_ID.format(entry_id=entry.entry_id),
         )

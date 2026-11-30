@@ -258,7 +258,10 @@ def plan_reimport(
       statistic in the range and after it (``state`` and ``sum`` as stored).
 
     A stored hour in the range without a new point keeps its old ``state``
-    (never 0) and gets a new ``sum``. Raises ``ValueError`` for caller errors.
+    (never 0) and gets a new ``sum``. ``delta`` is the new sum at the range
+    end minus the sum that the first row of ``stored_after`` continues from
+    (its ``sum - state``), so a re-import also repairs later rows whose
+    adjust was lost. Raises ``ValueError`` for caller errors.
     """
     _check_hour(range_start)
     _check_hour(range_end)
@@ -289,7 +292,13 @@ def plan_reimport(
         for start in sorted(states):
             running += states[start]
             rows_in_range.append(RowPlan(start, states[start], running))
-        old_end = inside[-1].sum if inside else (base.sum if base is not None else Decimal(0))
+        if after:
+            # Measure against what the first later row continues from, not the
+            # last stored row in the range. In a consistent table they are
+            # equal; if an earlier adjust was lost, this repairs the later rows.
+            old_end = after[0].sum - after[0].state
+        else:
+            old_end = inside[-1].sum if inside else (base.sum if base is not None else Decimal(0))
         delta = running - old_end
         rows_after = rebase_following(after, delta) if delta else []
     except ArithmeticError as err:  # pragma: no cover - inputs are bounded

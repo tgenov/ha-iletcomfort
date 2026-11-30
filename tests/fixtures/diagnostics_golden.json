@@ -222,11 +222,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -455,11 +457,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -687,11 +691,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -919,11 +925,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -1152,11 +1160,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -1385,11 +1395,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -1644,11 +1656,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -1903,11 +1917,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -2092,11 +2108,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -2281,11 +2299,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -2470,11 +2490,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -2659,11 +2681,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -2955,11 +2979,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -3251,11 +3277,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -3549,11 +3577,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -3847,11 +3877,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -4106,11 +4138,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -4365,11 +4399,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -4551,11 +4587,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -4737,11 +4775,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -4996,11 +5036,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -5255,11 +5297,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -5514,11 +5558,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -5773,11 +5819,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -6032,11 +6080,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -6291,11 +6341,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -6589,11 +6641,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -6887,11 +6941,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -7183,11 +7239,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -7479,11 +7537,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -7738,11 +7798,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -7997,11 +8059,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -8278,11 +8342,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -8559,11 +8625,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -8791,11 +8859,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -9023,11 +9093,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -9255,11 +9327,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -9487,11 +9561,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -9719,11 +9795,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -9951,11 +10029,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -10184,11 +10264,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }
@@ -10417,11 +10499,13 @@
    "last_sync": null,
    "last_success": null,
    "last_backfill_day": null,
+   "failed_backfill_day": null,
    "last_error": null,
    "counts": {
     "requests": 0,
     "days": 0,
     "rows_written": 0,
+    "skipped_days": 0,
     "statistics": 0,
     "parse_issues": {}
    }

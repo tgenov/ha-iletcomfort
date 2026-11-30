@@ -57,6 +57,10 @@ CONF_ENERGY_HISTORY = "energy_history_import"
 DEFAULT_ENERGY_HISTORY = False
 # The last day that the energy-history backfill completed (ISO date, entry.data).
 CONF_ENERGY_BACKFILL_DAY = "energy_backfill_day"
+# The backfill day that failed in the last run(s): {"day": ISO date, "count": n}.
+CONF_ENERGY_BACKFILL_FAILURES = "energy_backfill_failures"
+# Number of backfill days that were skipped after repeated failures.
+CONF_ENERGY_BACKFILL_SKIPPED = "energy_backfill_skipped"
 
 # AWS IoT MQTT broker (TLS, mutual-cert auth). Endpoint/port come from the cert
 # response; this port is the documented default and a fallback.

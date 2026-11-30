@@ -47,9 +47,11 @@ import asyncio
 import functools
 import logging
 import re
+import sys
+import threading
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -68,7 +70,10 @@ from homeassistant.util import dt as dt_util
 
 from .api import ApiError
 from .const import (
+    CONF_APPLIANCE_CODE,
     CONF_ENERGY_BACKFILL_DAY,
+    CONF_ENERGY_BACKFILL_FAILURES,
+    CONF_ENERGY_BACKFILL_SKIPPED,
     CONF_ENERGY_HISTORY,
     CONF_REGION,
     DEFAULT_ENERGY_HISTORY,
@@ -120,6 +125,13 @@ T = TypeVar("T")
 # options flow does not offer the import, the service refuses, and no sync
 # runs. Do not guess a zone. Candidates: ``TimeRule.local_start(ZoneInfo(
 # "Europe/..."))`` (European zone with DST) or a fixed UTC+1 zone.
+# When you set the rule, also:
+# - raise the "homeassistant" minimum in hacs.json to the first Home
+#   Assistant release with recorder schema 52 (``mean_type`` + ``unit_class``,
+#   docs/ENERGY_HISTORY_DESIGN.md);
+# - make sure that ``recorder.tasks.SynchronizeTask(future)`` exists with that
+#   constructor in that minimum release (``RecorderStatisticsStore``);
+# - update ``test_the_time_rule_has_no_default`` in tests/test_energy_sync.py.
 LABEL_TIME_RULE: TimeRule | None = None
 
 #: Days that each run reads again: today and the days before it. The vendor's
@@ -134,6 +146,13 @@ SYNC_INTERVAL: Final = timedelta(hours=1)
 MAX_BACKFILL_DAYS: Final = 3660
 #: Maximum number of days in one service call (about 12 minutes at 2 s each).
 MAX_IMPORT_DAYS: Final = 366
+#: A backfill day that fails in this many runs one after the other is skipped.
+MAX_DAY_FAILURES: Final = 3
+#: Waits before the retries of one request after a transport error, an HTTP
+#: 5xx or ``errorCode 500`` (#278 note 5). Other errors are not retried.
+RETRY_DELAYS_SECONDS: Final = (5.0, 15.0)
+#: Longest wait for the recorder to commit one write.
+RECORDER_TIMEOUT_SECONDS: Final = 300.0
 
 _HOUR = timedelta(hours=1)
 _DAY = timedelta(days=1)
@@ -176,6 +195,12 @@ _CATEGORY_NAMES: Final[Mapping[Category, str]] = {
     Category.TBH: "tank heater",
     Category.OTHERS: "other",
 }
+
+_PROGRESS_KEYS: Final = (
+    CONF_ENERGY_BACKFILL_DAY,
+    CONF_ENERGY_BACKFILL_FAILURES,
+    CONF_ENERGY_BACKFILL_SKIPPED,
+)
 
 REPAIR_SIGNATURE: Final = "energy_signature_rejected"
 REPAIR_REGION: Final = "energy_region_rejected"
@@ -280,6 +305,14 @@ class StatisticsStore(Protocol):
         """Write ``rows``, add ``delta`` to every row from ``adjust_from``, and wait."""
 
 
+class StatisticsNotStoredError(HomeAssistantError):
+    """The rows of a write are not in the database after the commit."""
+
+
+class RecorderTimeoutError(HomeAssistantError):
+    """The recorder did not commit a write in ``RECORDER_TIMEOUT_SECONDS``."""
+
+
 def _row_from_recorder(row: Mapping[str, Any]) -> RowPlan:
     state, row_sum = row.get("state"), row.get("sum")
     if state is None or row_sum is None:
@@ -301,8 +334,9 @@ class RecorderStatisticsStore:
 
     _TYPES: Final = {"state", "sum"}
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, *, timeout: float = RECORDER_TIMEOUT_SECONDS) -> None:
         self._hass = hass
+        self._timeout = timeout
 
     async def async_read(
         self, statistic_id: str, range_start: datetime, range_end: datetime,
@@ -368,12 +402,41 @@ class RecorderStatisticsStore:
         data = [row.as_statistic_data() for row in rows]
         if data:
             async_add_external_statistics(self._hass, metadata, data)
+        from homeassistant.components.recorder.tasks import SynchronizeTask
+
         instance = get_instance(self._hass)
         if adjust_from is not None:
             instance.async_adjust_statistics(
                 metadata["statistic_id"], adjust_from, float(delta), UNIT_KWH,
             )
-        await instance.async_block_till_done()
+        # Do not use ``instance.async_block_till_done()``: it returns at once
+        # when the queue is empty, and the recorder thread can have taken the
+        # import task from the queue but not finished it. The queue is FIFO
+        # and has one worker, so this task completes after the import and the
+        # adjust tasks above.
+        done: asyncio.Future[None] = self._hass.loop.create_future()
+        instance.queue_task(SynchronizeTask(done))
+        try:
+            async with asyncio.timeout(self._timeout):
+                await done
+        except TimeoutError:
+            raise RecorderTimeoutError(
+                "The recorder did not commit the energy statistics in time"
+            ) from None
+        if rows:
+            # Read the last row back before the caller saves any progress.
+            last = max(rows, key=lambda row: row.start)
+            stored = await instance.async_add_executor_job(
+                self._stored_row, metadata["statistic_id"], last.start,
+            )
+            if stored is None or abs(float(stored.sum) - float(last.sum)) > 1e-6:
+                raise StatisticsNotStoredError(
+                    "The energy statistics are not in the database after the commit"
+                )
+
+    def _stored_row(self, statistic_id: str, start: datetime) -> RowPlan | None:
+        rows = self._during(statistic_id, start, start + _HOUR)
+        return rows[0] if rows else None
 
 
 # ---------------------------------------------------------------------------
@@ -427,6 +490,7 @@ class SyncStatus:
     requests: int = 0
     days: int = 0
     rows_written: int = 0
+    skipped_days: int = 0
     statistics: set[str] = field(default_factory=set)
     parse_issues: Counter[str] = field(default_factory=Counter)
 
@@ -447,6 +511,57 @@ async def _default_sleep(seconds: float) -> None:
 
 def _recorder_loaded(hass: HomeAssistant) -> bool:
     return "recorder" in hass.config.components
+
+
+#: Errors that end one day or one pass; a later run can repair them.
+_DAY_ERRORS: Final = (
+    EnergyCloudError,
+    ApiError,
+    requests.RequestException,
+    ValueError,
+    HomeAssistantError,
+)
+
+
+def _retryable(err: Exception) -> bool:
+    """Return True for a transport error, an HTTP 5xx or ``errorCode 500`` only.
+
+    Never for auth (14005/12001, no token), 3014, 3114016 or 3010.
+    """
+    if isinstance(
+        err,
+        EnergyAuthError | EnergySignatureError | EnergyRegionError | EnergyTokenMissingError,
+    ):
+        return False
+    if isinstance(err, EnergyTransportError | requests.RequestException):
+        return True
+    if isinstance(err, EnergyResponseError):
+        return err.http_status is None or err.http_status >= 500
+    if isinstance(err, EnergyApiError):
+        return err.code == 500
+    return False
+
+
+def is_import_owner(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Return True when ``entry`` may import the history of its appliance.
+
+    Two entries (for example two accounts) for the same appliance would
+    write the same statistic IDs. Only the first enabled entry with the
+    option on (in entry order) imports.
+    """
+    code = entry.data.get(CONF_APPLIANCE_CODE)
+    for other in hass.config_entries.async_entries(DOMAIN):
+        if other.disabled_by is not None or other.data.get(CONF_APPLIANCE_CODE) != code:
+            continue
+        if other.options.get(CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY):
+            return other.entry_id == entry.entry_id
+    return True
+
+
+def _classify_current() -> tuple[str, int | None]:
+    """Classify the exception that is being handled."""
+    err = sys.exc_info()[1]
+    return _classify(err) if isinstance(err, Exception) else ("unexpected", None)
 
 
 def _classify(err: Exception) -> tuple[str, int | None]:
@@ -472,6 +587,8 @@ def _classify(err: Exception) -> tuple[str, int | None]:
         return "api", None
     if isinstance(err, ValueError):
         return "plan", None
+    if isinstance(err, RecorderTimeoutError):
+        return "recorder_timeout", None
     if isinstance(err, HomeAssistantError):
         return "recorder", None
     return "unexpected", None
@@ -509,6 +626,12 @@ class EnergyHistorySync:
         self._run_lock = asyncio.Lock()
         self._request_lock = asyncio.Lock()
         self._last_request_at: float | None = None
+        # Held by the blocking client calls and by close(), so close() waits
+        # for a request that is still running in the executor.
+        self._client_lock = threading.Lock()
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._stopping = False
+        self._reauth_available = True
         self._start_checked = False
         self._start_day: date | None = None
         self._start_reason: str | None = None
@@ -551,28 +674,53 @@ class EnergyHistorySync:
         if not _recorder_loaded(self.hass):
             self.status.reason = "recorder_not_loaded"
             return
-        self._entry.async_create_background_task(
-            self.hass, self.async_run(initial=True), "iletcomfort energy history sync",
-        )
+        self._spawn(self.async_run(initial=True), "iletcomfort energy history sync")
         if self._host.session.policy.allows_background_polling:
             self._unsub_timer = async_track_time_interval(
                 self.hass, self._async_tick, self._interval, cancel_on_shutdown=True,
             )
 
     async def async_stop(self) -> None:
-        """Stop the timer and close the client's HTTP session."""
+        """Stop the timer, cancel and wait for the running tasks, then close the client.
+
+        Call it before the coordinator leaves ``hass.data``: a running backfill
+        must not update the entry during the unload.
+        """
+        self._stopping = True
         if self._unsub_timer is not None:
             self._unsub_timer()
             self._unsub_timer = None
-        await self.hass.async_add_executor_job(self._client.close)
+        tasks = list(self._tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        await self.hass.async_add_executor_job(self._close_client)
+
+    def _close_client(self) -> None:
+        with self._client_lock:
+            self._client.close()
+
+    def _call_client(self, func: Callable[..., T], *args: Any) -> T:
+        with self._client_lock:
+            return func(*args)
+
+    def _spawn(self, coro: Coroutine[Any, Any, None], name: str) -> None:
+        if self._stopping:
+            coro.close()
+            return
+        task = self._entry.async_create_background_task(self.hass, coro, name)
+        if not task.done():
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
 
     @callback
     def _async_tick(self, _now: datetime) -> None:
-        self._entry.async_create_background_task(
-            self.hass, self.async_run(), "iletcomfort energy history sync",
-        )
+        self._spawn(self.async_run(), "iletcomfort energy history sync")
 
     def _may_run(self, *, initial: bool) -> bool:
+        if self._stopping:
+            return False
         if LABEL_TIME_RULE is None:
             self.status.reason = "time_rule_unknown"
             return False
@@ -580,6 +728,9 @@ class EnergyHistorySync:
             self.status.reason = "disabled"
             return False
         if self.status.stopped:
+            return False
+        if not is_import_owner(self.hass, self._entry):
+            self.status.reason = "duplicate_appliance"
             return False
         # Phone app mode: only the run at setup, never later (#278 note 1).
         return initial or self._host.session.policy.allows_background_polling
@@ -612,7 +763,7 @@ class EnergyHistorySync:
         """Import ``start``..``end`` again (service). Waits for a running pass."""
         async with self._run_lock:
             rule = LABEL_TIME_RULE
-            if rule is None or self.status.stopped:
+            if rule is None or self.status.stopped or self._stopping:
                 return
             serial = self._serial()
             if serial is None:
@@ -624,11 +775,7 @@ class EnergyHistorySync:
     @callback
     def async_schedule_import(self, start: date, end: date) -> None:
         """Run ``async_import_range`` as a background task of the entry."""
-        self._entry.async_create_background_task(
-            self.hass,
-            self.async_import_range(start, end),
-            "iletcomfort energy history import",
-        )
+        self._spawn(self.async_import_range(start, end), "iletcomfort energy history import")
 
     async def async_get_start_day(self) -> date | None:
         """Return the first day of the cloud history (read once per session)."""
@@ -639,6 +786,9 @@ class EnergyHistorySync:
 
     async def _async_execute(self, work: Callable[[], Awaitable[None]]) -> None:
         self.status.running = True
+        # At most one re-auth per pass (review of #278): a backfill sends a
+        # request every 2 s, so more would make the login war much faster.
+        self._reauth_available = True
         try:
             await work()
         except _StopSync as err:
@@ -669,9 +819,18 @@ class EnergyHistorySync:
 
     async def _async_pass(self, rule: TimeRule, serial: str) -> None:
         today = self.today(rule)
-        await self._async_backfill(rule, serial, today)
+        backfill_error: Exception | None = None
+        try:
+            await self._async_backfill(rule, serial, today)
+        except AuthError:
+            raise  # the one re-auth of this pass is used; the next run or poll goes on
+        except _DAY_ERRORS as err:
+            # A bad day must not stop the hourly sync: run the lookback anyway.
+            backfill_error = err
         first = today - (LOOKBACK_DAYS - 1) * _DAY
         await self._async_import_days([first + i * _DAY for i in range(LOOKBACK_DAYS)], rule, serial)
+        if backfill_error is not None:
+            raise backfill_error
 
     async def _async_backfill(self, rule: TimeRule, serial: str, today: date) -> None:
         end = today - LOOKBACK_DAYS * _DAY  # the lookback window covers the rest
@@ -685,13 +844,52 @@ class EnergyHistorySync:
             first = done + _DAY
         day = first
         while day <= end:
-            await self._async_import_days([day], rule, serial)
-            # The rows are committed (the store waits), so a restart can skip this day.
-            self.hass.config_entries.async_update_entry(
-                self._entry,
-                data={**self._entry.data, CONF_ENERGY_BACKFILL_DAY: day.isoformat()},
-            )
+            try:
+                await self._async_import_days([day], rule, serial)
+            except AuthError:
+                raise
+            except _DAY_ERRORS:
+                count = self._record_day_failure(day)
+                if count < MAX_DAY_FAILURES:
+                    raise
+                kind, code = _classify_current()
+                _LOGGER.warning(
+                    "One day of the energy history failed in %d runs (%s, code=%s); "
+                    "the backfill skips it",
+                    count,
+                    kind,
+                    code,
+                )
+                self.status.skipped_days += 1
+                self._save_progress(day, skipped=True)
+            else:
+                # The rows are committed and read back (the store checks), so
+                # a restart can skip this day.
+                self._save_progress(day)
             day += _DAY
+
+    def _record_day_failure(self, day: date) -> int:
+        failures = self._entry.data.get(CONF_ENERGY_BACKFILL_FAILURES)
+        count = 1
+        if isinstance(failures, Mapping) and failures.get("day") == day.isoformat():
+            previous = failures.get("count")
+            count = (previous if isinstance(previous, int) else 0) + 1
+        self.hass.config_entries.async_update_entry(
+            self._entry,
+            data={
+                **self._entry.data,
+                CONF_ENERGY_BACKFILL_FAILURES: {"day": day.isoformat(), "count": count},
+            },
+        )
+        return count
+
+    def _save_progress(self, day: date, *, skipped: bool = False) -> None:
+        data = {k: v for k, v in self._entry.data.items() if k != CONF_ENERGY_BACKFILL_FAILURES}
+        data[CONF_ENERGY_BACKFILL_DAY] = day.isoformat()
+        if skipped:
+            previous = data.get(CONF_ENERGY_BACKFILL_SKIPPED)
+            data[CONF_ENERGY_BACKFILL_SKIPPED] = (previous if isinstance(previous, int) else 0) + 1
+        self.hass.config_entries.async_update_entry(self._entry, data=data)
 
     async def _async_import_each_day(
         self, rule: TimeRule, serial: str, start: date, end: date,
@@ -719,6 +917,24 @@ class EnergyHistorySync:
         return self._start_day
 
     async def _async_request(self, func: Callable[..., T], *args: Any) -> T:
+        """Send one energy request, with bounded retries (#278 note 5)."""
+        attempt = 0
+        while True:
+            try:
+                return await self._async_request_once(func, *args)
+            except Exception as err:
+                if attempt >= len(RETRY_DELAYS_SECONDS) or not _retryable(err):
+                    raise
+                delay = RETRY_DELAYS_SECONDS[attempt]
+                attempt += 1
+                kind, code = _classify(err)
+                _LOGGER.debug(
+                    "Energy request failed (%s, code=%s); retry %d in %.0f s",
+                    kind, code, attempt, delay,
+                )
+                await self._sleep(delay)
+
+    async def _async_request_once(self, func: Callable[..., T], *args: Any) -> T:
         """Send one energy request: rate limit, lock, executor and the session rules."""
         async with self._request_lock:
             # Rate limit: at least ``request_delay`` between two requests of
@@ -729,15 +945,24 @@ class EnergyHistorySync:
                     await self._sleep(wait)
             self._last_request_at = time.monotonic()
             self.status.requests += 1
-            call = functools.partial(func, *args)
+            call = functools.partial(self._call_client, func, *args)
             try:
-                if self._host.session.policy.allows_background_polling:
+                if (
+                    self._host.session.policy.allows_background_polling
+                    and self._reauth_available
+                ):
                     # HA primary: the coordinator's single-flight re-auth on
                     # 14005/12001. A 500 is an EnergyApiError and never logs in.
-                    return await self._host.session.async_run_authenticated(
-                        call, reason="energy history",
-                    )
-                # Phone app mode: never log in (#278 note 1).
+                    token_before = self._host.client.access_token
+                    try:
+                        return await self._host.session.async_run_authenticated(
+                            call, reason="energy history",
+                        )
+                    finally:
+                        if self._host.client.access_token != token_before:
+                            self._reauth_available = False
+                # Phone app mode (never log in, #278 note 1), or the one
+                # re-auth of this pass is used: an auth error ends the pass.
                 result: T = await self.hass.async_add_executor_job(call)
                 return result
             except (EnergySignatureError, EnergyRegionError) as err:
@@ -810,6 +1035,11 @@ class EnergyHistorySync:
 
     # -- repairs -------------------------------------------------------------
 
+    @callback
+    def async_stop_permanently(self, err: _StopSync) -> None:
+        """Stop the sync after a permanent error found outside a run (service)."""
+        self._stop(err)
+
     def _stop(self, err: _StopSync) -> None:
         self.status.stopped = True
         self.status.last_error = (err.kind, err.code)
@@ -844,6 +1074,12 @@ async def async_setup_entry_sync(
 ) -> EnergyHistorySync | None:
     """Build and start the sync of ``entry``, or return None when it is off."""
     if not entry.options.get(CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY):
+        # Option off: forget the progress, so that turning it on again (for
+        # example after the statistics were deleted) imports everything.
+        if any(key in entry.data for key in _PROGRESS_KEYS):
+            hass.config_entries.async_update_entry(
+                entry, data={k: v for k, v in entry.data.items() if k not in _PROGRESS_KEYS},
+            )
         return None
     if not energy_history_available(entry.data.get(CONF_REGION, DEFAULT_REGION)):
         return None
@@ -874,6 +1110,9 @@ async def _async_handle_import(call: ServiceCall) -> None:
         raise _refuse("phone_app_mode")
     if sync is None or not sync.enabled:
         raise _refuse("energy_history_disabled")
+    entry = hass.config_entries.async_get_entry(call.data[ATTR_CONFIG_ENTRY_ID])
+    if entry is not None and not is_import_owner(hass, entry):
+        raise _refuse("duplicate_appliance")
     if sync.status.stopped:
         raise _refuse("energy_history_stopped")
     start: date = call.data[ATTR_START]
@@ -886,9 +1125,12 @@ async def _async_handle_import(call: ServiceCall) -> None:
         raise _refuse("range_too_long")
     try:
         first = await sync.async_get_start_day()
-    except (
-        EnergyCloudError, _StopSync, AuthError, ApiError, requests.RequestException,
-    ) as err:
+    except _StopSync as err:
+        sync.async_stop_permanently(err)
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="start_date_failed",
+        ) from err
+    except (EnergyCloudError, AuthError, ApiError, requests.RequestException) as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="start_date_failed",
         ) from err
@@ -949,6 +1191,7 @@ def diagnostics_block(sync: EnergyHistorySync | None, entry: ConfigEntry) -> dic
         "last_sync": _iso(status.last_sync),
         "last_success": _iso(status.last_success),
         "last_backfill_day": entry.data.get(CONF_ENERGY_BACKFILL_DAY),
+        "failed_backfill_day": entry.data.get(CONF_ENERGY_BACKFILL_FAILURES),
         "last_error": (
             {"kind": status.last_error[0], "code": status.last_error[1]}
             if status.last_error is not None
@@ -958,6 +1201,7 @@ def diagnostics_block(sync: EnergyHistorySync | None, entry: ConfigEntry) -> dic
             "requests": status.requests,
             "days": status.days,
             "rows_written": status.rows_written,
+            "skipped_days": entry.data.get(CONF_ENERGY_BACKFILL_SKIPPED, 0),
             "statistics": len(status.statistics),
             "parse_issues": dict(sorted(status.parse_issues.items())),
         },
@@ -974,6 +1218,10 @@ __all__ = [
     "REQUEST_DELAY_SECONDS",
     "SERVICE_IMPORT_ENERGY_HISTORY",
     "SYNC_INTERVAL",
+    "RETRY_DELAYS_SECONDS",
+    "MAX_DAY_FAILURES",
+    "RecorderTimeoutError",
+    "StatisticsNotStoredError",
     "EnergyHistorySync",
     "RecorderStatisticsStore",
     "StatisticsStore",
@@ -983,6 +1231,7 @@ __all__ = [
     "async_setup_entry_sync",
     "async_setup_services",
     "diagnostics_block",
+    "is_import_owner",
     "energy_history_available",
     "parse_start_date",
     "statistic_name",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date
 from typing import Any
@@ -10,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant import data_entry_flow
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.iletcomfort import energy_sync
@@ -344,3 +345,80 @@ async def test_setup_without_the_option_builds_no_energy_client(
 
     cls.assert_not_called()
     assert hass.data[DOMAIN][entry.entry_id].energy_sync is None
+
+
+async def test_service_with_a_permanent_error_stops_the_sync_and_creates_a_repair(
+    hass: HomeAssistant, rule: None
+) -> None:
+    h = _ServiceHarness(hass)
+    h.client.start_date = EnergySignatureError("x (code=3014)", code=3014)
+
+    with pytest.raises(HomeAssistantError):
+        await h.call(hass, "2026-06-11", "2026-06-12")
+
+    assert h.sync.status.stopped
+    assert ir.async_get(hass).async_get_issue(
+        DOMAIN, f"{energy_sync.REPAIR_SIGNATURE}_{h.entry.entry_id}"
+    ) is not None
+    with pytest.raises(ServiceValidationError) as err:
+        await h.call(hass, "2026-06-11", "2026-06-12")
+    assert err.value.translation_key == "energy_history_stopped"
+
+
+async def test_service_refuses_a_second_entry_of_the_same_appliance(hass: HomeAssistant, rule: None) -> None:
+    make_entry(unique_id="a@example.com:x").add_to_hass(hass)
+    h = _ServiceHarness(hass)
+
+    with pytest.raises(ServiceValidationError) as err:
+        await h.call(hass, "2026-06-11", "2026-06-12")
+
+    assert err.value.translation_key == "duplicate_appliance"
+    assert h.client.calls == []
+
+
+async def test_update_listener_does_not_reload_an_entry_without_a_coordinator(hass: HomeAssistant) -> None:
+    """During unload the coordinator is gone; a late data update must not reload."""
+    from custom_components.iletcomfort import _async_update_listener
+
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload:
+        await _async_update_listener(hass, entry)
+    reload.assert_not_called()
+
+
+async def test_unload_during_a_running_backfill(
+    hass: HomeAssistant, rule: None, mock_dollin_client: MagicMock
+) -> None:
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    built: list[FakeEnergyClient] = []
+    started = asyncio.Event()
+    never = asyncio.Event()
+
+    async def blocking_sleep(seconds: float) -> None:
+        started.set()
+        await never.wait()
+
+    def factory(session: Any, region: str, token_provider: Any) -> FakeEnergyClient:
+        built.append(FakeEnergyClient(token_provider, start_date="2026-01-01"))
+        return built[0]
+
+    with (
+        patch.object(energy_sync, "EnergyCloudClient", side_effect=factory),
+        patch.object(energy_sync, "RecorderStatisticsStore", side_effect=lambda hass: MemoryStore()),
+        patch.object(energy_sync, "_recorder_loaded", return_value=True),
+        patch.object(energy_sync, "_default_sleep", new=blocking_sleep),
+        patch.object(hass.config_entries, "async_reload", new=AsyncMock()) as reload,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await started.wait()
+        progress = entry.data.get("energy_backfill_day")
+
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    reload.assert_not_called()
+    assert built[0].closed
+    assert entry.data.get("energy_backfill_day") == progress
+    assert entry.entry_id not in hass.data.get(DOMAIN, {})

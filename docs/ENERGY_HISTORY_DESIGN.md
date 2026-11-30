@@ -238,3 +238,27 @@ recorder. The session rules are in AGENTS.md §3.
   first stored row at or after the range start.
 - **Lookback.** `LOOKBACK_DAYS = 3` (today and the two days before). The
   late-change behaviour of the vendor is not known (#281).
+- **Errors (review of #278).**
+  - A failed backfill day ends the backfill of that run, but the lookback
+    pass still runs, so one bad day cannot stop the hourly sync. A day that
+    fails in `MAX_DAY_FAILURES` (3) runs one after the other is skipped; the
+    count is in `energy_backfill_skipped` and in diagnostics.
+  - One request is retried two times (after 5 s and 15 s) for a transport
+    error, an HTTP 5xx or `errorCode 500` only. Auth, `3014`, `3114016` and
+    `3010` are never retried.
+  - A pass allows one re-auth. After that, a rejected token ends the pass.
+  - `3014` and `3114016` stop the sync until a restart or a reload of the
+    entry.
+- **Commit check.** After the `SynchronizeTask` sync point (at most 300 s),
+  the store reads the last written row back. If it is not there, the day
+  fails and the progress does not move.
+- **Lost adjust.** `plan_reimport` measures `delta` against the first stored
+  row after the range (`sum − state`), so a later re-import repairs the later
+  rows when an earlier adjust was lost.
+- **One importer per appliance.** Two entries for the same appliance code
+  would write the same statistic IDs. Only the first enabled entry with the
+  option on imports; the other shows `duplicate_appliance`.
+- **Option off.** Turning the option off clears the progress keys, so turning
+  it on again imports the full history again (the stored hours are replaced).
+- **Unload.** `async_stop` cancels and waits for the sync tasks before it
+  closes the client, and runs before the coordinator leaves `hass.data`.

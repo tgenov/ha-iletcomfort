@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -21,14 +22,18 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from custom_components.iletcomfort import energy_sync
 from custom_components.iletcomfort.const import (
     CONF_ENERGY_BACKFILL_DAY,
+    CONF_ENERGY_BACKFILL_FAILURES,
+    CONF_ENERGY_BACKFILL_SKIPPED,
     DOMAIN,
     OPERATION_MODE_PHONE_APP,
 )
 from custom_components.iletcomfort.energy_cloud import (
     EnergyApiError,
+    EnergyAuthError,
     EnergyRegionError,
     EnergyResponseError,
     EnergySignatureError,
+    EnergyTokenMissingError,
     EnergyTransportError,
 )
 from custom_components.iletcomfort.energy_history import Category, Metric, TimeRule
@@ -195,15 +200,19 @@ async def test_restart_resumes_after_the_last_completed_day(hass: HomeAssistant)
     assert h.client.hour_days[0] == date(2026, 6, 15)
 
 
-async def test_a_failed_day_keeps_the_progress_and_the_next_run_resumes_there(hass: HomeAssistant) -> None:
+async def test_a_failed_day_keeps_the_progress_and_the_lookback_still_runs(hass: HomeAssistant) -> None:
     h = _harness(hass, days={date(2026, 6, 13): EnergyApiError("Energy service error (code=500)", code=500)})
 
     await h.sync.async_run(initial=True)
 
     assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-12"
-    assert h.client.hour_days[-1] == date(2026, 6, 13)  # stopped there, no lookback in this run
+    # Three attempts at 13 June (two retries), then the lookback of the same run.
+    assert h.client.hour_days.count(date(2026, 6, 13)) == 1 + len(energy_sync.RETRY_DELAYS_SECONDS)
+    assert h.client.hour_days[-3:] == [date(2026, 6, 18), date(2026, 6, 19), date(2026, 6, 20)]
+    assert SID_ALL in h.store.rows and h.store.series(SID_ALL)[-1][0].date() == date(2026, 6, 20)
     assert h.sync.status.last_error == ("api", 500)
     assert h.host.client.logins == 0  # a 500 is never an auth error (note 2)
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_FAILURES] == {"day": "2026-06-13", "count": 1}
 
     del h.client.days[date(2026, 6, 13)]
     h.client.calls.clear()
@@ -211,7 +220,89 @@ async def test_a_failed_day_keeps_the_progress_and_the_next_run_resumes_there(ha
 
     assert h.client.hour_days[0] == date(2026, 6, 13)
     assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-17"
+    assert CONF_ENERGY_BACKFILL_FAILURES not in h.host.entry.data
     assert h.sync.status.last_error is None
+
+
+async def test_a_day_that_always_fails_is_skipped_after_three_runs(hass: HomeAssistant) -> None:
+    h = _harness(hass, days={date(2026, 6, 13): EnergyResponseError("HTTP 502", http_status=502)})
+
+    for _ in range(energy_sync.MAX_DAY_FAILURES - 1):
+        await h.sync.async_run()
+        assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-12"
+    await h.sync.async_run()
+
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-17"
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_SKIPPED] == 1
+    assert h.sync.status.skipped_days == 1
+    assert energy_sync.diagnostics_block(h.sync, h.host.entry)["counts"]["skipped_days"] == 1
+
+
+async def test_a_transient_error_is_retried_inside_the_run(hass: HomeAssistant) -> None:
+    flaky = date(2026, 6, 19)
+    h = _harness(
+        hass,
+        start_date="2026-06-19",
+        days={flaky: [EnergyTransportError("Energy request failed: Timeout"), hourly_data(flaky)]},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.hour_days.count(flaky) == 2
+    assert energy_sync.RETRY_DELAYS_SECONDS[0] in h.sleep.delays
+    assert h.sync.status.last_error is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        EnergyTokenMissingError("no token (code=3010)", code=3010),
+        EnergyApiError("Energy service error (code=1234)", code=1234),
+        EnergyResponseError("Energy service returned HTTP 404", http_status=404),
+    ],
+)
+async def test_errors_that_a_retry_cannot_repair_are_not_retried(hass: HomeAssistant, error: Exception) -> None:
+    h = _harness(hass, start_date=error)
+
+    await h.sync.async_run(initial=True)
+
+    assert [name for name, _, _ in h.client.calls].count("start") == 1  # not retried
+    assert h.sync.status.last_error is not None
+
+
+async def test_only_one_re_auth_per_pass(hass: HomeAssistant) -> None:
+    """A second rejected token in the same pass stops it; no second login (review item 4)."""
+    h = _harness(
+        hass,
+        rejected_tokens={"token-1"},
+        days={date(2026, 6, 12): EnergyAuthError("rejected (code=14005)", code=14005)},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 1
+    assert h.sync.status.last_error == ("auth", 14005)
+    assert h.client.hour_days[-1] == date(2026, 6, 12)  # no lookback after an auth error
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-11"
+
+
+async def test_progress_is_not_saved_when_the_rows_are_not_stored(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-16")
+    original = h.store.async_write
+    failed = False
+
+    async def lossy_write(metadata: Any, rows: Any, adjust_from: Any, delta: Any) -> None:
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise energy_sync.StatisticsNotStoredError("rows not found after the commit")
+        await original(metadata, rows, adjust_from, delta)
+
+    h.store.async_write = lossy_write  # type: ignore[method-assign]
+    await h.sync.async_run(initial=True)
+
+    assert CONF_ENERGY_BACKFILL_DAY not in h.host.entry.data
+    assert h.sync.status.last_error == ("recorder", None)
 
 
 async def test_a_new_instance_after_a_crash_rewrites_a_day_without_double_counting(hass: HomeAssistant) -> None:
@@ -381,26 +472,46 @@ async def test_ha_primary_never_logs_in_on_a_500(hass: HomeAssistant) -> None:
 
 
 async def test_poll_and_sync_share_the_single_flight_re_auth(hass: HomeAssistant) -> None:
-    """A poll and a sync that fail auth with the same token log in one time only."""
-    h = _harness(hass, start_date="2026-06-19", rejected_tokens={"token-1"})
-    gate = asyncio.Event()
-    calls = 0
+    """A poll and a sync that fail auth with the same token log in one time only.
+
+    Both blocking calls meet at a barrier before they fail, so both have seen
+    the old token before any re-auth starts.
+    """
+    h = _harness(hass, start_date="2026-06-19")
+    barrier = threading.Barrier(2, timeout=5)
+    poll_calls = 0
+    original_start = h.client.get_start_date
+    first_start = True
+
+    def start_date(sn: str) -> Any:
+        nonlocal first_start
+        if first_start:
+            first_start = False
+            token = h.host.client.access_token
+            barrier.wait()
+            if token == "token-1":
+                h.client.calls.append(("start", None, token))
+                raise EnergyAuthError("Energy service rejected the access token (code=14005)", code=14005)
+        return original_start(sn)
 
     def poll() -> str:
-        nonlocal calls
-        calls += 1
-        if h.host.client.access_token == "token-1":
+        nonlocal poll_calls
+        poll_calls += 1
+        token = h.host.client.access_token
+        if poll_calls == 1:
+            barrier.wait()
+        if token == "token-1":
             raise AuthError("14005")
         return "ok"
 
-    async def run_poll() -> str:
-        await gate.wait()
-        return await h.host.session.async_run_authenticated(poll, reason="poll")
+    h.client.get_start_date = start_date  # type: ignore[method-assign]
+    await asyncio.gather(
+        h.host.session.async_run_authenticated(poll, reason="poll"),
+        h.sync.async_run(initial=True),
+    )
 
-    poll_task = asyncio.create_task(run_poll())
-    gate.set()
-    await asyncio.gather(poll_task, h.sync.async_run(initial=True))
-
+    assert poll_calls == 2  # the poll failed one time, then succeeded
+    assert h.client.calls[0][2] == "token-1"  # the sync failed with the old token too
     assert h.host.client.logins == 1
     assert h.sync.status.last_error is None
 
@@ -496,6 +607,7 @@ async def test_a_permanent_error_stops_the_sync_and_creates_a_repair(
     assert issue.translation_key == repair
     assert h.sync.status.last_error == (kind, error.code)  # type: ignore[attr-defined]
     assert h.sync.status.stopped
+    assert len(h.client.calls) == 1  # never retried
 
     h.client.calls.clear()
     await h.sync.async_run()
@@ -608,3 +720,74 @@ async def test_no_recorder_means_no_sync(hass: HomeAssistant) -> None:
 
     assert h.client.calls == []
     assert h.sync.status.reason == "recorder_not_loaded"
+
+
+async def test_phone_app_mode_with_no_token_never_logs_in(hass: HomeAssistant) -> None:
+    h = _harness(hass, mode=OPERATION_MODE_PHONE_APP)
+    h.host.client.access_token = None
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 0
+    assert len(h.client.calls) == 1
+    assert h.sync.status.last_error == ("auth", None)
+
+
+async def test_stop_cancels_a_running_backfill_before_it_closes_the_client(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "_recorder_loaded", lambda hass: True)
+    h = _harness(hass)
+    started = asyncio.Event()
+    never = asyncio.Event()
+
+    async def blocking_sleep(seconds: float) -> None:
+        started.set()
+        await never.wait()
+
+    h.sync._sleep = blocking_sleep  # noqa: SLF001
+    await h.sync.async_start()
+    await started.wait()
+    progress = h.host.entry.data.get(CONF_ENERGY_BACKFILL_DAY)
+
+    await h.sync.async_stop()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert h.client.closed
+    assert h.host.entry.data.get(CONF_ENERGY_BACKFILL_DAY) == progress
+    calls = len(h.client.calls)
+    await h.sync.async_run()  # a stopped sync never runs again
+    assert len(h.client.calls) == calls
+
+
+async def test_only_the_first_entry_of_an_appliance_imports(hass: HomeAssistant) -> None:
+    first = make_entry(unique_id="a@example.com:x")
+    first.add_to_hass(hass)
+    h = _harness(hass, data=None)  # a second entry for the same appliance code
+    h.host.entry  # noqa: B018
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.calls == []
+    assert h.sync.status.reason == "duplicate_appliance"
+    assert energy_sync.diagnostics_block(h.sync, h.host.entry)["reason"] == "duplicate_appliance"
+    assert energy_sync.is_import_owner(hass, first)
+    assert not energy_sync.is_import_owner(hass, h.host.entry)
+
+
+async def test_turning_the_option_off_clears_the_backfill_progress(hass: HomeAssistant) -> None:
+    entry = make_entry(
+        enabled=False,
+        data={
+            CONF_ENERGY_BACKFILL_DAY: "2026-06-12",
+            CONF_ENERGY_BACKFILL_FAILURES: {"day": "2026-06-13", "count": 1},
+            CONF_ENERGY_BACKFILL_SKIPPED: 2,
+        },
+    )
+    entry.add_to_hass(hass)
+    host = make_host(hass, entry)
+
+    assert await energy_sync.async_setup_entry_sync(hass, entry, host) is None  # type: ignore[arg-type]
+
+    for key in (CONF_ENERGY_BACKFILL_DAY, CONF_ENERGY_BACKFILL_FAILURES, CONF_ENERGY_BACKFILL_SKIPPED):
+        assert key not in entry.data

@@ -50,11 +50,11 @@
     },
     "energy_signature_rejected": {
       "title": "Energy service refused the request signature",
-      "description": "The iLetComfort energy service refused the signed requests of the energy history import (code 3014). The vendor possibly changed the signature. The import stops until Home Assistant starts again. The other entities are not affected. Update the integration when a new version is available."
+      "description": "The iLetComfort energy service refused the signed requests of the energy history import (code 3014). Possible causes: the vendor changed the signature, or the system clock of Home Assistant is wrong. Make sure that the clock is correct. The import stops until Home Assistant starts again or the integration entry is reloaded. The other entities are not affected. Update the integration when a new version is available."
     },
     "energy_region_rejected": {
       "title": "Energy service refused the account region",
-      "description": "No energy-service host of your account region accepted the account token (code 3114016). The energy history import stops until Home Assistant starts again. The other entities are not affected. Make sure that the region of the integration is the region of your iLetComfort account."
+      "description": "No energy-service host of your account region accepted the account token (code 3114016). The energy history import stops until Home Assistant starts again or the integration entry is reloaded. The other entities are not affected. Make sure that the region of the integration is the region of your iLetComfort account."
     }
   },
   "options": {
@@ -69,7 +69,7 @@
         },
         "data_description": {
           "c3_basic_control": "Experimental. Validated on a Rotenso Aquami: Zone-1 (and Zone-2 on dual-zone units) heating on/off and water or room (0.5 °C) setpoint (Heat mode only), hot water on/off, setpoint and Fast DHW, weather curve, Silent (Off / Level 1 / Level 2) and ECO mode. Enable it only if the displayed setpoint ('zone1_water_target' in water mode, or 'room_target' in room mode) matches the official app. Cooling and operating-mode changes are not supported. It has no effect in the read-only phone app mode.",
-          "energy_history_import": "Import the hourly energy history of the iLetComfort app into the Home Assistant long-term statistics (electricity and thermal energy for each category). The first import reads one day of history every 2 seconds, from the first day that the cloud has. After that, HA reads the last 3 days again every hour. In the phone app mode, the import runs one time only, when HA starts or loads the integration."
+          "energy_history_import": "Import the hourly energy history of the iLetComfort app into the Home Assistant long-term statistics (electricity and thermal energy for each category). The first import reads one day of history every 2 seconds, from the first day that the cloud has. After that, HA reads the last 3 days again every hour. In the phone app mode, the import runs one time only, when HA starts or loads the integration. If two entries are for the same heat pump, only the first entry with this option imports. When you turn the option off, HA forgets the import progress: if you turn it on again, HA imports the full history again (the stored hours are replaced, not added)."
         }
       }
     }
@@ -108,7 +108,7 @@
       "message": "Turn on \"Import energy history\" in the integration options first."
     },
     "energy_history_stopped": {
-      "message": "The energy history import stopped after an error from the energy service. Look at the repair issue, then restart Home Assistant."
+      "message": "The energy history import stopped after an error from the energy service. Look at the repair issue, then restart Home Assistant or reload the integration entry."
     },
     "invalid_range": {
       "message": "The start date must be on or before the end date."
@@ -124,6 +124,9 @@
     },
     "start_date_failed": {
       "message": "Could not read the first day of the energy history from the cloud. Try again later."
+    },
+    "duplicate_appliance": {
+      "message": "Another iLetComfort entry for the same heat pump imports its energy history. Use that entry."
     }
   }
 }
