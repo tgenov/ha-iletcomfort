@@ -127,6 +127,25 @@ user to do hard work — re-read the whole thread and check the new signal again
   (`status_received_at`, `status_source` `poll`/`push`; a poll with a cache fallback keeps the old
   time) and the last accepted `0x04` (`energy_received_at`). The "Last Status Update" (all models)
   and "Last Energy Update" diagnostic sensors and the diagnostics `coordinator` block show them.
+  **Retained `0x04` counter guard (#334):** on #129 both counters went back from 14154 / 32267 to
+  14151 / 32260 kWh. A **retained** `0x04` frame (MQTT `retain=True`, a broker replay) whose
+  `total_kwh` or `total_thermal_kwh` is lower than the counter in use keeps the counter in use,
+  each counter on its own (`snapshot.guard_retained_energy_counters`, called from
+  `health.on_push_energy(retained=True)`). Its flags and t4 still apply, and a retained higher value
+  applies. The guarded counter is written as the invalid sentinel into the merged `0x04` state, so
+  `merge_atw_energy_notify` keeps the previous value and no later poll or push rebuild brings the
+  lower value back. This covers phone app mode and HA-primary mode with the latched `push` source.
+  A **live** frame is never guarded, so a real meter reset (a replaced or reset controller) still
+  shows on its first live frame. Edge case: if an MQTT reconnect after a real reset replays the
+  retained (lower, post-reset) frame before any live frame, the sensor keeps the old higher value
+  until the next live `0x04` frame, which then applies. On the latched `poll` source the `0x04`
+  counters never apply, so the guard and its log are skipped there. The ignored values are logged at
+  DEBUG with `retain=True` as the cause evidence, and diagnostics show the last guard
+  (`coordinator.energy_counter_guarded`: field names and time). `atw_energy_notify_merged` can then
+  hold `ffffffff` for a guarded counter that had no earlier merged value. Do **not** extend this to a general monotonic
+  guard: one source per unit and session (#314) already removes the `0x10`/`0x04` alternation, and a
+  general guard would freeze a sensor after a real reset and hide the evidence. A live late duplicate
+  from the cloud is not confirmed and is not covered; add a rule only after a log shows it.
   This is documented in `README.md` / `docs/TROUBLESHOOTING.md`. `14xxx` codes are the auth range.
 - **Energy-statistics service (#275, #277):** the app reads its energy history from a separate
   vendor service, `POST /api/apps-oem/...` on `https://us.ibuildinghvac.com` (`us`) or
@@ -773,8 +792,10 @@ retain=<flag> command_hex=…`. Before v0.33.0 the `0x04` frames were logged onl
 after #217 they were applied and not logged, so a debug log had no energy frames. The retain flag is
 logged because on #129 both energy counters went back to a pair from about two hours earlier. The
 integration keeps only the newest pushed values, so the older frame came from MQTT. A retained message
-that the broker replays on subscribe is the likely cause, but it is not confirmed. Do not add a
-counter guard until a log line shows the cause.
+that the broker replays on subscribe, or a late duplicate from the cloud, is the cause; neither is
+confirmed. Since #334 a retained frame cannot lower a counter in use (§3, "Retained `0x04` counter
+guard"); that is the only counter guard. Do not add a guard for live frames until a log line shows a
+live late duplicate.
 
 ---
 

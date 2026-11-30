@@ -24,7 +24,12 @@ from .kjrh120l2 import Kjrh120l2Adapter
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile, appliance_sn8, resolve_profile, sn8_from_serial
 from .read import ReadPlan, run_read_plan
-from .snapshot import build_snapshot, flatten_status, merge_atw_energy_notify
+from .snapshot import (
+    build_snapshot,
+    flatten_status,
+    guard_retained_energy_counters,
+    merge_atw_energy_notify,
+)
 from .standard import StandardAdapter
 from .views import (
     REMOVABLE_CAPABILITIES,
@@ -155,6 +160,7 @@ __all__ = [
     "get_adapter",
     "is_kjrh120l_dual_state",
     "merge_atw_energy_notify",
+    "guard_retained_energy_counters",
     "profile_climate_temp_bounds",
     "project_climate_view",
     "project_entity_capabilities",

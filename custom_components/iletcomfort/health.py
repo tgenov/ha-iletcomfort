@@ -28,6 +28,7 @@ from .protocols import (
     ProtocolAdapter,
     build_snapshot,
     get_adapter,
+    guard_retained_energy_counters,
     merge_atw_energy_notify,
 )
 from .session import SessionPolicy
@@ -127,6 +128,10 @@ class AcquisitionHealthStateMachine:
         # how many polls in a row the counter source stayed undecided.
         self._live_energy_seen = False
         self._undecided_polls = 0
+        # The last retained-frame counter guard (#334): field names and when.
+        self._energy_counter_guard: (
+            tuple[tuple[str, ...], datetime | None] | None
+        ) = None
 
     def _overlay_context(self) -> OverlayContext | None:
         """Return the overlay context for a snapshot build (#314).
@@ -220,6 +225,11 @@ class AcquisitionHealthStateMachine:
         self._last_on_state = value
 
     @property
+    def energy_counter_guard(self) -> tuple[tuple[str, ...], datetime | None] | None:
+        """The last retained 0x04 counter guard (#334): field names and time."""
+        return self._energy_counter_guard
+
+    @property
     def atw_energy_notify(self) -> bytes | None:
         return self._atw_energy_notify
 
@@ -249,6 +259,7 @@ class AcquisitionHealthStateMachine:
         self._reused_subtypes = frozenset()
         self._live_energy_seen = False
         self._undecided_polls = 0
+        self._energy_counter_guard = None
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
     def record_query_result(
@@ -567,11 +578,22 @@ class AcquisitionHealthStateMachine:
         now: float,
         cached_state: HeatPumpState | None,
         received_at: datetime | None = None,
+        retained: bool = False,
+        observed_at: datetime | None = None,
     ) -> AcquisitionTransition:
         """Apply an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).
 
-        ``received_at`` is None for a retained (broker replay) frame: the
-        values apply, but the Last Energy Update time does not change.
+        ``retained`` is the MQTT retain flag: the frame is a broker replay.
+        The coordinator then also passes ``received_at=None``, so the Last
+        Energy Update time does not change. A retained frame's values apply,
+        except a counter lower than the counter in use (#334,
+        ``guard_retained_energy_counters``): that counter is kept, so a replay
+        of an older frame never lowers a TOTAL_INCREASING sensor. The ignored
+        values are logged at DEBUG with the retain flag, as the cause
+        evidence, and recorded with ``observed_at`` for diagnostics
+        (``energy_counter_guard``). A live frame is never guarded. On the
+        latched "poll" source the 0x04 counters never apply, so the guard
+        (and its log) is skipped there.
         """
         adapter = get_adapter(sn8)
         self._health = replace(
@@ -594,8 +616,29 @@ class AcquisitionHealthStateMachine:
             self._live_energy_seen = True
             if self._counter_source == "push":
                 self._counter_source_latched = True
+        merge_body = bytes(energy_body)
+        log_events: tuple[tuple[int, str], ...] = ()
+        if retained and self._counter_source != "poll":
+            merge_body, ignored = guard_retained_energy_counters(
+                merge_body,
+                total_kwh=cached_state.status.total_kwh,
+                total_thermal_kwh=cached_state.status.total_thermal_kwh,
+            )
+            log_events = tuple(
+                (
+                    logging.DEBUG,
+                    f"MQTT 0x04 frame retain=True: ignored lower {name} {value}, "
+                    f"kept {current}",
+                )
+                for name, value, current in ignored
+            )
+            if ignored:
+                self._energy_counter_guard = (
+                    tuple(name for name, _, _ in ignored),
+                    observed_at,
+                )
         self._atw_energy_notify = merge_atw_energy_notify(
-            self._atw_energy_notify, bytes(energy_body)
+            self._atw_energy_notify, merge_body
         )
         state = self._stamp(
             build_snapshot(
@@ -613,6 +656,7 @@ class AcquisitionHealthStateMachine:
             state=state,
             publish_state=True,
             watchdog_action=watchdog,
+            log_events=log_events,
         )
 
     def on_freshness_check(

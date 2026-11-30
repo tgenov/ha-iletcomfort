@@ -140,7 +140,9 @@ def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
     for individual fields. ``apply_atw_energy_notify`` skips those, so keeping
     only the latest literal frame would lose the last valid value once the
     snapshot is re-derived. The coordinator keeps this merged frame (the
-    latest valid value of each field) separately and passes it to
+    latest valid value of each field; a counter that
+    ``guard_retained_energy_counters`` blocked keeps the earlier value, or
+    stays the invalid sentinel when there was none) separately and passes it to
     ``build_snapshot(energy_notify=...)``; ``raw_frames[0x04]`` stays the
     literal last frame for diagnostics.
     """
@@ -159,3 +161,45 @@ def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
     if _atw_unit_s8(new[_ENERGY_OUTDOOR_INDEX]) is None:
         merged[_ENERGY_OUTDOOR_INDEX] = previous[_ENERGY_OUTDOOR_INDEX]
     return bytes(merged)
+
+
+# The ATW 0x04 counters, by ITSStatus field (#334).
+_ENERGY_COUNTERS = (("total_kwh", slice(2, 6)), ("total_thermal_kwh", slice(6, 10)))
+_INVALID_COUNTER = b"\xff\xff\xff\xff"
+
+
+def guard_retained_energy_counters(
+    frame: bytes,
+    *,
+    total_kwh: float | None,
+    total_thermal_kwh: float | None,
+) -> tuple[bytes, tuple[tuple[str, int, float], ...]]:
+    """Keep the counters in use when a retained 0x04 frame is lower (#334).
+
+    Call this only for a *retained* frame (an MQTT broker replay). Each
+    counter that is valid but lower than the counter in use is replaced by
+    the invalid sentinel ``0xFFFFFFFF``. ``merge_atw_energy_notify`` then
+    keeps the previous valid value, and ``apply_atw_energy_notify`` skips it,
+    so the counter in use stays through every later snapshot rebuild. The
+    status flags and t4 are not changed.
+
+    A live frame is never guarded, so a real meter reset (a replaced or reset
+    controller) shows on its first live frame. If a reconnect replays the
+    retained post-reset frame first, the old higher value stays until that
+    next live frame.
+
+    Returns the guarded frame and ``(field, ignored value, value in use)``
+    for each ignored counter.
+    """
+    if len(frame) < ATW_ENERGY_NOTIFY_MIN_LEN or frame[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
+        return bytes(frame), ()
+    in_use = {"total_kwh": total_kwh, "total_thermal_kwh": total_thermal_kwh}
+    guarded = bytearray(frame)
+    ignored: list[tuple[str, int, float]] = []
+    for name, part in _ENERGY_COUNTERS:
+        value = int.from_bytes(frame[part], "big")
+        current = in_use[name]
+        if current is not None and valid_energy_counter(value) and value < current:
+            guarded[part] = _INVALID_COUNTER
+            ignored.append((name, value, current))
+    return bytes(guarded), tuple(ignored)
