@@ -222,6 +222,11 @@ class ITSStatus:
     raw_body: bytes = field(default_factory=bytes, repr=False)
 
 
+def _valid_u16_counter(value: int) -> bool:
+    """Return whether a 16-bit ITS cumulative counter is a real reading (#234)."""
+    return 0 < value < 0xFFFF
+
+
 def decode_its_status(body: bytearray) -> ITSStatus:
     """Decode ITS subtype 0x01 body into an ITSStatus object."""
     status = ITSStatus()
@@ -293,12 +298,17 @@ def decode_its_status(body: bytearray) -> ITSStatus:
         status.pressure_h = (body[d + 37] << 8) | body[d + 38]
         status.pressure_l = (body[d + 39] << 8) | body[d + 40]
         status.comp_frq = (body[d + 41] << 8) | body[d + 42]
-        # A unit that does not report energy sends 0 here. The sensor is
-        # TOTAL_INCREASING, so 0 stays unknown (None) and is never published.
+        # Both counters feed TOTAL_INCREASING sensors. A unit that does not
+        # report energy sends 0, and 0xFFFF is the 16-bit "absent" value, so
+        # both stay unknown (None): publishing them would record a meter reset
+        # or a spike in HA statistics (#234, #252). No real frame has shown a
+        # wrap at 0xFFFF; HA's own reset handling covers one if it happens.
         total_kwh = (body[d + 43] << 8) | body[d + 44]
-        if total_kwh != 0:
+        if _valid_u16_counter(total_kwh):
             status.total_kwh = total_kwh
-        status.comp_total_run_hours = (body[d + 45] << 8) | body[d + 46]
+        comp_hours = (body[d + 45] << 8) | body[d + 46]
+        if _valid_u16_counter(comp_hours):
+            status.comp_total_run_hours = comp_hours
         status.fan_total_run_hours = (body[d + 47] << 8) | body[d + 48]
 
     # Some models (e.g. MSC-70D2N8-A, issue #11) leave the status-flag byte at 0
