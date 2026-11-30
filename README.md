@@ -173,6 +173,10 @@ Support is **read-only**:
   voltage, total electrical energy, and (disabled by default) water flow, DC bus
   voltage and current, expansion valve opening and total thermal energy.
 - Boost, Silent Mode, Zone 2 and Hot Water entities are not created.
+- In **phone app coexistence** mode the values come from the setup read only.
+  This controller sends no status push that the integration can use, so the
+  values do not change until Home Assistant restarts or the entry reloads. The
+  "Last Status Update" sensor shows their age.
 
 The values were compared with controller photos from one unit. If a value does
 not match your controller or the app, please report it with a diagnostics file.

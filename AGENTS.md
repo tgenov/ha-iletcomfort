@@ -447,6 +447,10 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   page is an `ApiError`. Values are big-endian: temperatures i16 ×10 (`7fff`/`8000` = unused), other
   u16 `ffff` = unused, u32 counters `0`/`ffffffff` = unknown (`None`, never 0).
 - Reads: `plan_status_read` = pages `0x2010` + `0x2F12`, `plan_sensors_read` = page `0x2F10`.
+  Page `0x2F12` is optional: an echo or a reply for another page leaves both energy counters
+  `None` and the status is still decoded from `0x2010`. A cloud `ApiError` from
+  `send_hex_command` (for example `1214`) still stops the whole status read.
+  In phone app mode the values come from the setup read only (no usable push).
   `apply_overlays` copies the `0x2F10` status fields (compressor, pressure, EXV, run hours) into the
   status. When the sensors query fails, the cached `0x2F10` page gives those values.
 - `0x2010` (configuration): `[10]` Zone-1 power, `[13]` run mode (midea-local C3: 1 auto, 2 cool,

@@ -284,6 +284,25 @@ def test_echoed_page_query_raises(method: str) -> None:
         getattr(client, method)("APPL1", sn8=KJRH120L2_SN8)
 
 
+def test_echoed_energy_page_keeps_configuration() -> None:
+    """A 0x2F12 echo leaves energy unknown; the 0x2010 state is still read."""
+    client = _client()
+    replies = {
+        build_kjrh120l2_page_query(0x2010): PAGE_2010_HEATING,
+        build_kjrh120l2_page_query(0x2F12): ECHO,
+    }
+    with patch.object(
+        client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
+    ):
+        status = client.query_status("APPL1", sn8=KJRH120L2_SN8)
+    assert status.mode_name == "Heat"
+    assert status.kjrh120l2 is not None
+    assert status.kjrh120l2.zone1_target == 65.0
+    assert status.kjrh120l2.energy_page is None
+    assert status.total_kwh is None
+    assert status.total_thermal_kwh is None
+
+
 # -- snapshot projections --------------------------------------------------------
 
 

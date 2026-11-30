@@ -37,6 +37,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import dataclasses
 from dataclasses import dataclass
+import logging
 
 from ..api import MODE_COOL, ITSSensors, ITSStatus
 from ..c3_basic import C3BasicStatus
@@ -56,6 +57,8 @@ from .views import (
     legacy_climate_view,
 )
 from .write import WriteContext, WritePlan, WriteRefused
+
+_LOGGER = logging.getLogger(__name__)
 
 KJRH120L2_PAGE_CONFIG = 0x2010
 KJRH120L2_PAGE_TELEMETRY = 0x2F10
@@ -188,6 +191,22 @@ def parse_kjrh120l2_page_reply(response_hex: str, page: int) -> bytes:
     return bytes(body)
 
 
+def parse_optional_kjrh120l2_page_reply(
+    response_hex: str, page: int
+) -> bytes | None:
+    """Parse an optional page reply; return ``None`` for an echo or bad frame.
+
+    The energy page must not stop the status read: the configuration page
+    alone gives the climate state. A cloud ``ApiError`` raised by
+    ``send_hex_command`` (for example ``1214``) still stops the read.
+    """
+    try:
+        return parse_kjrh120l2_page_reply(response_hex, page)
+    except (ApiError, ValueError):
+        _LOGGER.debug("Page 0x%04X gave no device data; energy stays unknown", page)
+        return None
+
+
 def _u8(body: bytes | bytearray, index: int) -> int | None:
     return body[index] if len(body) > index else None
 
@@ -224,7 +243,7 @@ def _counter(body: bytes | bytearray, index: int) -> int | None:
 
 
 def decode_kjrh120l2_status(
-    config: bytes | bytearray, energy: bytes | bytearray
+    config: bytes | bytearray, energy: bytes | bytearray | None
 ) -> ITSStatus:
     """Decode pages 0x2010 (configuration) and 0x2F12 (energy) into a status.
 
@@ -233,7 +252,12 @@ def decode_kjrh120l2_status(
     reads 0 with the name ``Unknown(<n>)``, so the card never claims a mode
     that the frame does not show. The legacy climate view shows Auto (3) as
     "off", the same as for every other legacy dialect.
+
+    ``energy`` is ``None`` when page 0x2F12 gave no device data. The energy
+    counters then stay unknown, and the configuration is still decoded.
     """
+    if energy is None:
+        energy = b""
     status = ITSStatus()
     status.raw_body = bytes(config)
     status.error_code = 0
@@ -264,7 +288,7 @@ def decode_kjrh120l2_status(
         room_min=_u16_tenths(config, KJRH120L2_ROOM_MIN_INDEX),
         dhw_max=_u16_tenths(config, KJRH120L2_DHW_MAX_INDEX),
         dhw_min=_u16_tenths(config, KJRH120L2_DHW_MIN_INDEX),
-        energy_page=bytes(energy).hex(),
+        energy_page=bytes(energy).hex() if energy else None,
     )
     status.kjrh120l2 = page
 
@@ -398,7 +422,9 @@ class Kjrh120l2Adapter:
             ),
             decode=lambda replies: decode_kjrh120l2_status(
                 parse_kjrh120l2_page_reply(replies[0], KJRH120L2_PAGE_CONFIG),
-                parse_kjrh120l2_page_reply(replies[1], KJRH120L2_PAGE_ENERGY),
+                parse_optional_kjrh120l2_page_reply(
+                    replies[1], KJRH120L2_PAGE_ENERGY
+                ),
             ),
             description="kjrh120l2_status_pages_2010_2f12",
         )
