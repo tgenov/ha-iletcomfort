@@ -161,8 +161,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # HA-primary mode can also listen for MQTT push next to polling
         # (#312). It starts only on a dialect that allows it (see
         # ``_push_wanted``); phone app mode always listens.
-        # Hidden until epic #312 is done (const.PRIMARY_PUSH_AVAILABLE): a
-        # stored True then counts as off.
+        # ``const.PRIMARY_PUSH_AVAILABLE`` is a kill switch: when False, a
+        # stored True counts as off.
         self._primary_push_requested = (
             const.PRIMARY_PUSH_AVAILABLE
             and not self._phone_app

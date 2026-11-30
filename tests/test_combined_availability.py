@@ -25,7 +25,6 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from custom_components.iletcomfort import const
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
 from custom_components.iletcomfort.binary_sensor import (
     BINARY_SENSOR_DESCRIPTIONS,
@@ -65,12 +64,6 @@ HYUNDAI = "atw_hyundai_25byte_e8_fault_push_issue129"
 
 def _frame(subtype: str) -> bytes:
     return bytes.fromhex(_CORPUS[HYUNDAI]["frames"][subtype].replace(",", ""))
-
-
-@pytest.fixture(autouse=True)
-def _primary_push_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The feature is hidden until epic #312 is done (#317 flips it)."""
-    monkeypatch.setattr(const, "PRIMARY_PUSH_AVAILABLE", True)
 
 
 def _coordinator(

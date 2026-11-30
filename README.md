@@ -134,15 +134,16 @@ the operating mode, and cooling writes (a unit in Cool mode is shown as Cool,
 but Heat and setpoint changes are refused). Control requires the **HA is the
 primary client** operation mode.
 
-**Push-only entities (phone app mode).** In **Leave the phone app connected**
-mode, `171H120F` units send an energy frame (`0x04`) when the operation
-changes. The integration reads these flags from it:
+**Push-only entities.** `171H120F` units send an energy frame (`0x04`) over
+MQTT when the operation changes. The integration receives it in **Leave the
+phone app connected** mode, and in **HA is the primary client** mode when
+**Also receive MQTT push** is on (see below). It reads these flags from it:
 
 | Entity | What it shows |
 |---|---|
-| **IBH Running** (binary sensor) | The backup heater is on. Unknown until the first energy frame arrives. In HA primary mode it stays unknown, because only the push frame carries it. |
-| **DHW Active** (binary sensor) | The unit heats the hot water tank now (for example during disinfection). This is the operation, not the DHW on/off setting. Unknown until the first energy frame arrives. |
-| **Last Energy Update** (diagnostic) | When the last energy frame arrived. |
+| **IBH Running** (binary sensor) | The backup heater is on. Unknown until the first energy frame arrives. In HA primary mode without push it stays unknown, because only the push frame carries it. |
+| **DHW Active** (binary sensor) | The unit heats the hot water tank now (for example during disinfection). This is the operation, not the DHW on/off setting. Unknown until the first energy frame arrives. Exists only when push is on. |
+| **Last Energy Update** (diagnostic) | When the last energy frame arrived. Exists only when push is on. |
 
 **Fault codes.** **Error Code** and **Error** show the fault code from the
 status frame (for example `69` = panel `E8`, water flow fault). In phone app
@@ -161,6 +162,46 @@ models) shows when the last status frame arrived. Its `source` attribute is
 `poll` or `push`. The DHW tank temperature, the setpoints and the fault code
 come from this frame. In phone app mode a `171H120F` unit sends it only now
 and then, so these values can be some hours old.
+
+### Polling and push together (HA primary mode)
+
+On `171H120F` units, **HA is the primary client** mode has the option **Also
+receive MQTT push** (Settings → Devices & Services → iLetComfort → Configure).
+It is off by default. When it is on, HA polls the unit every minute as before
+and also listens for the MQTT frames that the unit sends when a value changes.
+Control does not change.
+
+| Source | What it gives |
+|---|---|
+| Poll, every minute (`0x01`) | DHW tank temperature, setpoints, fault code (**Error Code**, **Error**), Zone-1 power |
+| Push, when a value changes (`0x04`) | **IBH Running**, **DHW Active**, **Last Energy Update**, the outdoor temperature, and on units that do not answer the `0x10` query (for example #129), **Total Energy** and **Total Thermal Energy** |
+
+- **One source for the energy counters.** For each session, HA uses one source
+  for **Total Energy** and **Total Thermal Energy**: the polled `0x10` values if
+  the unit answers that query, else the pushed values. The source does not
+  change until HA restarts or the integration reloads, so the counters never
+  jump between two sources. After a restart HA can select the other source;
+  both are the unit's own counters.
+- **A replayed old frame cannot lower a counter.** The MQTT broker can send an
+  old frame again (a retained message). If that frame has a lower counter, HA
+  keeps the current value. A live frame always applies, so a real meter reset
+  still shows.
+- **Availability.** Polling decides if the device is available. If the MQTT
+  link is down for more than 60 seconds, only **IBH Running**, **DHW Active**
+  and **Last Energy Update** become unavailable. Short reconnects do not affect
+  them. The energy counters and the outdoor temperature keep their last value.
+- **After a long MQTT outage**, **IBH Running** and **DHW Active** show unknown
+  until the next live frame. The unit sends a frame only when a flag changes,
+  so this can take some hours. This is intentional: an old "on" can be wrong.
+- **Login war.** If HA and the official app use the same account, the app
+  still loses its session at the next HA poll. Give HA its own account (see
+  [the login war](docs/TROUBLESHOOTING.md#2-heat-pump-keeps-dropping-offline-the-login-war)).
+- **If push cannot start**, a Repair card **MQTT push is not running; polling
+  continues** shows. HA tries again at most once an hour. The diagnostics file
+  shows the push state under `coordinator.push`.
+- **After an upgrade**: earlier versions did not show this option. If the
+  entry already has it stored as on (for example from a test build), push
+  starts after the upgrade without a new options save.
 
 ## `17100007` units (KJRH-120L2 controller, e.g. Kaisai KHC-12RY3-B)
 

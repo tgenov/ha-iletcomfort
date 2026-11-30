@@ -118,8 +118,9 @@ user to do hard work — re-read the whole thread and check the new signal again
   (never seen set). The `0x01`/`0x02` bits are **not** decoded: it is not known if `0x01` shows
   heating demand or compressor operation, so never map it to `comp_running`. On ATW,
   `ibh_running` is `None` until a `0x04` frame arrives (only the push carries it), so it stays
-  unknown in HA primary mode. "DHW Active" and "Last Energy Update" exist only where `0x04` can
-  arrive: the ATW `push_operation` capability, gated on `ViewContext.receives_push` (phone app mode).
+  unknown in HA primary mode without push. "DHW Active" and "Last Energy Update" exist only where
+  `0x04` can arrive: the ATW `push_operation` capability, gated on `ViewContext.receives_push`
+  (phone app mode, or HA-primary mode with "Also receive MQTT push"; see the next bullet).
   In the same log the only two `0x01` pushes in about 30 hours were the fault set (`body[23]=0x45`,
   69 = E8) and the fault clear 5 minutes later. That suggests the unit pushes `0x01` on a fault
   change; one event only, and the app was also opened near that time.
@@ -147,6 +148,47 @@ user to do hard work — re-read the whole thread and check the new signal again
   general guard would freeze a sensor after a real reset and hide the evidence. A live late duplicate
   from the cloud is not confirmed and is not covered; add a rule only after a log shows it.
   This is documented in `README.md` / `docs/TROUBLESHOOTING.md`. `14xxx` codes are the auth range.
+- **HA-primary mode with MQTT push ("combined mode", epic #312, #313–#317, #334):**
+  - **Gate:** the options-flow toggle `CONF_HA_PRIMARY_PUSH` ("Also receive MQTT push", default
+    off) is offered only when the dialect has `ProtocolAdapter.supports_primary_push` (ATW only).
+    `const.PRIMARY_PUSH_AVAILABLE` is a kill switch (True since #317; False hides the option and
+    treats a stored True as off). The coordinator starts push only when `_push_wanted()` (toggle
+    on, dialect allows it, not inside the hourly retry after a failed start); while `sn8` is unknown
+    the STANDARD default does not allow it, and `schedule_push_sync()` after each poll starts or
+    stops push when the dialect settles or changes. Polling continues (`update_interval = None`
+    only in phone app mode). The login war is unchanged: with one shared account the app loses its
+    session at HA's next poll.
+  - **Merge rules (#314):** the health machine keys them on `_regular_polling` (HA-primary mode;
+    pushes reach it there only in combined mode) and passes one `OverlayContext`
+    (`regular_polling`, `counter_source`, `reused_subtypes`, `energy_flags_stale`) through
+    `build_snapshot` to `apply_overlays`. The `0x04` state (merged frame and literal
+    `raw_frames[0x04]`) is kept across polls. A push `0x01` between polls re-applies the whole
+    retained `0x10` frame (at most one poll old). A pushed `0x01` that is newer than the poll's
+    status answer (or arrives during a cache-fallback poll) wins in `on_poll_complete`, the status
+    time never moves back, and the polled `0x05` is reconciled with its Silent bit.
+  - **Counter source, one per unit and session:** `counter_source_candidate(probe_outcomes)` (ATW:
+    `atw_counter_source_candidate`, from this poll's `0x10` `ProbeOutcome`) proposes, and the
+    health machine latches (`_resolve_counter_source`) until a dialect change or reload:
+
+    | `0x10` probe after this poll | candidate | latched |
+    |---|---|---|
+    | confirmed (`supported` True) | `poll` | at once |
+    | rejected (`supported` False) | `push` | once a *live* `0x04` arrived |
+    | asked this poll, undecided | `undecided` | no; after 3 undecided polls with live `0x04` → `push` |
+    | not asked this poll, undecided | `push` | once a *live* `0x04` arrived |
+
+    `poll`: `0x04` sets only its flags, and t4 only when the `0x10` frame has no t4. `push`: `0x10`
+    sets no counters. `undecided`: no `0x04` counters. Phone app mode passes no context and keeps
+    the rule before #314 (the newest `0x04` counters win). An invalid or short optional reply
+    before any valid one disables that probe for the session, like an `ApiError`. A restart can
+    pick the other source; both are the unit's own counters.
+  - **Reused frames:** when `0x10` is confirmed and a poll does not ask for it (its `0x02` was not a
+    template), the coordinator reuses the last (serial-masked) `0x10` and `0x0A` frames as
+    `reused_subtypes`, in HA-primary mode only: counters (and run hours) only, never live
+    telemetry or `sensors.raw_body`.
+  - **Retained replay guard (#334):** "Retained `0x04` counter guard" above. **Availability (#315)
+    and Repair/diagnostics (#316):** §4 "Availability in HA-primary mode with push" and "HA-primary
+    push health" below.
 - **Energy-statistics service (#275, #277):** the app reads its energy history from a separate
   vendor service, `POST /api/apps-oem/...` on `https://us.ibuildinghvac.com` (`us`) or
   `https://eu.ibuildinghvac.com`, then `https://hbtapp-prod.mideaibp.com` (`eu`). It uses the Dollin
@@ -631,11 +673,14 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   cannot show as read-only (Boost, Silent Mode, KJRH-120L Zone-1 group) keep their state and are refused
   by that guard. `REMOVABLE_CAPABILITIES` do not depend on the opt-in, so a mode change never
   removes registry entries.
-- **Push-only entities (#129):** `ViewContext.receives_push` is True in phone app mode (the
-  coordinator's `_push_enabled`). The ATW dialect sets `EntityCapabilities.push_operation` from it
+- **Push-only entities (#129):** `ViewContext.receives_push` is True when push is requested and
+  allowed: always in phone app mode, and in HA-primary mode with "Also receive MQTT push" on (and
+  the kill switch on). It means "requested", not "running", so the entities stay possible while
+  `sn8` settles. The ATW dialect sets `EntityCapabilities.push_operation` from it
   ("DHW Active" binary sensor, "Last Energy Update" sensor); other dialects leave it unsupported.
-  It depends on the operation mode, so it is not in `REMOVABLE_CAPABILITIES`: after a change to HA
-  primary mode the entities are not created again and their registry entries stay (unavailable).
+  It depends on the operation mode and the push option, so it is not in `REMOVABLE_CAPABILITIES`:
+  after a change to a mode or option without push the entities are not created again and their
+  registry entries stay (unavailable).
 - **Availability in HA-primary mode with push (#315):** polling alone drives overall availability
   (cache fallback, the offline Repair after 5 degraded polls, `UpdateFailed`), as in plain HA-primary
   mode. MQTT state never calls `async_set_update_error` there.
