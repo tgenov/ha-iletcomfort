@@ -257,8 +257,11 @@ class AcquisitionHealthStateMachine:
         self._energy_counter_guard: (
             tuple[tuple[str, ...], datetime | None] | None
         ) = None
-        # HA-primary mode (#315): an MQTT outage outlasted the grace period, so
-        # the 0x04 status flags are unknown until the next 0x04 frame.
+        # HA-primary mode with push (#315, #347): the MQTT outage outlasted
+        # the grace period (the coordinator owns only the timer), and after
+        # the reconnect the 0x04 status flags are unknown until the next live
+        # 0x04 frame.
+        self._push_outage_exceeded = False
         self._energy_flags_stale = False
 
     def _overlay_context(self) -> OverlayContext | None:
@@ -354,6 +357,20 @@ class AcquisitionHealthStateMachine:
             reused_subtypes=tuple(sorted(self._reused_subtypes)),
             energy_flags_stale=self._energy_flags_stale,
         )
+
+    @property
+    def push_outage_exceeded(self) -> bool:
+        """An HA-primary MQTT outage outlasted the grace period (#315, #347)."""
+        return self._push_outage_exceeded
+
+    @property
+    def push_data_live(self) -> bool:
+        """False while an HA-primary push outage outlasts the grace (#315).
+
+        Push-only data (the 0x04 flags, DHW Active, Last Energy Update) is
+        then unavailable. It is True again when the link is up.
+        """
+        return not self._push_outage_exceeded
 
     @property
     def last_on_state(self) -> tuple[int, int] | None:
@@ -806,15 +823,42 @@ class AcquisitionHealthStateMachine:
             log_events=log_events,
         )
 
-    def on_push_flags_stale(
+    def on_link_outage_exceeded(self) -> AcquisitionTransition:
+        """The push outage grace period ended with the link still down (#315).
+
+        HA-primary mode only (the coordinator runs the grace timer). Push data
+        is then not live (``push_data_live`` False), until the link is up
+        again (:meth:`on_link_restored`). The counters and t4 keep their
+        value. The caller lets the entities re-check their availability.
+        """
+        if self._regular_polling:
+            self._push_outage_exceeded = True
+        return AcquisitionTransition(health=self._health)
+
+    def on_link_outage_cleared(self) -> AcquisitionTransition:
+        """Push no longer applies (toggle off, dialect, unload): no outage.
+
+        Ends an outage without marking the flags stale: no push data is
+        expected, so nothing can have changed unseen.
+        """
+        self._push_outage_exceeded = False
+        return AcquisitionTransition(health=self._health)
+
+    def on_link_restored(
         self, *, sn8: str | None, cached_state: HeatPumpState | None
     ) -> AcquisitionTransition:
-        """Mark the 0x04 status flags unknown after a long MQTT outage (#315).
+        """The push link is up again (#315).
 
-        HA-primary mode only. The flags (IBH, DHW, TBH) may have changed while
-        the link was down, so they read unknown until the next 0x04 frame. The
-        counters and t4 keep their value. Returns a rebuilt snapshot.
+        After an outage that outlasted the grace period, the 0x04 status flags
+        (IBH, DHW, TBH) may have changed while the link was down, so they read
+        unknown until the next *live* 0x04 frame (a retained replay does not
+        end it). The counters and t4 keep their value. Returns a rebuilt
+        snapshot, built after the outage ended (``push_data_live`` is True
+        when it publishes). A reconnect within the grace changes nothing.
         """
+        if not self._push_outage_exceeded:
+            return AcquisitionTransition(health=self._health)
+        self._push_outage_exceeded = False
         if not self._regular_polling:
             return AcquisitionTransition(health=self._health)
         self._energy_flags_stale = True

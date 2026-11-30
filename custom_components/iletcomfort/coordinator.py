@@ -219,11 +219,11 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             entry.options.get(CONF_C3_BASIC_CONTROL, DEFAULT_C3_BASIC_CONTROL)
         )
         self._push_status_watchdog: Callable[[], None] | None = None
-        # HA-primary push link (#315): the grace timer for an outage, whether
-        # an outage outlasted it, and the token of the current client's link
-        # callbacks (a late callback from an older client is dropped).
+        # HA-primary push link (#315): the grace timer for an outage (the
+        # health machine owns the outage state, #347), and the token of the
+        # current client's link callbacks (a late callback from an older
+        # client is dropped).
         self._push_outage_timer: Callable[[], None] | None = None
-        self._push_outage_exceeded = False
         self._push_link_token: object | None = None
         # entity_capabilities cache: (data, sn8, view context, result).
         self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
@@ -260,9 +260,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         It goes back to False when the link is up again; the 0x04 flags then
         stay unknown (``MergeSnapshot.energy_flags_stale``) until the next
-        live 0x04 frame.
+        live 0x04 frame. The health machine owns it (#347).
         """
-        return self._push_outage_exceeded
+        return self.health_machine.push_outage_exceeded
+
+    @property
+    def _push_outage_exceeded(self) -> bool:
+        return self.health_machine.push_outage_exceeded
 
     @property
     def atw_energy_notify(self) -> bytes | None:
@@ -414,7 +418,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """
         if self._phone_app or not self._primary_push_requested:
             return True
-        return self._push_link_up or not self._push_outage_exceeded
+        return self._push_link_up or self.health_machine.push_data_live
 
     @property
     def _push_link_up(self) -> bool:
@@ -433,6 +437,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         timer. After an outage that outlasted the timer, the 0x04 status
         flags read unknown until the next 0x04 frame, because they may have
         changed while the link was down.
+
+        The coordinator owns only the timer; the health machine owns the
+        outage and the stale flags (#347): ``on_link_outage_exceeded``,
+        ``on_link_restored`` and ``on_link_outage_cleared``.
         """
         if (
             self._phone_app
@@ -444,19 +452,20 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             # ``_push_wanted``: that is also False during the hourly retry
             # after a failed start, which is the outage this must catch.
             self._cancel_push_outage_timer()
-            self._push_outage_exceeded = False
+            self._apply_transition(self.health_machine.on_link_outage_cleared())
             return
         if self._push_link_up:
             self._cancel_push_outage_timer()
-            if self._push_outage_exceeded:
-                self._push_outage_exceeded = False
-                self._apply_transition(
-                    self.health_machine.on_push_flags_stale(
-                        sn8=self.sn8, cached_state=self.data
-                    )
+            self._apply_transition(
+                self.health_machine.on_link_restored(
+                    sn8=self.sn8, cached_state=self.data
                 )
+            )
             return
-        if self._push_outage_exceeded or self._push_outage_timer is not None:
+        if (
+            self.health_machine.push_outage_exceeded
+            or self._push_outage_timer is not None
+        ):
             return
         self._push_outage_timer = async_call_later(
             self.hass,
@@ -480,7 +489,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._push_outage_timer = None
         if self._push_link_up or self._push_closed:
             return
-        self._push_outage_exceeded = True
+        self._apply_transition(self.health_machine.on_link_outage_exceeded())
         self.async_update_listeners()
 
     @property

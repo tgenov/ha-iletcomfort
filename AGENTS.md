@@ -699,14 +699,18 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
     running (failed start, retry pending) or the MQTT link is down. `coordinator._track_push_link`
     (after each poll, link change, start failure and client stop) runs an `async_call_later`
     grace timer and cancels it on reconnect or unload, so the about 2 s `rc=7` reconnects of #129
-    never flap the entities. The outage is armed only while push applies to the current dialect
+    never flap the entities. The coordinator owns only that timer (#347): the health machine owns
+    the outage state and the stale flags, through the events `on_link_outage_exceeded` (the grace
+    ended with the link down), `on_link_restored` (link up) and `on_link_outage_cleared` (push no
+    longer applies: no stale flags). `health.push_outage_exceeded` / `push_data_live` hold the
+    result; the pure rules are tested in `tests/test_push_outage_machine.py`. The outage is armed only while push applies to the current dialect
     (`_primary_push_applies`: requested and allowed), so an unknown `sn8` or a non-push dialect is
     never an outage; it is not `_push_wanted`, which is also False during the hourly retry after a
     failed start. It is True in phone app mode and when HA-primary push is not requested. A setup
     that fails after the first refresh stops push (`async_setup_entry` calls `async_stop_push` and
     removes the coordinator from `hass.data`), because HA does not call unload for it.
   - **After an outage that outlasted the grace period**, the reconnect calls
-    `health.on_push_flags_stale`: the `0x04` status flags (IBH Running, DHW Active, TBH) read
+    `health.on_link_restored`: the `0x04` status flags (IBH Running, DHW Active, TBH) read
     unknown (`OverlayContext.energy_flags_stale`) until the next **live** `0x04` frame, because they
     may have changed unseen. A retained replay does not end it: it can be hours old (#334). It still
     applies its counters (with the #334 guard) and t4, but the flags stay unknown. The unit sends a
@@ -760,7 +764,8 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   `raw_frames` keys such as `"0x10"`), `energy_flags_stale` (the `0x04` flags are unknown after an
   outage longer than the grace), `push_live` and `push_outage_exceeded`. The first seven come from
   the immutable `health.MergeSnapshot` (`AcquisitionHealthStateMachine.merge_snapshot`, read as
-  `coordinator.merge_snapshot`); the last two are coordinator properties. During an outage longer
+  `coordinator.merge_snapshot`); the last two are coordinator properties that read the health
+  machine (`push_live` also checks that the MQTT link is up). During an outage longer
   than the grace, `push_outage_exceeded` is True and `push_live` False; after the reconnect both
   go back and `energy_flags_stale` is True until the next live `0x04` frame. Values only, no
   identifier.
