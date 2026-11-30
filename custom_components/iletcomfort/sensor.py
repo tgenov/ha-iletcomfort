@@ -185,8 +185,8 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         value_fn=lambda state: state.odu_current,
     ),
     # Extended telemetry populated by ATW subtype 0x10 (verified on NØRDIS #120
-    # and Airwell #139). Disabled by default so models without 0x10 do not gain
-    # noisy zero entities (#169).
+    # and Airwell #139) or by a dialect that polls it (KJRH-120L2 pages, #272).
+    # Disabled by default so other models do not gain noisy zero entities (#169).
     ILetComfortSensorDescription(
         key="water_flow",
         name="Water Flow",

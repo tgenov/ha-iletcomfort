@@ -293,9 +293,12 @@ class Kjr86t3Adapter:
     profile = ModelProfile.KJR86T3
     # No standard 0x01 push has been seen from this controller.
     periodic_status_push = False
+    # Gap: a pushed 0x01 frame would replace the table status; none is seen.
+    accepts_status_push = True
     accepts_energy_notify = False
     offers_c3_basic_control = False
     latches_zone1_capability = False
+    polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
         return build_c3_query(subtype)
