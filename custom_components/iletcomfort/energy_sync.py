@@ -779,6 +779,7 @@ class EnergyHistorySync:
             serial = self._serial()
             if serial is None:
                 return
+            self.status.reason = None
             await self._async_execute(
                 functools.partial(self._async_import_each_day, rule, serial, start, end)
             )
