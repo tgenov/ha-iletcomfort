@@ -28,6 +28,7 @@ CERT_RENEW_RETRY = timedelta(hours=1)
 CertificateProvider = Callable[[], Awaitable[AppCert]]
 ScheduleLater = Callable[[float, Callable[[], Any]], TimerHandle]
 TTransport = TypeVar("TTransport")
+_T = TypeVar("_T")
 
 
 def certificate_expiry(certificate_pem: str) -> datetime:
@@ -123,6 +124,9 @@ class MqttCredentialRotator(Generic[TTransport]):
         self._renewal_handle: TimerHandle | None = None
         self._renew_lock = asyncio.Lock()
         self._stopped = False
+        # Cleanup of executor work that finished after a cancelled start
+        # (#313). Strong references keep the tasks alive until they end.
+        self._late_cleanups: set[asyncio.Task[None]] = set()
 
     @property
     def active_transport(self) -> TTransport | None:
@@ -142,7 +146,9 @@ class MqttCredentialRotator(Generic[TTransport]):
         cert = await self._get_certificate()
         if self._stopped:
             raise asyncio.CancelledError("MQTT push stopped before credential materialization")
-        creds = await self._materialize(cert)
+        creds = await self._await_late_safe(
+            self._materialize(cert), self._wipe_late_credentials
+        )
         if self._stopped:
             await self._cleanup_credentials(creds)
             raise asyncio.CancelledError("MQTT push stopped before broker connect")
@@ -165,34 +171,90 @@ class MqttCredentialRotator(Generic[TTransport]):
     async def _await_connect(
         self, cert: AppCert, creds: MaterializedCredentials
     ) -> TTransport:
-        """Connect, and retire a transport that finishes after a cancellation.
+        """Connect; a cancelled start still retires a transport that arrives later.
 
-        The connect runs in an executor that a cancellation does not stop
-        (#313). The task is shielded: when the caller is cancelled, wait for
-        the connect to finish, retire its transport and wipe the key files,
-        then let the cancellation continue.
+        A failed connect is left to the caller, which wipes the key files. After
+        a cancellation, the late cleanup owns ``creds``.
         """
-        connect_task = asyncio.ensure_future(self._connect(cert, creds))
+
+        async def retire_late(transport: TTransport) -> None:
+            await self._retire_late_transport(transport, creds)
+
+        async def wipe_late(_error: BaseException | None) -> None:
+            await self._wipe_late_credentials(creds)
+
+        return await self._await_late_safe(
+            self._connect(cert, creds), retire_late, on_late_failure=wipe_late
+        )
+
+    async def _await_late_safe(
+        self,
+        work: Awaitable[_T],
+        on_late_result: Callable[[_T], Awaitable[None]],
+        *,
+        on_late_failure: Callable[[BaseException | None], Awaitable[None]] | None = None,
+    ) -> _T:
+        """Await executor-backed ``work``; clean up its result if we are cancelled.
+
+        The executor job continues when the awaiting task is cancelled (#313),
+        so the work runs as its own shielded task. On cancellation a done
+        callback is added and the cancellation is re-raised at once: when the
+        work finishes later, ``on_late_result`` cleans up its result (retire a
+        transport, wipe key files), or ``on_late_failure`` runs when it failed.
+        A second cancellation therefore cannot skip the cleanup, cleanup errors
+        never replace the cancellation, and unload does not wait for the
+        executor.
+        """
+        task = asyncio.ensure_future(work)
         try:
-            return await asyncio.shield(connect_task)
+            return await asyncio.shield(task)
         except asyncio.CancelledError:
-            await self._retire_late_connect(connect_task, creds)
+            task.add_done_callback(
+                lambda done: self._schedule_late_cleanup(
+                    done, on_late_result, on_late_failure
+                )
+            )
             raise
 
-    async def _retire_late_connect(
+    def _schedule_late_cleanup(
         self,
-        connect_task: asyncio.Future[TTransport],
-        creds: MaterializedCredentials,
+        done: asyncio.Future[_T],
+        on_late_result: Callable[[_T], Awaitable[None]],
+        on_late_failure: Callable[[BaseException | None], Awaitable[None]] | None,
+    ) -> None:
+        if done.cancelled():
+            error: BaseException | None = None
+            failed = True
+        else:
+            error = done.exception()
+            failed = error is not None
+        if failed:
+            if error is not None:
+                _LOGGER.debug("MQTT start work failed after cancellation: %r", error)
+            if on_late_failure is None:
+                return
+            cleanup = on_late_failure(error)
+        else:
+            cleanup = on_late_result(done.result())
+        task = asyncio.ensure_future(cleanup)
+        self._late_cleanups.add(task)
+        task.add_done_callback(self._late_cleanups.discard)
+
+    async def _retire_late_transport(
+        self, transport: TTransport, creds: MaterializedCredentials
     ) -> None:
         try:
-            transport = await connect_task
-        except BaseException:  # noqa: BLE001 — nothing to retire
-            await self._cleanup_credentials(creds)
-            return
-        try:
             await self._retire(transport)
+        except Exception as err:  # noqa: BLE001 — late cleanup is best-effort
+            _LOGGER.debug("Could not retire a late MQTT transport: %r", err)
         finally:
+            await self._wipe_late_credentials(creds)
+
+    async def _wipe_late_credentials(self, creds: MaterializedCredentials) -> None:
+        try:
             await self._cleanup_credentials(creds)
+        except Exception as err:  # noqa: BLE001 — late cleanup is best-effort
+            _LOGGER.debug("Could not wipe late MQTT key files: %r", err)
 
     def schedule_renewal(
         self,
