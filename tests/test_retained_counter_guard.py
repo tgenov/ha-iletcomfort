@@ -181,13 +181,52 @@ def test_retained_higher_counters_apply() -> None:
     assert (state.status.total_kwh, state.status.total_thermal_kwh) == (14160, 32280)
 
 
-def test_live_lower_counters_still_apply() -> None:
-    """A real meter reset never arrives as a broker replay."""
+def test_live_lower_counters_still_apply_after_a_guarded_replay() -> None:
+    """The guard blocks only retained frames: a following live lower value applies."""
     sm = _phone_app()
     state = _poll(sm, HYUNDAI, at=_T0, with_0x10=False)
     state = _push(sm, state, _energy(14154, 32267), retained=False, at=_T0)
+    state = _push(sm, state, _energy(14151, 32260), retained=True, at=_T0)
+    assert (state.status.total_kwh, state.status.total_thermal_kwh) == (14154, 32267)
     state = _push(sm, state, _energy(12, 30), retained=False, at=_T0)
     assert (state.status.total_kwh, state.status.total_thermal_kwh) == (12, 30)
+
+
+def test_guarded_replay_without_merged_state_then_live_sentinel_keeps_the_value() -> None:
+    """The merged state holds the guard's sentinel when it had no previous value."""
+    sm = _phone_app()
+    state = _poll(sm, NORDIS, at=_T0, with_0x10=True)
+    state = _push(
+        sm, state, _energy(NORDIS_0x10_TOTAL_KWH - 9, 1), retained=True, at=_T0
+    )
+    # A live frame whose total counter is the invalid sentinel.
+    live = bytearray(_energy(0, 50))
+    live[2:6] = b"\xff\xff\xff\xff"
+    state = _push(sm, state, bytes(live), retained=False, at=_T0)
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    assert state.status.total_thermal_kwh == 50
+
+
+def test_raw_frames_0x04_stays_the_literal_retained_frame() -> None:
+    sm = _phone_app()
+    state = _poll(sm, HYUNDAI, at=_T0, with_0x10=False)
+    state = _push(sm, state, _energy(14154, 32267), retained=False, at=_T0)
+    replay = _energy(14151, 32260)
+    state = _push(sm, state, replay, retained=True, at=_T0)
+    assert state.raw_frames[0x04] == replay
+
+
+def test_the_guard_is_recorded_for_diagnostics() -> None:
+    sm = _phone_app()
+    state = _poll(sm, HYUNDAI, at=_T0, with_0x10=False)
+    state = _push(sm, state, _energy(14154, 32267), retained=False, at=_T0)
+    assert sm.energy_counter_guard is None
+    seen_at = _T0 + timedelta(minutes=5)
+    sm.on_push_energy(
+        _energy(14151, 32270), sn8=ATW_SN8, now=0.0, cached_state=state,
+        received_at=None, retained=True, observed_at=seen_at,
+    )
+    assert sm.energy_counter_guard == (("total_kwh",), seen_at)
 
 
 def test_phone_app_retained_frame_never_lowers_the_setup_0x10_counter() -> None:
@@ -249,6 +288,22 @@ def test_combined_push_source_ignores_a_retained_lower_counter_across_polls() ->
     assert (state.status.total_kwh, state.status.total_thermal_kwh) == (7000, 9000)
 
 
+def test_poll_source_skips_the_guard_and_its_log() -> None:
+    """On the "poll" source 0x04 counters never apply, so nothing is "ignored"."""
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8
+    )
+    state = _poll(sm, NORDIS, at=_T0, with_0x10=True)  # latches "poll"
+    transition = sm.on_push_energy(
+        _energy(1, 1), sn8=ATW_SN8, now=0.0, cached_state=state,
+        received_at=None, retained=True,
+    )
+    assert transition.log_events == ()
+    assert sm.energy_counter_guard is None
+    assert transition.state is not None
+    assert transition.state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+
+
 # -- the coordinator passes the MQTT retain flag ------------------------------------
 
 
@@ -269,3 +324,22 @@ async def test_coordinator_passes_the_retain_flag(hass: HomeAssistant) -> None:
         coordinator._apply_push_energy(_energy(1, 1), retain=True)
         coordinator._apply_push_energy(_energy(2, 2), retain=False)
     assert [call.kwargs["retained"] for call in on_push.call_args_list] == [True, False]
+
+
+def test_diagnostics_show_the_guard() -> None:
+    from custom_components.iletcomfort.diagnostics import (
+        energy_counter_guard_diagnostics,
+    )
+
+    sm = _phone_app()
+    assert energy_counter_guard_diagnostics(sm) is None
+    state = _poll(sm, HYUNDAI, at=_T0, with_0x10=False)
+    state = _push(sm, state, _energy(14154, 32267), retained=False, at=_T0)
+    sm.on_push_energy(
+        _energy(14151, 32260), sn8=ATW_SN8, now=0.0, cached_state=state,
+        received_at=None, retained=True, observed_at=_T0,
+    )
+    assert energy_counter_guard_diagnostics(sm) == {
+        "fields": ["total_kwh", "total_thermal_kwh"],
+        "at": _T0.isoformat(),
+    }

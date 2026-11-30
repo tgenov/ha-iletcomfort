@@ -172,6 +172,11 @@ async def async_get_config_entry_diagnostics(
             # MQTT push health (#316): requested/running, link, certificate
             # expiry and the last start failure (error class and code only).
             "push": coordinator.push_diagnostics(),
+            # The last retained 0x04 frame whose lower counter was ignored
+            # (#334): field names and when; None when it never happened.
+            "energy_counter_guarded": energy_counter_guard_diagnostics(
+                getattr(coordinator, "health_machine", None)
+            ),
         },
         "protocol": {
             "resolved_profile": adapter.profile.value,
@@ -189,8 +194,11 @@ async def async_get_config_entry_diagnostics(
                 f"0x{subtype:02x}": _format_hex(body)
                 for subtype, body in sorted(raw_frames.items())
             },
-            # Sentinel-filtered 0x04 energy state actually applied (latest
-            # valid value per field); raw_frames["0x04"] is the literal frame.
+            # The merged 0x04 energy state actually applied: the latest valid
+            # value per field, except that a counter guarded against a
+            # retained replay (#334) can read ffffffff when there was no
+            # earlier value (it then keeps the counter in use).
+            # raw_frames["0x04"] is the literal last frame.
             "atw_energy_notify_merged": (
                 _format_hex(energy_merged) if energy_merged is not None else None
             ),
@@ -204,3 +212,12 @@ async def async_get_config_entry_diagnostics(
             getattr(coordinator, "energy_sync", None), entry
         ),
     }
+
+
+def energy_counter_guard_diagnostics(machine: Any) -> dict[str, Any] | None:
+    """Return the last retained 0x04 counter guard for diagnostics (#334)."""
+    guard = getattr(machine, "energy_counter_guard", None)
+    if guard is None:
+        return None
+    fields, at = guard
+    return {"fields": list(fields), "at": _isoformat(at)}

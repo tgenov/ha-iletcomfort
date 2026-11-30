@@ -140,7 +140,9 @@ def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
     for individual fields. ``apply_atw_energy_notify`` skips those, so keeping
     only the latest literal frame would lose the last valid value once the
     snapshot is re-derived. The coordinator keeps this merged frame (the
-    latest valid value of each field) separately and passes it to
+    latest valid value of each field; a counter that
+    ``guard_retained_energy_counters`` blocked keeps the earlier value, or
+    stays the invalid sentinel when there was none) separately and passes it to
     ``build_snapshot(energy_notify=...)``; ``raw_frames[0x04]`` stays the
     literal last frame for diagnostics.
     """
@@ -181,8 +183,10 @@ def guard_retained_energy_counters(
     so the counter in use stays through every later snapshot rebuild. The
     status flags and t4 are not changed.
 
-    A live frame is never guarded: a real meter reset (a replaced or reset
-    controller) does not arrive as a broker replay, so it still shows.
+    A live frame is never guarded, so a real meter reset (a replaced or reset
+    controller) shows on its first live frame. If a reconnect replays the
+    retained post-reset frame first, the old higher value stays until that
+    next live frame.
 
     Returns the guarded frame and ``(field, ignored value, value in use)``
     for each ignored counter.

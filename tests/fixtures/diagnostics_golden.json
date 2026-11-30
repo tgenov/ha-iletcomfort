@@ -33,7 +33,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -289,7 +290,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -545,7 +547,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -800,7 +803,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -1055,7 +1059,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -1311,7 +1316,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "aquapura",
@@ -1567,7 +1573,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -1849,7 +1856,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2131,7 +2139,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2343,7 +2352,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2555,7 +2565,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2767,7 +2778,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -2979,7 +2991,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3298,7 +3311,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3617,7 +3631,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -3938,7 +3953,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4259,7 +4275,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4468,7 +4485,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4677,7 +4695,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -4887,7 +4906,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5097,7 +5117,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5379,7 +5400,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5661,7 +5683,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -5870,7 +5893,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6079,7 +6103,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6361,7 +6386,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6643,7 +6669,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -6925,7 +6952,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7207,7 +7235,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7489,7 +7518,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -7771,7 +7801,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8092,7 +8123,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8413,7 +8445,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -8732,7 +8765,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -9051,7 +9085,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -9333,7 +9368,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "atw",
@@ -9615,7 +9651,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -9919,7 +9956,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10223,7 +10261,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10478,7 +10517,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10733,7 +10773,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -10988,7 +11029,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -11243,7 +11285,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -11498,7 +11541,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "kjrh120l",
@@ -11753,7 +11797,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "standard",
@@ -12009,7 +12054,8 @@
     "retry_due": false,
     "last_renewal_error": null,
     "last_renewal_failed_at": null
-   }
+   },
+   "energy_counter_guarded": null
   },
   "protocol": {
    "resolved_profile": "standard",

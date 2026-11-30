@@ -135,9 +135,14 @@ user to do hard work — re-read the whole thread and check the new signal again
   applies. The guarded counter is written as the invalid sentinel into the merged `0x04` state, so
   `merge_atw_energy_notify` keeps the previous value and no later poll or push rebuild brings the
   lower value back. This covers phone app mode and HA-primary mode with the latched `push` source.
-  A **live** frame is never guarded: a real meter reset (a replaced or reset controller) never
-  arrives as a broker replay, so the sensor cannot freeze after it. The ignored values are logged at
-  DEBUG with `retain=True` as the cause evidence. Do **not** extend this to a general monotonic
+  A **live** frame is never guarded, so a real meter reset (a replaced or reset controller) still
+  shows on its first live frame. Edge case: if an MQTT reconnect after a real reset replays the
+  retained (lower, post-reset) frame before any live frame, the sensor keeps the old higher value
+  until the next live `0x04` frame, which then applies. On the latched `poll` source the `0x04`
+  counters never apply, so the guard and its log are skipped there. The ignored values are logged at
+  DEBUG with `retain=True` as the cause evidence, and diagnostics show the last guard
+  (`coordinator.energy_counter_guarded`: field names and time). `atw_energy_notify_merged` can then
+  hold `ffffffff` for a guarded counter that had no earlier merged value. Do **not** extend this to a general monotonic
   guard: one source per unit and session (#314) already removes the `0x10`/`0x04` alternation, and a
   general guard would freeze a sensor after a real reset and hide the evidence. A live late duplicate
   from the cloud is not confirmed and is not covered; add a rule only after a log shows it.
