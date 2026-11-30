@@ -31,6 +31,7 @@ from .api import (
 )
 from .c3_basic import C3BasicStatus
 from .capabilities import DeviceCapabilities, ProbeState
+from .cloud import call_with_stale_retry
 from .commands import HeatPumpCommand
 from .const import (
     CONF_APPLIANCE_CODE,
@@ -780,8 +781,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         def _send(command_hex: str) -> str:
             return self.client.send_hex_command(appliance_code, command_hex)
 
+        def _read(command_hex: str) -> str:
+            # The fresh read is a query: repeat it once after a stale keep-alive
+            # connection (#306). The SET in ``_send`` is never repeated.
+            return call_with_stale_retry(lambda: _send(command_hex))
+
         def _run() -> dict[str, Any]:
-            result = run_write_plan(plan, _send)
+            result = run_write_plan(plan, _send, read=_read)
             _LOGGER.debug("write %s -> %s", plan.description, result["sent"])
             return result
 

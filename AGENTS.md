@@ -70,6 +70,16 @@ user to do hard work — re-read the whole thread and check the new signal again
 - **Truncated C3 frame** (e.g. `aa,0b,c3,…,01,2e`): the cloud relays the command but the device returns
   a near-empty stub instead of a full status frame. Same family of "this model doesn't answer our
   standard query" as `1214` (see #5 vs #21).
+- **Stale keep-alive connection (#306):** the cloud closes an idle keep-alive connection after about
+  60 s, and the HA-primary poll interval is also about 60 s. The first query of a cycle then sometimes
+  goes out on a closed socket and fails with `RemoteDisconnected` / `ConnectionResetError`
+  (`requests.ConnectionError`). In the #129 log this was 13 of 40 status polls; #12 and #41 show the
+  same line. Reads therefore go through `DollinCloudClient.query_hex_command` /
+  `cloud.call_with_stale_retry`, which repeat the query **once** on `requests.ConnectionError`. A
+  timeout (`requests.Timeout`, also `ConnectTimeout`) is not repeated. A SET
+  (`send_hex_command`) is **never** repeated: in `run_write_plan` only the fresh read uses the
+  retrying `read`. The re-auth INFO line includes the vendor code (`AuthError.code`), e.g.
+  `Auth error during poll (code=14005), re-authenticating`.
 - **`code=14005`**: token rejected / **single active session**. The cloud allows **one active login per
   account** — logging in from the app invalidates HA's token and vice versa (the "login war"). The
   integration auto-re-auths on `14005`/`12001`. Workaround for users: give HA its own account and share
