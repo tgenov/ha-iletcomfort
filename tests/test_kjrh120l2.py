@@ -56,6 +56,7 @@ from custom_components.iletcomfort.protocols.kjrh120l2 import (
     decode_kjrh120l2_sensors,
     decode_kjrh120l2_status,
     kjrh120l2_page_matches,
+    parse_kjrh120l2_page_reply,
 )
 from custom_components.iletcomfort.protocols.profile import (
     KJRH120L2_SN8,
@@ -282,6 +283,25 @@ def test_echoed_page_query_raises(method: str) -> None:
         ApiError
     ):
         getattr(client, method)("APPL1", sn8=KJRH120L2_SN8)
+
+
+def test_page_mismatch_error_does_not_contain_the_reply() -> None:
+    """A reply for another page must not put the frame in the log (#320)."""
+    with pytest.raises(ApiError) as err:
+        parse_kjrh120l2_page_reply(PAGE_2F10, KJRH120L2_PAGE_CONFIG)
+    message = str(err.value)
+    assert PAGE_2F10 not in message
+    assert TELEMETRY.hex() not in message
+    assert TELEMETRY.hex(",") not in message
+    assert f"{len(TELEMETRY)} body bytes, starting 00,2f,10" in message
+
+
+def test_page_echo_error_shows_the_short_body() -> None:
+    with pytest.raises(ApiError) as err:
+        parse_kjrh120l2_page_reply(ECHO, KJRH120L2_PAGE_CONFIG)
+    message = str(err.value)
+    assert ECHO not in message
+    assert "1 body bytes, starting 01" in message
 
 
 def test_echoed_energy_page_keeps_configuration() -> None:
