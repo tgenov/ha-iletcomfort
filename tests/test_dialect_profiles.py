@@ -604,7 +604,8 @@ def test_aquapura_ambient_unchanged():
 #     0x00 even when the unit is on, so it is NOT the power byte (issue #35).
 #   - DHW setpoint from body[15] (direct °C; 0x3c → 60), surfaced via t5s_def so
 #     the climate target_temperature reads it.
-#   - error_code = 0, comp_running = False; everything else left at defaults.
+#   - error_code = None, comp_running = None (unknown, #319/#231); everything
+#     else left at defaults.
 #
 # This is the OFF capture: body[10] = 0x00, setpoint body[15] = 0x3c (60 °C).
 KJRH120L_STATUS_BODY = _bytes(

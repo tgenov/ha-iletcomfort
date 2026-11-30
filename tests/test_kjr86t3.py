@@ -159,6 +159,13 @@ def test_ibh_running_is_unknown_in_published_state() -> None:
     assert _state().ibh_running is None
 
 
+def test_error_is_unknown_in_published_state() -> None:
+    # #319: no fault field is mapped, so "Error" must not show OK.
+    state = _state()
+    assert state.error_code is None
+    assert state.has_error is None
+
+
 def test_status_decode_power_off_and_silence() -> None:
     body = bytearray(TABLE_500)
     body[13] = 0x00
