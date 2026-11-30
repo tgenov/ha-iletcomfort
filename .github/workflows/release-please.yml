@@ -44,7 +44,7 @@ jobs:
             echo "::notice::main moved on to $head; the newer run handles release-please."
           fi
 
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: release
         if: ${{ steps.head.outputs.current == 'true' }}
         with:
