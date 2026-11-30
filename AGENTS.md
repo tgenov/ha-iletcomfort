@@ -184,9 +184,12 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   `tests/test_dialect_profiles.py`; it is not in the corpus). `decode_c3_basic` decodes them into `C3BasicStatus.tbh_control` / `hmi_energy_analysis` /
   `sys_energy_analysis` (`None` on a 24-byte frame) for **diagnostics only**. The bit names are a
   `midea-local` candidate and are not confirmed on Dollin hardware.
-  **Open hypothesis, not a gate:** `body[24] & 0x20` is set on the units where the `0x10` query works
-  (NØRDIS #120, Galmet #118, Airwell #139) and clear on Rotenso, where `0x10` gives `1214`. The
-  evidence has these limits:
+  **Disproved hypothesis, do not use as a gate:** it was thought that `body[24] & 0x20` is set on
+  the units where the `0x10` query works (NØRDIS #120, Galmet #118, Airwell #139) and clear on
+  Rotenso, where `0x10` gives `1214`. The EcoSpar #141 diagnostics (v0.35.3) disprove it: that unit
+  answers `0x10` (and `0x0A`, `0x05`, `0x07`) with `body[24]=0x00`, so both `0x20` and `0x40` are
+  clear. No byte of the `0x01` frame is known to predict `0x10` support, so the probe-and-disable
+  logic stays the only test. The earlier evidence and its limits:
   - In the corpus, `0x20` and `0x40` are set together on all 27-byte frames and on no 25-byte frame.
     The corpus cannot separate the two bits, and inside the corpus the frame length is an equal
     predictor.
@@ -200,9 +203,9 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
     (`body[25]` was `0x91`, and `0x90` in one frame). Both bits are clear on a 27-byte frame, so
     this unit can separate the frame length from the bits. It cannot separate `0x20` from `0x40`.
     v0.33.4 did not recognise the `0x02` frame of this unit as a placeholder, so it did not send
-    the `0x10` probe, and the `0x10` result is not known. Record the result when a diagnostics
-    file from v0.33.5 or later arrives.
-  Do not gate the `0x10` probe on this bit until more diagnostics files confirm it.
+    the `0x10` probe. The v0.35.3 diagnostics (attached to #141 on 2026-11-27) show
+    `0x10_unit_params.supported = True` with a full `0x10` frame, so `0x10` works with both bits
+    clear.
 - ATW sets `error_code=0` and `comp_running=None` (no confirmed running signal in any 0x01 layout; only 0x10 sets it).
 - `decode_atw_status(body)` implements this. Uncertain HVAC mode/action is left conservative — validate
   on hardware before adding.
