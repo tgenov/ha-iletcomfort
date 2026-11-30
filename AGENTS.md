@@ -631,6 +631,14 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   the live entities). Every other model keeps them with unchanged unique_ids. The helper only accepts
   names in `REMOVABLE_CAPABILITIES` (options-independent support); an option-dependent capability such
   as the C3 switches would delete entities and user customisations whenever the opt-in is turned off.
+- **Climate/water-heater temperature names (#219):** HA 2026.11 replaces `temperature_unit`,
+  `current_temperature`, `target_temperature` (and `_high`/`_low`, and the `_attr_` forms) with
+  `native_*` names; the old names stop working in 2027.11. HA before 2026.11 reads only the old
+  names, and the locked test HA is 2026.10.4. So each entity class defines the native name and an
+  old-name alias that returns it, **in the same class** (HA 2026.11 warns about a class that has
+  the old name without the native name). Add a new temperature property in the same way.
+  `tests/test_native_temperature_api.py` checks this rule. Remove the aliases when the minimum HA
+  is 2026.11 or later.
 - `sensor.py`: **"Water Inlet Temperature"** ← `water_inlet_temp` (`twin_temp`); **"DHW Tank
   Temperature"** ← `dhw_tank_temp` (`th_temp`).
 - **Unknown vs zero:** telemetry fields (`comp_frq`, `exv_drg`, `pressure_h/l`, `total_kwh`,
