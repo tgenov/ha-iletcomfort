@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.7...v0.42.0) (2026-11-30)
+
+
+### Features
+
+* receive MQTT push in HA-primary mode for 171H120F units ([#312](https://github.com/tgenov/ha-iletcomfort/issues/312)) ([#340](https://github.com/tgenov/ha-iletcomfort/issues/340)) ([fedde7a](https://github.com/tgenov/ha-iletcomfort/commit/fedde7a915d16b6f4ca5cf57bda84cde2a70339f))
+
 ## [0.41.7](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.6...v0.41.7) (2026-11-30)
 
 
