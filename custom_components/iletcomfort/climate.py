@@ -84,6 +84,11 @@ class _ILetComfortViewClimate(
     """Climate entity whose shape comes from a dialect ``ClimateView``."""
 
     _attr_has_entity_name = True
+    # Native names for HA 2026.11+, old names for older HA (#219). Keep each
+    # pair in the same class: HA 2026.11 warns about a class that has the old
+    # name without the native name. Remove the old names when the minimum HA
+    # version is 2026.11 or later.
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, coordinator: ILetComfortCoordinator, key: str) -> None:
@@ -112,8 +117,12 @@ class _ILetComfortViewClimate(
         return _features(self._view)
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return self._view.target_temperature
+
+    @property
+    def target_temperature(self) -> float | None:
+        return self.native_target_temperature
 
     @property
     def target_temperature_step(self) -> float:
@@ -141,9 +150,13 @@ class ILetComfortClimate(_ILetComfortViewClimate):
         return self.coordinator.climate_view
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         state = self._state
         return state.climate_current_temperature if state is not None else None
+
+    @property
+    def current_temperature(self) -> float | None:
+        return self.native_current_temperature
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -221,8 +234,12 @@ class ILetComfortC3Zone2Climate(_ILetComfortViewClimate):
         return super().available and self._view.available
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return None
+
+    @property
+    def current_temperature(self) -> float | None:
+        return self.native_current_temperature
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
