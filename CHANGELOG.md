@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.39.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.38.1...v0.39.0) (2026-11-30)
+
+
+### Features
+
+* add energy history status sensors ([#275](https://github.com/tgenov/ha-iletcomfort/issues/275)) ([#294](https://github.com/tgenov/ha-iletcomfort/issues/294)) ([90dbe54](https://github.com/tgenov/ha-iletcomfort/commit/90dbe54a8f08cb3f24ec9b172690ca02471b3395))
+* import the vendor energy history into long-term statistics ([#278](https://github.com/tgenov/ha-iletcomfort/issues/278)) ([#290](https://github.com/tgenov/ha-iletcomfort/issues/290)) ([132c5d1](https://github.com/tgenov/ha-iletcomfort/commit/132c5d15043a705e6bdce40886442a9699e2cb8f))
+
+
+### Bug Fixes
+
+* clear the stale energy sync reason when a run can import ([#293](https://github.com/tgenov/ha-iletcomfort/issues/293)) ([f8eef07](https://github.com/tgenov/ha-iletcomfort/commit/f8eef07c12882577b91881d610ec1a4c84dfab0b))
+
 ## [0.38.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.38.0...v0.38.1) (2026-11-30)
 
 
