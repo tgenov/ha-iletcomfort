@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.36.1...v0.37.0) (2026-11-30)
+
+
+### Features
+
+* add --checks to the energy probe ([#281](https://github.com/tgenov/ha-iletcomfort/issues/281)) ([#282](https://github.com/tgenov/ha-iletcomfort/issues/282)) ([06ce319](https://github.com/tgenov/ha-iletcomfort/commit/06ce3199cb8dcf283f9b9dbf2757a34fc4ab1f24))
+
 ## [0.36.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.36.0...v0.36.1) (2026-11-29)
 
 
