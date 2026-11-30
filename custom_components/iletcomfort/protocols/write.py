@@ -154,16 +154,26 @@ def read_fresh_body(fresh_read: FreshRead, response_hex: str) -> bytes:
     return bytes(body)
 
 
-def run_write_plan(plan: WritePlan, send: Callable[[str], str]) -> dict[str, Any]:
+def run_write_plan(
+    plan: WritePlan,
+    send: Callable[[str], str],
+    *,
+    read: Callable[[str], str] | None = None,
+) -> dict[str, Any]:
     """Execute ``plan`` over ``send`` (hex in → response hex out): read → encode → send.
 
     The caller holds the per-appliance write lock for the whole call. Any
     refusal raised by ``encode`` happens after the read and before the SET,
     so an invalid or unsafe change never reaches the device.
+
+    ``read`` sends the fresh read (default: ``send``). The coordinator passes
+    a read that is repeated once after a stale connection (#306); ``send``,
+    which carries the SET, is never repeated.
     """
     fresh_body: bytes | None = None
     if plan.fresh_read is not None:
-        fresh_body = read_fresh_body(plan.fresh_read, send(plan.fresh_read.command))
+        query = read if read is not None else send
+        fresh_body = read_fresh_body(plan.fresh_read, query(plan.fresh_read.command))
     command = plan.resolve(fresh_body)
     response_hex = send(command)
     if plan.verify is not None:

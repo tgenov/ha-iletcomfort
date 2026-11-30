@@ -31,6 +31,7 @@ from .api import (
 )
 from .c3_basic import C3BasicStatus
 from .capabilities import DeviceCapabilities, ProbeState
+from .cloud import call_with_stale_retry
 from .commands import HeatPumpCommand
 from .const import (
     CONF_APPLIANCE_CODE,
@@ -780,8 +781,26 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         def _send(command_hex: str) -> str:
             return self.client.send_hex_command(appliance_code, command_hex)
 
+        def _read(command_hex: str) -> str:
+            # The fresh read is a query: repeat it once after a stale keep-alive
+            # connection (#306). The SET in ``_send`` is never repeated.
+            return call_with_stale_retry(lambda: _send(command_hex))
+
+        # A static plan has no fresh read, so its SET would be the first request
+        # after up to one poll interval idle and could hit a stale keep-alive
+        # connection (#306). A harmless status read through the retrying read
+        # path opens a fresh connection first; the SET is never repeated. When
+        # the warm-up read still fails, the write fails before any SET is sent.
+        warm_up = (
+            get_adapter(self.sn8).plan_status_read().commands[0]
+            if plan.fresh_read is None
+            else None
+        )
+
         def _run() -> dict[str, Any]:
-            result = run_write_plan(plan, _send)
+            if warm_up is not None:
+                _read(warm_up)
+            result = run_write_plan(plan, _send, read=_read)
             _LOGGER.debug("write %s -> %s", plan.description, result["sent"])
             return result
 

@@ -41,6 +41,7 @@ from custom_components.iletcomfort.const import (
     DOMAIN,
     REGION_EU,
 )
+from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.protocols.atw import decode_atw_status
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
@@ -267,11 +268,13 @@ async def test_async_send_command_dispatches_kjrh120l_intents(
     # Switching KJRH-120L to Cool clamps the 50 °C heating target into 5-25 °C Cool range.
     await coord.async_send_command(SetZoneRunModeCommand(zone=1, mode="cool"))
 
-    # One captured short command per intent, never a status read.
+    # A static plan sends one warm-up status read (a fresh connection, #306),
+    # then one captured short command per intent.
+    warm = get_adapter(KJRH120L_SN8).plan_status_read().commands[0]
     assert transport.sent == [
-        "00020101ff",
-        "00070134ff",
-        "00000100ff",
-        "0004012dff",
-        "00030102ff00040119ff",
+        warm, "00020101ff",
+        warm, "00070134ff",
+        warm, "00000100ff",
+        warm, "0004012dff",
+        warm, "00030102ff00040119ff",
     ]

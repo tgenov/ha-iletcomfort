@@ -37,6 +37,7 @@ from custom_components.iletcomfort.coordinator import (
     SUSTAINED_FAILURE_THRESHOLD,
     ILetComfortCoordinator,
 )
+from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.protocols.kjrh120l import (
     decode_kjrh120l_status as _decode_kjrh120l_status,
 )
@@ -470,7 +471,11 @@ async def test_async_send_command_plans_in_the_sn8_dialect(hass: HomeAssistant):
 
     await coord.async_send_command(SetDhwTargetCommand(60))
 
-    assert client.send_hex_command.call_args_list == [call("APPL1", "0007013cff")]
+    warm = get_adapter("17100003").plan_status_read().commands[0]
+    assert client.send_hex_command.call_args_list == [
+        call("APPL1", warm),  # warm-up status read for a static plan (#306)
+        call("APPL1", "0007013cff"),
+    ]
     coord.async_request_refresh.assert_awaited_once()
 
 
@@ -1261,8 +1266,10 @@ async def test_async_send_command_sends_kjrh120l_run_mode_with_clamped_setpoint(
     await coord.async_send_command(SetZoneRunModeCommand(zone=1, mode="cool"))
 
     # Snapshot A's 50 C heating target is clamped into the 5-25 C Cool range.
+    warm = get_adapter("17100003").plan_status_read().commands[0]
     assert mock_cls.return_value.send_hex_command.call_args_list == [
-        call("APPL1", "00030102ff00040119ff")
+        call("APPL1", warm),
+        call("APPL1", "00030102ff00040119ff"),
     ]
     coord.async_request_refresh.assert_awaited_once()
 
@@ -1299,12 +1306,17 @@ async def test_async_send_command_reauths_then_retries_zone1_write(hass: HomeAss
     coord.async_request_refresh = AsyncMock()
     coord._async_login = AsyncMock()
     client = mock_cls.return_value
-    client.send_hex_command.side_effect = [AuthError("expired"), "ok"]
+    # The SET is rejected with an auth error, so the transaction (warm-up read
+    # and SET) runs again after one re-auth.
+    client.send_hex_command.side_effect = ["status", AuthError("expired"), "status", "ok"]
 
     await coord.async_send_command(SetZonePowerCommand(zone=1, on=True))
 
     coord._async_login.assert_awaited_once()
+    warm = get_adapter("17100003").plan_status_read().commands[0]
     assert client.send_hex_command.call_args_list == [
+        call("APPL1", warm),
         call("APPL1", "00000101ff"),
+        call("APPL1", warm),
         call("APPL1", "00000101ff"),
     ]
