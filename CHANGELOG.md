@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.4](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.3...v0.41.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* mask the unit serial in ATW 0x10 frames, diagnostics and logs ([#327](https://github.com/tgenov/ha-iletcomfort/issues/327)) ([de1516a](https://github.com/tgenov/ha-iletcomfort/commit/de1516a8068c12141b9b1bed988605657ba129cc))
+
 ## [0.41.3](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.2...v0.41.3) (2026-11-30)
 
 
