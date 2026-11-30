@@ -715,6 +715,13 @@ def apply_atw_overlays(
             or unit_body is None
             or _atw_unit_s8(unit_body[8]) is None,
         )
+    if ctx.energy_flags_stale:
+        # After a long MQTT outage the flags may have changed unseen (#315):
+        # unknown until the next 0x04 frame; counters and t4 keep their value.
+        status = dataclasses.replace(status, ibh_running=None)
+        status = _replace_atw_features(
+            status, operation_flags=None, dhw_active=None, tbh_running=None
+        )
     return status, sensors
 
 

@@ -97,10 +97,12 @@ class EntityCapabilities:
     # Read-only entities fed only by the MQTT 0x04 push (#129): DHW Active and
     # Last Energy Update.
     push_operation: EntitySupport = UNSUPPORTED
-    # The always-present IBH Running binary sensor (#315). Every dialect that
-    # decodes IBH from a polled frame keeps the default (always available);
-    # the ATW dialect, where only the 0x04 push carries it, follows the push
-    # link (``ViewContext.push_live``).
+    # The always-present IBH Running binary sensor (#315). Only its
+    # availability is projected here. STANDARD and AQUAPURA decode IBH from a
+    # polled frame; KJRH-120L, KJRH-120L2 and KJR-86T3 report it as unknown
+    # (None, #130). All of them keep the default (always available). The ATW
+    # dialect, where only the 0x04 push carries it, follows the push link
+    # (``ViewContext.push_live``).
     ibh_running: EntitySupport = ALWAYS_AVAILABLE
     profile_settled: bool = True
 

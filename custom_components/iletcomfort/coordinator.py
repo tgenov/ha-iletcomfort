@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -96,6 +97,10 @@ _LOGGER = logging.getLogger(__name__)
 # Wait between two HA-primary push starts after a failure (#313): the same
 # hourly retry as a failed certificate rotation.
 PRIMARY_PUSH_RETRY_SECONDS = CERT_RENEW_RETRY.total_seconds()
+# HA-primary mode with push (#315): how long the MQTT link may be down before
+# the push-only entities go unavailable. Reconnects of about 2 s (rc=7, seen
+# on #129) must not flap them.
+PUSH_OUTAGE_GRACE_SECONDS = 60
 
 OFFLINE_REPAIR_ID = "device_offline_{entry_id}"
 # HA-primary MQTT push could not start; polling continues (#316).
@@ -213,6 +218,14 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             entry.options.get(CONF_C3_BASIC_CONTROL, DEFAULT_C3_BASIC_CONTROL)
         )
         self._push_status_watchdog: Callable[[], None] | None = None
+        # HA-primary push link (#315): the grace timer for an outage, whether
+        # an outage outlasted it, and the token of the current client's link
+        # callbacks (a late callback from an older client is dropped).
+        self._push_outage_timer: Callable[[], None] | None = None
+        self._push_outage_exceeded = False
+        self._push_link_token: object | None = None
+        # entity_capabilities cache: (data, sn8, view context, result).
+        self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
         # Centralized runtime probe / capability state (#171).
         self.capabilities = DeviceCapabilities()
         # Last valid optional ATW subtype bodies (0x10, 0x0A, 0x05, 0x07),
@@ -380,15 +393,86 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """
         if self._phone_app or not self._primary_push_requested:
             return True
+        return self._push_link_up or not self._push_outage_exceeded
+
+    @property
+    def _push_link_up(self) -> bool:
+        """The push client runs and its MQTT link is connected."""
         return (
             self._push_client is not None
             and self.health_snapshot.mqtt_transport_connected is True
         )
 
+    def _track_push_link(self) -> None:
+        """Follow the HA-primary push link with a grace period (#315).
+
+        Link down (or push not running): start a timer of
+        ``PUSH_OUTAGE_GRACE_SECONDS``; only when it ends with the link still
+        down do the push-only entities go unavailable. Link up: cancel the
+        timer. After an outage that outlasted the timer, the 0x04 status
+        flags read unknown until the next 0x04 frame, because they may have
+        changed while the link was down.
+        """
+        if self._phone_app or not self._primary_push_requested or self._push_closed:
+            self._cancel_push_outage_timer()
+            return
+        if self._push_link_up:
+            self._cancel_push_outage_timer()
+            if self._push_outage_exceeded:
+                self._push_outage_exceeded = False
+                self._apply_transition(
+                    self.health_machine.on_push_flags_stale(
+                        sn8=self.sn8, cached_state=self.data
+                    )
+                )
+            return
+        if self._push_outage_exceeded or self._push_outage_timer is not None:
+            return
+        self._push_outage_timer = async_call_later(
+            self.hass,
+            PUSH_OUTAGE_GRACE_SECONDS,
+            HassJob(
+                self._on_push_outage_grace_ended,
+                "iLetComfort MQTT push outage grace",
+                cancel_on_shutdown=True,
+                job_type=HassJobType.Callback,
+            ),
+        )
+
+    def _cancel_push_outage_timer(self) -> None:
+        if self._push_outage_timer is not None:
+            self._push_outage_timer()
+            self._push_outage_timer = None
+
+    @callback
+    def _on_push_outage_grace_ended(self, _now: Any) -> None:
+        """The grace period ended: still down means the push data is unavailable."""
+        self._push_outage_timer = None
+        if self._push_link_up or self._push_closed:
+            return
+        self._push_outage_exceeded = True
+        self.async_update_listeners()
+
     @property
     def entity_capabilities(self) -> EntityCapabilities:
-        """Which optional entities the selected dialect exposes now (#192)."""
-        return project_entity_capabilities(self.sn8, self.data, self.view_context)
+        """Which optional entities the selected dialect exposes now (#192).
+
+        Cached per data snapshot, ``sn8`` and view context (#315): every
+        entity's ``available`` reads it, and those change only on a data
+        update, a profile change or a push link change.
+        """
+        ctx = self.view_context
+        cached = self._caps_cache
+        if (
+            cached is not None
+            and cached[0] is self.data
+            and cached[1] == self.sn8
+            and cached[2] == ctx
+        ):
+            return cached[3]
+        caps = project_entity_capabilities(self.sn8, self.data, ctx)
+        self._caps_cache = (self.data, self.sn8, ctx, caps)
+        return caps
 
     @property
     def climate_view(self) -> ClimateView:
@@ -661,6 +745,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # The dialect can settle or change on any poll: start or stop
         # HA-primary push to match (#313). No-op unless the owner enabled it.
         self.schedule_push_sync()
+        # A push that is requested but not up starts the outage grace (#315).
+        self._track_push_link()
         return transition.state
 
     def _probe_outcomes(self) -> dict[int, ProbeOutcome]:
@@ -1130,6 +1216,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             return
         if self._phone_app:
             self.update_interval = None
+        token = object()
+        self._push_link_token = token
         self._push_client = ILetComfortPushClient(
             self.hass,
             self.client,
@@ -1137,7 +1225,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             appliance_code=self.appliance_code,
             on_status=self._push_status_threadsafe,
             on_energy=self._push_energy_threadsafe,
-            on_connected_change=self._push_connected_threadsafe,
+            on_connected_change=partial(self._push_connected_threadsafe, token=token),
             get_certificate=self._async_get_push_certificate,
             on_renewal_failed=self._on_push_renewal_failed,
         )
@@ -1154,7 +1242,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             else:
                 self._record_primary_push_failure(err)
             self._push_client = None
+            self._push_link_token = None
             self._apply_transition(self.health_machine.on_push_start_failed())
+            self._track_push_link()
         else:
             self._primary_push_failed_adapter = None
             self._primary_push_retry_at = None
@@ -1191,6 +1281,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         finishes is retired and no client stays behind.
         """
         self._push_closed = True
+        self._cancel_push_outage_timer()
         task = self._push_sync_task
         self._push_sync_task = None
         if task is not None and not task.done():
@@ -1203,10 +1294,12 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._apply_transition(self.health_machine.on_push_stopped(), publish=False)
         if self._push_client is None:
             return
+        self._push_link_token = None
         try:
             await self._push_client.async_stop()
         finally:
             self._push_client = None
+            self._track_push_link()
 
     def _push_status_threadsafe(self, status: ITSStatus) -> None:
         """Marshal a status push from paho's thread onto the event loop."""
@@ -1216,8 +1309,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """Marshal a subtype-0x04 energy push from paho's thread onto the event loop."""
         self.hass.loop.call_soon_threadsafe(self._apply_push_energy, energy_body, retain)
 
-    def _push_connected_threadsafe(self, connected: bool) -> None:
-        self.hass.loop.call_soon_threadsafe(self._apply_push_connected, connected)
+    def _push_connected_threadsafe(
+        self, connected: bool, token: object | None = None
+    ) -> None:
+        self.hass.loop.call_soon_threadsafe(self._apply_push_connected, connected, token)
 
     def _apply_push_energy(self, energy_body: bytes, retain: bool = False) -> None:
         """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).
@@ -1291,8 +1386,16 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         )
         self._apply_transition(transition)
 
-    def _apply_push_connected(self, connected: bool) -> None:
-        """Expose transport and device-status freshness without account polling."""
+    def _apply_push_connected(self, connected: bool, token: object | None = None) -> None:
+        """Expose transport and device-status freshness without account polling.
+
+        ``token`` identifies the client that sent the event; an event from an
+        older (stopped) client is dropped (#315). None is accepted (callers
+        that are not a push client).
+        """
+        if token is not None and token is not self._push_link_token:
+            _LOGGER.debug("Ignoring an MQTT link event from a stopped push client")
+            return
         transition = self.health_machine.on_push_connected(
             connected,
             sn8=self.sn8,
@@ -1301,8 +1404,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         )
         self._apply_transition(transition)
         if not self._phone_app:
-            # Only the push-only entities follow the link in HA-primary mode
-            # (#315): let them re-check their availability.
+            # Only the push-only entities follow the link in HA-primary mode,
+            # after a grace period (#315): let them re-check their availability.
+            self._track_push_link()
             self.async_update_listeners()
         if self._phone_app or self._push_client is None:
             return

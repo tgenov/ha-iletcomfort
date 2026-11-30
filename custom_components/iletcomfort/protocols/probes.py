@@ -69,3 +69,6 @@ class OverlayContext:
     regular_polling: bool = False
     counter_source: CounterSource | None = None
     reused_subtypes: frozenset[int] = frozenset()
+    # After an MQTT outage longer than the grace period (#315): the 0x04
+    # status flags are unknown until the next 0x04 frame.
+    energy_flags_stale: bool = False

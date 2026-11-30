@@ -639,9 +639,21 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - **Availability in HA-primary mode with push (#315):** polling alone drives overall availability
   (cache fallback, the offline Repair after 5 degraded polls, `UpdateFailed`), as in plain HA-primary
   mode. MQTT state never calls `async_set_update_error` there.
-  - `ViewContext.push_live` (`coordinator._push_data_live`) is False while requested push data
-    cannot arrive: the client is not running (failed start, retry pending) or the MQTT link is
-    down. It is True in phone app mode and when HA-primary push is not requested.
+  - `ViewContext.push_live` (`coordinator._push_data_live`) is False only after requested push
+    data could not arrive for longer than `PUSH_OUTAGE_GRACE_SECONDS` (60): the client is not
+    running (failed start, retry pending) or the MQTT link is down. `coordinator._track_push_link`
+    (after each poll, link change, start failure and client stop) runs an `async_call_later`
+    grace timer and cancels it on reconnect or unload, so the about 2 s `rc=7` reconnects of #129
+    never flap the entities. It is True in phone app mode and when HA-primary push is not requested.
+  - **After an outage that outlasted the grace period**, the reconnect calls
+    `health.on_push_flags_stale`: the `0x04` status flags (IBH Running, DHW Active, TBH) read
+    unknown (`OverlayContext.energy_flags_stale`) until the next `0x04` frame, because they may have
+    changed unseen. A retained replay on subscribe also ends this: it is the latest frame the broker
+    knows for the unit. The counters and t4 keep their value. A poll in between keeps the flags
+    unknown.
+  - Link events carry a token of the client that sent them; an event from a stopped client is
+    dropped. `coordinator.entity_capabilities` is cached per data snapshot, `sn8` and view context,
+    because every entity's `available` reads it.
   - Only the push-only data follows it: the ATW `push_operation` capability (DHW Active, Last
     Energy Update) and the new `EntityCapabilities.ibh_running` (ATW only; IBH comes only from
     `0x04`). Every other dialect keeps `ibh_running` at the default `ALWAYS_AVAILABLE`. Entities

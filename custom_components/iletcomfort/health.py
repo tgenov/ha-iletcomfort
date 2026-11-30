@@ -132,6 +132,9 @@ class AcquisitionHealthStateMachine:
         self._energy_counter_guard: (
             tuple[tuple[str, ...], datetime | None] | None
         ) = None
+        # HA-primary mode (#315): an MQTT outage outlasted the grace period, so
+        # the 0x04 status flags are unknown until the next 0x04 frame.
+        self._energy_flags_stale = False
 
     def _overlay_context(self) -> OverlayContext | None:
         """Return the overlay context for a snapshot build (#314).
@@ -144,6 +147,7 @@ class AcquisitionHealthStateMachine:
             regular_polling=True,
             counter_source=self._counter_source,
             reused_subtypes=self._reused_subtypes,
+            energy_flags_stale=self._energy_flags_stale,
         )
 
     def _resolve_counter_source(
@@ -260,6 +264,7 @@ class AcquisitionHealthStateMachine:
         self._live_energy_seen = False
         self._undecided_polls = 0
         self._energy_counter_guard = None
+        self._energy_flags_stale = False
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
     def record_query_result(
@@ -610,6 +615,9 @@ class AcquisitionHealthStateMachine:
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[0x04] = bytes(energy_body)
         self._last_energy_frame = bytes(energy_body)
+        # Any 0x04 frame, also a retained replay on subscribe, is the latest
+        # frame known for the unit, so its flags apply again (#315).
+        self._energy_flags_stale = False
         if received_at is not None:
             # A live frame (not a retained broker replay): the push source
             # delivers, so a pending "push" latches (#314).
@@ -658,6 +666,34 @@ class AcquisitionHealthStateMachine:
             watchdog_action=watchdog,
             log_events=log_events,
         )
+
+    def on_push_flags_stale(
+        self, *, sn8: str | None, cached_state: HeatPumpState | None
+    ) -> AcquisitionTransition:
+        """Mark the 0x04 status flags unknown after a long MQTT outage (#315).
+
+        HA-primary mode only. The flags (IBH, DHW, TBH) may have changed while
+        the link was down, so they read unknown until the next 0x04 frame. The
+        counters and t4 keep their value. Returns a rebuilt snapshot.
+        """
+        if not self._regular_polling:
+            return AcquisitionTransition(health=self._health)
+        self._energy_flags_stale = True
+        if cached_state is None:
+            return AcquisitionTransition(health=self._health)
+        adapter = get_adapter(sn8)
+        state = self._stamp(
+            build_snapshot(
+                adapter,
+                cached_state.status,
+                cached_state.sensors,
+                dict(cached_state.raw_frames),
+                retained_subtypes=True,
+                energy_notify=self._atw_energy_notify,
+                context=self._overlay_context(),
+            )
+        )
+        return AcquisitionTransition(health=self._health, state=state, publish_state=True)
 
     def on_freshness_check(
         self,

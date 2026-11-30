@@ -42,7 +42,10 @@ from custom_components.iletcomfort.const import (
     OPERATION_MODE_PHONE_APP,
     REGION_US,
 )
-from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
+from custom_components.iletcomfort.coordinator import (
+    PUSH_OUTAGE_GRACE_SECONDS,
+    ILetComfortCoordinator,
+)
 from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.sensor import (
     PUSH_DATA_AGE_SENSOR_DESCRIPTIONS,
@@ -119,8 +122,24 @@ def _available(coordinator: ILetComfortCoordinator) -> dict[str, bool]:
 
 # -- MQTT outage in combined mode ----------------------------------------------------
 
+GRACE = PUSH_OUTAGE_GRACE_SECONDS
 
-async def test_mqtt_disconnect_makes_only_push_data_unavailable(hass: HomeAssistant) -> None:
+
+async def _tick(hass: HomeAssistant, freezer: FrozenDateTimeFactory, seconds: float) -> None:
+    freezer.tick(timedelta(seconds=seconds))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+def _ibh_energy_frame() -> bytes:
+    energy = bytearray(_frame("0x04"))
+    energy[1] = 0x14  # IBH + DHW
+    return bytes(energy)
+
+
+async def test_a_long_outage_makes_only_push_data_unavailable_after_the_grace(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     _running(coordinator, connected=True)
     assert _available(coordinator) == {
@@ -129,6 +148,9 @@ async def test_mqtt_disconnect_makes_only_push_data_unavailable(hass: HomeAssist
 
     with patch.object(coordinator, "async_set_update_error") as set_error:
         coordinator._apply_push_connected(False)
+        await _tick(hass, freezer, GRACE - 1)
+        assert all(_available(coordinator).values())  # still in the grace period
+        await _tick(hass, freezer, 2)
     set_error.assert_not_called()
 
     assert coordinator.last_update_success is True
@@ -137,34 +159,148 @@ async def test_mqtt_disconnect_makes_only_push_data_unavailable(hass: HomeAssist
     }
 
 
-async def test_reconnect_restores_the_push_data(hass: HomeAssistant) -> None:
+async def test_a_short_reconnect_never_writes_an_unavailable_state(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The ~2 s rc=7 reconnects seen on #129 must not flap the entities."""
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    coordinator._apply_push_energy(_ibh_energy_frame())
+    seen: list[dict[str, bool]] = []
+    coordinator.async_add_listener(lambda: seen.append(_available(coordinator)))
+
+    coordinator._apply_push_connected(False)
+    await _tick(hass, freezer, 2)
+    coordinator._apply_push_connected(True)
+    await _tick(hass, freezer, GRACE * 2)
+
+    assert seen and all(all(state.values()) for state in seen)
+    assert coordinator.data.ibh_running is True  # the flags are kept
+
+
+async def test_after_a_long_outage_the_flags_are_unknown_until_the_next_0x04(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    coordinator._apply_push_energy(_ibh_energy_frame())
+    total = coordinator.data.status.total_kwh
+    assert coordinator.data.ibh_running is True
+
+    coordinator._apply_push_connected(False)
+    await _tick(hass, freezer, 90)
+    coordinator._apply_push_connected(True)
+
+    assert all(_available(coordinator).values())
+    assert coordinator.data.ibh_running is None
+    assert coordinator.data.dhw_active is None
+    assert coordinator.data.status.total_kwh == total  # counters unchanged
+
+    coordinator._apply_push_energy(_ibh_energy_frame())  # the next live frame
+    assert coordinator.data.ibh_running is True
+    assert coordinator.data.dhw_active is True
+
+
+async def test_a_retained_replay_after_a_long_outage_restores_the_flags(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """A replay on subscribe is the latest frame the broker knows, so it applies."""
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    coordinator._apply_push_energy(_ibh_energy_frame())
+    coordinator._apply_push_connected(False)
+    await _tick(hass, freezer, 90)
+    coordinator._apply_push_connected(True)
+    assert coordinator.data.ibh_running is None
+    coordinator._apply_push_energy(_ibh_energy_frame(), retain=True)
+    assert coordinator.data.ibh_running is True
+
+
+async def test_a_poll_keeps_the_flags_unknown_after_a_long_outage(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    coordinator._apply_push_energy(_ibh_energy_frame())
+    coordinator._apply_push_connected(False)
+    await _tick(hass, freezer, 90)
+    coordinator._apply_push_connected(True)
+    state = coordinator.data
+    transition = coordinator.health_machine.on_poll_complete(
+        sn8=ATW_SN8,
+        status=state.status,
+        sensors=ITSSensors(),
+        raw_frames=dict(state.raw_frames),
+        status_received_at=None,
+    )
+    assert transition.state is not None and transition.state.ibh_running is None
+
+
+async def test_reconnect_restores_the_push_data(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     _running(coordinator, connected=False)
+    await _tick(hass, freezer, GRACE + 1)
+    assert _available(coordinator)["dhw_active"] is False
     listener = MagicMock()
     coordinator.async_add_listener(listener)
     coordinator._apply_push_connected(True)
-    listener.assert_called()  # entities re-evaluate availability
-    assert _available(coordinator) == {
-        "ibh": True, "error": True, "dhw_active": True, "last_energy": True
-    }
+    listener.assert_called()
+    assert all(_available(coordinator).values())
 
 
-async def test_push_not_running_makes_push_data_unavailable(hass: HomeAssistant) -> None:
+async def test_push_not_running_makes_push_data_unavailable_after_the_grace(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     """Toggle on, but the client did not start (failed start, retry pending)."""
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     assert coordinator._push_client is None
+    coordinator._track_push_link()  # the end of each poll does this
+    assert _available(coordinator)["dhw_active"] is True
+    await _tick(hass, freezer, GRACE + 1)
     assert _available(coordinator)["dhw_active"] is False
     assert _available(coordinator)["ibh"] is False
     assert _available(coordinator)["error"] is True
 
 
-async def test_disconnect_notifies_listeners(hass: HomeAssistant) -> None:
+async def test_the_grace_timer_ends_on_unload(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     _running(coordinator, connected=True)
-    listener = MagicMock()
-    coordinator.async_add_listener(listener)
     coordinator._apply_push_connected(False)
-    listener.assert_called()
+    assert coordinator._push_outage_timer is not None
+    coordinator._push_client = None
+    await coordinator.async_stop_push()
+    assert coordinator._push_outage_timer is None
+
+
+async def test_link_callbacks_from_an_old_client_are_ignored(
+    hass: HomeAssistant,
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    coordinator._push_link_token = current = object()
+    stale = object()
+    coordinator._apply_push_connected(False, stale)
+    assert coordinator.health_snapshot.mqtt_transport_connected is True
+    coordinator._apply_push_connected(False, current)
+    assert coordinator.health_snapshot.mqtt_transport_connected is False
+
+
+async def test_capabilities_are_cached_and_follow_the_link(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
+    _running(coordinator, connected=True)
+    first = coordinator.entity_capabilities
+    assert coordinator.entity_capabilities is first
+    coordinator._apply_push_connected(False)
+    await _tick(hass, freezer, GRACE + 1)
+    after = coordinator.entity_capabilities
+    assert after is not first
+    assert after.push_operation.available is False
 
 
 async def test_plain_ha_primary_keeps_ibh_available(hass: HomeAssistant) -> None:
