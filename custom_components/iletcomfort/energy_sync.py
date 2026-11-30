@@ -482,6 +482,8 @@ class SyncStatus:
     """What diagnostics show about the sync. It holds no value and no serial."""
 
     running: bool = False
+    #: True while the backfill imports old days (a part of ``running``).
+    backfilling: bool = False
     stopped: bool = False
     reason: str | None = None
     last_sync: datetime | None = None
@@ -493,6 +495,33 @@ class SyncStatus:
     skipped_days: int = 0
     statistics: set[str] = field(default_factory=set)
     parse_issues: Counter[str] = field(default_factory=Counter)
+
+
+#: The states of the "Energy history status" sensor and of ``diagnostics_block``.
+#: Permanent: they are the ENUM options and have translations (strings.json).
+SYNC_STATES: Final = ("idle", "running", "backfilling", "error", "stopped", "not_running")
+
+#: Reasons for which the sync does not run (until a restart, a reload or a change).
+#: ``no_start_date`` and ``start_date_unparsable`` are not here: the lookback
+#: still runs with them.
+_NOT_RUNNING_REASONS: Final = frozenset(
+    {"time_rule_unknown", "disabled", "duplicate_appliance", "recorder_not_loaded", "no_serial"}
+)
+
+
+def sync_state(status: SyncStatus | None) -> str:
+    """Return the state of the sync (one of ``SYNC_STATES``). None: no sync."""
+    if status is None:
+        return "not_running"
+    if status.stopped:
+        return "stopped"
+    if status.running:
+        return "backfilling" if status.backfilling else "running"
+    if status.reason in _NOT_RUNNING_REASONS:
+        return "not_running"
+    if status.last_error is not None:
+        return "error"
+    return "idle"
 
 
 class _StopSync(Exception):
@@ -644,9 +673,15 @@ class EnergyHistorySync:
         self._start_day: date | None = None
         self._start_reason: str | None = None
         self._unsub_timer: Callable[[], None] | None = None
+        self._listeners: list[Callable[[], None]] = []
         self.status = SyncStatus()
 
     # -- properties ----------------------------------------------------------
+
+    @property
+    def entry(self) -> ConfigEntry:
+        """Return the config entry of the sync."""
+        return self._entry
 
     @property
     def enabled(self) -> bool:
@@ -673,14 +708,57 @@ class EnergyHistorySync:
         """Return today's date in the vendor label zone."""
         return self._now().astimezone(rule.tz).date()
 
+    @property
+    def scheduled(self) -> bool:
+        """Return True when the sync runs every interval (HA primary mode).
+
+        In phone app mode it runs one time, at setup.
+        """
+        return self._host.session.policy.allows_background_polling
+
+    # -- listeners -----------------------------------------------------------
+
+    @callback
+    def async_add_listener(self, update: Callable[[], None]) -> Callable[[], None]:
+        """Call ``update`` when the status changes. Return the function that removes it."""
+        self._listeners.append(update)
+
+        @callback
+        def _remove() -> None:
+            if update in self._listeners:
+                self._listeners.remove(update)
+
+        return _remove
+
+    @property
+    def listener_count(self) -> int:
+        """Return the number of status listeners (for tests and leak checks)."""
+        return len(self._listeners)
+
+    @callback
+    def _notify(self) -> None:
+        for update in list(self._listeners):
+            update()
+
+    def _set_reason(self, reason: str | None) -> None:
+        if self.status.reason != reason:
+            self.status.reason = reason
+            self._notify()
+
+    def _set_backfilling(self, value: bool) -> None:
+        if self.status.backfilling != value:
+            self.status.backfilling = value
+            self._notify()
+
     # -- lifecycle -----------------------------------------------------------
 
     async def async_start(self) -> None:
         """Start the sync: one run now, and in HA primary mode a run every interval."""
         if not self._may_run(initial=True):
+            self._notify()
             return
         if not _recorder_loaded(self.hass):
-            self.status.reason = "recorder_not_loaded"
+            self._set_reason("recorder_not_loaded")
             return
         self._spawn(self.async_run(initial=True), "iletcomfort energy history sync")
         if self._host.session.policy.allows_background_polling:
@@ -730,15 +808,15 @@ class EnergyHistorySync:
         if self._stopping:
             return False
         if LABEL_TIME_RULE is None:
-            self.status.reason = "time_rule_unknown"
+            self._set_reason("time_rule_unknown")
             return False
         if not self.enabled:
-            self.status.reason = "disabled"
+            self._set_reason("disabled")
             return False
         if self.status.stopped:
             return False
         if not is_import_owner(self.hass, self._entry):
-            self.status.reason = "duplicate_appliance"
+            self._set_reason("duplicate_appliance")
             return False
         # Phone app mode: only the run at setup, never later (#278 note 1).
         return initial or self._host.session.policy.allows_background_polling
@@ -748,7 +826,7 @@ class EnergyHistorySync:
         serial = meta.get("sn") if meta is not None else None
         if isinstance(serial, str) and serial.strip():
             return serial
-        self.status.reason = "no_serial"
+        self._set_reason("no_serial")
         return None
 
     # -- runs ----------------------------------------------------------------
@@ -767,7 +845,7 @@ class EnergyHistorySync:
                 return
             # This pass can import, so an old reason no longer applies. The pass
             # sets the start-date reasons again when they are still true.
-            self.status.reason = None
+            self._set_reason(None)
             await self._async_execute(functools.partial(self._async_pass, rule, serial))
 
     async def async_import_range(self, start: date, end: date) -> None:
@@ -779,7 +857,7 @@ class EnergyHistorySync:
             serial = self._serial()
             if serial is None:
                 return
-            self.status.reason = None
+            self._set_reason(None)
             await self._async_execute(
                 functools.partial(self._async_import_each_day, rule, serial, start, end)
             )
@@ -798,6 +876,7 @@ class EnergyHistorySync:
 
     async def _async_execute(self, work: Callable[[], Awaitable[None]]) -> None:
         self.status.running = True
+        self._notify()
         # At most one re-auth per pass (review of #278): a backfill sends a
         # request every 2 s, so more would make the login war much faster.
         self._reauth_available = True
@@ -820,7 +899,9 @@ class EnergyHistorySync:
             self._delete_repairs()
         finally:
             self.status.running = False
+            self.status.backfilling = False
             self.status.last_sync = self._now()
+            self._notify()
 
     async def _async_pass(self, rule: TimeRule, serial: str) -> None:
         today = self.today(rule)
@@ -848,8 +929,14 @@ class EnergyHistorySync:
             first = max(start, today - MAX_BACKFILL_DAYS * _DAY)
         else:
             first = done + _DAY
-        day = first
+        try:
+            await self._async_backfill_days(rule, serial, first, end)
+        finally:
+            self._set_backfilling(False)
+
+    async def _async_backfill_days(self, rule: TimeRule, serial: str, day: date, end: date) -> None:
         while day <= end:
+            self._set_backfilling(True)
             try:
                 await self._async_import_days([day], rule, serial)
             except AuthError:
@@ -896,6 +983,7 @@ class EnergyHistorySync:
             previous = data.get(CONF_ENERGY_BACKFILL_SKIPPED)
             data[CONF_ENERGY_BACKFILL_SKIPPED] = (previous if isinstance(previous, int) else 0) + 1
         self.hass.config_entries.async_update_entry(self._entry, data=data)
+        self._notify()
 
     async def _async_import_each_day(
         self, rule: TimeRule, serial: str, start: date, end: date,
@@ -919,7 +1007,7 @@ class EnergyHistorySync:
                         "the backfill is skipped"
                     )
         if self._start_day is None:
-            self.status.reason = self._start_reason
+            self._set_reason(self._start_reason)
         return self._start_day
 
     async def _async_request(self, func: Callable[..., T], *args: Any) -> T:
@@ -1065,6 +1153,7 @@ class EnergyHistorySync:
     def _stop(self, err: _StopSync) -> None:
         self.status.stopped = True
         self.status.last_error = (err.kind, err.code)
+        self._notify()
         _LOGGER.error(
             "The energy service refused the requests (%s, code=%s); "
             "the energy history sync stops until the next restart",
@@ -1095,6 +1184,21 @@ async def async_setup_entry_sync(
     hass: HomeAssistant, entry: ConfigEntry, host: SyncHost,
 ) -> EnergyHistorySync | None:
     """Build and start the sync of ``entry``, or return None when it is off."""
+    sync = async_build_entry_sync(hass, entry, host)
+    if sync is not None:
+        await sync.async_start()
+    return sync
+
+
+@callback
+def async_build_entry_sync(
+    hass: HomeAssistant, entry: ConfigEntry, host: SyncHost,
+) -> EnergyHistorySync | None:
+    """Build the sync of ``entry`` without a start, or return None when it is off.
+
+    The setup builds the sync before the platforms, so that the sensor
+    platform can add the energy-history sensors, and starts it after them.
+    """
     if not entry.options.get(CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY):
         # Option off: forget the progress, so that turning it on again (for
         # example after the statistics were deleted) imports everything.
@@ -1105,9 +1209,7 @@ async def async_setup_entry_sync(
         return None
     if not energy_history_available(entry.data.get(CONF_REGION, DEFAULT_REGION)):
         return None
-    sync = EnergyHistorySync(hass, entry, host)
-    await sync.async_start()
-    return sync
+    return EnergyHistorySync(hass, entry, host)
 
 
 # ---------------------------------------------------------------------------
@@ -1192,14 +1294,7 @@ def diagnostics_block(sync: EnergyHistorySync | None, entry: ConfigEntry) -> dic
     """
     rule = LABEL_TIME_RULE
     status = sync.status if sync is not None else SyncStatus()
-    if sync is None:
-        state = "not_running"
-    elif status.stopped:
-        state = "stopped"
-    elif status.running:
-        state = "running"
-    else:
-        state = "idle"
+    state = sync_state(sync.status if sync is not None else None)
     return {
         "enabled": bool(entry.options.get(CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY)),
         "available": energy_history_available(entry.data.get(CONF_REGION, DEFAULT_REGION)),
@@ -1230,6 +1325,27 @@ def diagnostics_block(sync: EnergyHistorySync | None, entry: ConfigEntry) -> dic
     }
 
 
+def sensor_attributes(sync: EnergyHistorySync, entry: ConfigEntry) -> dict[str, Any]:
+    """Return the attributes of the "Energy history status" sensor.
+
+    Only dates, counts, codes, the host and fixed words. Never an energy
+    value, the serial or the token.
+    """
+    status = sync.status
+    skipped = entry.data.get(CONF_ENERGY_BACKFILL_SKIPPED, 0)
+    backfill_day = entry.data.get(CONF_ENERGY_BACKFILL_DAY)
+    kind, code = status.last_error if status.last_error is not None else (None, None)
+    return {
+        "last_backfill_day": backfill_day if isinstance(backfill_day, str) else None,
+        "skipped_days": skipped if isinstance(skipped, int) else 0,
+        "last_error_kind": kind,
+        "last_error_code": code,
+        "reason": status.reason,
+        "host": sync.active_host,
+        "schedule": "hourly" if sync.scheduled else "setup_only",
+    }
+
+
 __all__ = [
     "IMPORTED_STATISTICS",
     "LABEL_TIME_RULE",
@@ -1240,6 +1356,7 @@ __all__ = [
     "REQUEST_DELAY_SECONDS",
     "SERVICE_IMPORT_ENERGY_HISTORY",
     "SYNC_INTERVAL",
+    "SYNC_STATES",
     "RETRY_DELAYS_SECONDS",
     "MAX_DAY_FAILURES",
     "RecorderTimeoutError",
@@ -1250,11 +1367,14 @@ __all__ = [
     "StoredRange",
     "SyncStatus",
     "async_delete_repairs",
+    "async_build_entry_sync",
     "async_setup_entry_sync",
     "async_setup_services",
     "diagnostics_block",
     "is_import_owner",
     "energy_history_available",
     "parse_start_date",
+    "sensor_attributes",
+    "sync_state",
     "statistic_name",
 ]

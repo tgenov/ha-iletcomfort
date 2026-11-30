@@ -43,6 +43,51 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "energy_history_status": {
+        "name": "Energy history status",
+        "state": {
+          "idle": "Idle",
+          "running": "Running",
+          "backfilling": "Importing old days",
+          "error": "Error",
+          "stopped": "Stopped",
+          "not_running": "Not running"
+        },
+        "state_attributes": {
+          "last_backfill_day": {
+            "name": "Last imported old day"
+          },
+          "skipped_days": {
+            "name": "Skipped days"
+          },
+          "last_error_kind": {
+            "name": "Last error type"
+          },
+          "last_error_code": {
+            "name": "Last error code"
+          },
+          "reason": {
+            "name": "Reason"
+          },
+          "host": {
+            "name": "Host"
+          },
+          "schedule": {
+            "name": "Schedule",
+            "state": {
+              "hourly": "Every hour",
+              "setup_only": "At setup only"
+            }
+          }
+        }
+      },
+      "energy_history_last_success": {
+        "name": "Energy history last success"
+      }
+    }
+  },
   "issues": {
     "device_offline": {
       "title": "Heat pump appears offline",
