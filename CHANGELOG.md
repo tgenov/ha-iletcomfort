@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.38.0...v0.38.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* use allEnergyProduce as the thermal statistic and record the 14005 evidence ([#287](https://github.com/tgenov/ha-iletcomfort/issues/287)) ([b896d6c](https://github.com/tgenov/ha-iletcomfort/commit/b896d6cd86f254c122718d043c2a148e7c8d8ca4))
+
 ## [0.38.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.37.0...v0.38.0) (2026-11-30)
 
 
