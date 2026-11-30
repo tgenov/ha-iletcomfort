@@ -44,6 +44,17 @@ OPERATION_MODE_HA_PRIMARY = "ha_primary"
 OPERATION_MODE_PHONE_APP = "phone_app"
 DEFAULT_OPERATION_MODE = OPERATION_MODE_HA_PRIMARY
 
+# HA-primary mode can also listen for MQTT push frames (#312, #313). Off by
+# default. Push starts only when the selected dialect allows it
+# (``ProtocolAdapter.supports_primary_push``); polling and writes continue.
+CONF_HA_PRIMARY_PUSH = "ha_primary_push"
+DEFAULT_HA_PRIMARY_PUSH = False
+# The feature is hidden until epic #312 is done: while False, the options flow
+# never offers the field and a stored True is treated as off. #317 sets True.
+# Read it as ``const.PRIMARY_PUSH_AVAILABLE`` (module attribute) so tests can
+# patch it.
+PRIMARY_PUSH_AVAILABLE = False
+
 # Opt-in standard Midea C3 control for sn8 171H120F units whose status frame
 # matches the C3 basic layout. Hardware-validated on a Rotenso Aquami only, so
 # it stays off until the owner confirms their unit behaves the same way.

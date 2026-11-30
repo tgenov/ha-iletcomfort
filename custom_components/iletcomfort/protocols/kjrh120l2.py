@@ -412,6 +412,7 @@ class Kjrh120l2Adapter:
     accepts_status_push = False
     accepts_energy_notify = False
     offers_c3_basic_control = False
+    supports_primary_push = False
     latches_zone1_capability = False
     # Each poll reads page 0x2F10 (EXV, flow, DC bus) and 0x2F12 (thermal energy).
     polls_extended_telemetry = True
