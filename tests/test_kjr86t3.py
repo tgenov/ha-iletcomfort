@@ -34,6 +34,11 @@ from custom_components.iletcomfort.protocols import (
     run_write_plan,
 )
 from custom_components.iletcomfort.protocols.kjr86t3 import (
+    KJR86T3_FIRMWARE_END,
+    KJR86T3_FIRMWARE_START,
+    KJR86T3_MASK_START,
+    parse_kjr86t3_table_reply,
+    redact_kjr86t3_frame,
     build_kjr86t3_settings_write,
     build_kjr86t3_table_query,
     decode_kjr86t3_sensors,
@@ -64,6 +69,24 @@ TABLE_1000 = bytes.fromhex(
     "0000000000000000000000000056380000000000000000000000000000ffff00"
     "00"
 )
+
+# #130 (second unit, firmware V10). Table 1000 bytes 157..178 held the unit
+# serial in ASCII; it is replaced here by a fake string of the same length.
+ISSUE130_TABLE_1000 = bytes.fromhex(
+    "0003e8ffff83ff00ffffff0fffff00000000ff01e0ffffffff00000000ffff00"
+    "eeffffffff0000ffffffff01ae011d00ae008dffffffffffff7fff7fff7fffff"
+    "ffffffffff0000ffffffffffff003200647fff000000005239ffffffffffffff"
+    "ffffffffffffffffff000000ec000000e900000009ffffffff00ffffff000000"
+    "0000000000000000000000000000000000000000000000000000000000544553"
+    "5453455249414c30313233343536373839414200000000000000000000000000"
+    "0000000000000000000000000056313000000000000000000000000000ffff00"
+    "00"
+)
+ISSUE130_TABLE_500 = bytes.fromhex(
+    "0001f4ffff83ff00ffffff15ff014001cc00ffff00ffff00ff000032ffffffff"
+    "ffffff00"
+)
+FAKE_SERIAL = b"TESTSERIAL0123456789AB"
 
 ADAPTER = get_adapter(KJR86T3_SN8)
 
@@ -160,6 +183,69 @@ def test_sensors_decode() -> None:
     assert sensors.odu_voltage == 234
     assert sensors.twin_temp is None
     assert sensors.tf_temp is None
+
+
+def test_issue130_second_unit_matches_the_app() -> None:
+    """#130 values agree with the app at the same moment (16:58 vs 17:03)."""
+    status = decode_kjr86t3_status(ISSUE130_TABLE_500, ISSUE130_TABLE_1000)
+    assert status.t5s_def == 46.0  # app: set temp 46 °C
+    assert status.total_kwh == 210.49  # app: total 210.49 kWh
+    sensors = decode_kjr86t3_sensors(ISSUE130_TABLE_1000, TABLE_900)
+    assert sensors.t4_temp == 14.1  # app: ambient 14 °C
+    assert sensors.tp_temp == 43.0
+    assert sensors.t3_temp == 17.4
+    assert sensors.odu_voltage == 238
+
+
+def test_table_1000_serial_is_not_kept() -> None:
+    """The unit serial in table 1000 never reaches raw_body (diagnostics, #130)."""
+    assert FAKE_SERIAL in ISSUE130_TABLE_1000
+    sensors = decode_kjr86t3_sensors(ISSUE130_TABLE_1000, TABLE_900)
+    raw = bytes(sensors.raw_body)
+    assert len(raw) == len(ISSUE130_TABLE_1000)
+    assert FAKE_SERIAL not in raw
+    # Everything before the string area is kept (all decoded fields are there).
+    assert raw[:KJR86T3_MASK_START] == ISSUE130_TABLE_1000[:KJR86T3_MASK_START]
+    # Only the firmware string is kept in the string area.
+    assert raw[KJR86T3_FIRMWARE_START:KJR86T3_FIRMWARE_END].rstrip(b"\0") == b"V10"
+    rest = raw[KJR86T3_MASK_START:KJR86T3_FIRMWARE_START] + raw[KJR86T3_FIRMWARE_END:]
+    assert rest == bytes(len(rest))
+
+
+def test_short_table_1000_is_masked_without_error() -> None:
+    short = ISSUE130_TABLE_1000[:170]
+    raw = bytes(decode_kjr86t3_sensors(short, TABLE_900).raw_body)
+    assert len(raw) == 170
+    assert FAKE_SERIAL[:10] not in raw
+
+
+def _table_frame(body: bytes) -> bytes:
+    frame = bytes([0xAA, (len(body) + 10) & 0xFF, 0xC3, 0, 0, 0, 0, 0, 0, 0x03])
+    frame += body
+    return frame + bytes([(~sum(frame[1:]) + 1) & 0xFF])
+
+
+def test_redact_frame_masks_only_table_1000_replies() -> None:
+    frame = _table_frame(ISSUE130_TABLE_1000)
+    redacted = redact_kjr86t3_frame(frame)
+    assert FAKE_SERIAL in frame
+    assert FAKE_SERIAL not in redacted
+    assert len(redacted) == len(frame)
+    assert b"V10" in redacted
+    other = _table_frame(TABLE_900)
+    assert redact_kjr86t3_frame(other) is other
+    assert redact_kjr86t3_frame(b"\xaa\x0b") == b"\xaa\x0b"
+
+
+def test_table_mismatch_error_does_not_contain_the_reply() -> None:
+    """A table 1000 reply for another query must not put the serial in the log."""
+    response_hex = _table_frame(ISSUE130_TABLE_1000).hex()
+    with pytest.raises(ApiError) as err:
+        parse_kjr86t3_table_reply(response_hex, 900)
+    message = str(err.value)
+    assert FAKE_SERIAL.hex() not in message
+    assert response_hex not in message
+    assert "225 body bytes, starting 00,03,e8" in message
 
 
 def test_client_queries_route_to_table_reads() -> None:
