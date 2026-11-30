@@ -211,9 +211,21 @@ class HeatPumpState:
         return self.status.error_code != 0
 
     @property
-    def ibh_running(self) -> bool:
-        """Whether the internal backup heater runs."""
+    def ibh_running(self) -> bool | None:
+        """Whether the internal backup heater runs (None = unknown).
+
+        On ATW (171H120F) only the MQTT 0x04 push carries it (#129).
+        """
         return self.status.ibh_running
+
+    @property
+    def dhw_active(self) -> bool | None:
+        """Whether the unit heats domestic hot water now (None = unknown).
+
+        From the ATW MQTT 0x04 push status byte (#129). This is the actual
+        operation, not the DHW power setting.
+        """
+        return atw_features(self.status).dhw_active
 
     # -- operating modes --------------------------------------------------------
 

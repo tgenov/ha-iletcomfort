@@ -171,7 +171,8 @@ class ITSStatus:
     force_heat_valid: bool = False
     sterilize_valid: bool = False
     comp_running: bool | None = False
-    ibh_running: bool = False
+    # None (unknown) on dialects that have no IBH signal in this frame (ATW).
+    ibh_running: bool | None = False
     sterilize_running: bool = False
     status_flags_raw: int = 0
     enable_flags_1: int = 0

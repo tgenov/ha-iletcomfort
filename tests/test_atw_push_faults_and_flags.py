@@ -95,3 +95,83 @@ def test_push_status_shows_then_clears_the_fault() -> None:
     assert t_clear.state is not None
     assert t_clear.state.error_code == 0
     assert t_clear.state.has_error is False
+
+
+# -- item 2: 0x04 operation flags ----------------------------------------------
+
+
+def _atw_state(status_body: bytes = STATUS_E8_CLEAR, energy: bytes | None = None):
+    raw_frames = {0x01: status_body}
+    if energy is not None:
+        raw_frames[0x04] = energy
+    return build_snapshot(get_adapter(SN8), _decode(status_body), ITSSensors(), raw_frames)
+
+
+def test_atw_ibh_and_dhw_are_unknown_until_a_0x04_frame() -> None:
+    state = _atw_state()
+    assert state.ibh_running is None
+    assert state.dhw_active is None
+
+
+def test_0x04_heating_with_ibh_sets_ibh_running() -> None:
+    state = _atw_state(energy=ENERGY_HEAT_IBH)
+    assert state.ibh_running is True
+    assert state.dhw_active is False
+    assert state.status.atw is not None
+    assert state.status.atw.operation_flags == 0x11
+    assert state.status.atw.tbh_running is False
+
+
+def test_0x04_dhw_and_dhw_with_ibh() -> None:
+    dhw = _atw_state(energy=ENERGY_DHW)
+    assert dhw.dhw_active is True
+    assert dhw.ibh_running is False
+
+    dhw_ibh = _atw_state(energy=ENERGY_DHW_IBH)
+    assert dhw_ibh.dhw_active is True
+    assert dhw_ibh.ibh_running is True
+
+
+def test_0x04_idle_clears_the_flags() -> None:
+    state = _atw_state(energy=ENERGY_IDLE)
+    assert state.ibh_running is False
+    assert state.dhw_active is False
+    assert state.status.atw is not None
+    assert state.status.atw.tbh_running is False
+
+
+def test_0x04_tbh_bit_is_decoded_for_diagnostics() -> None:
+    state = _atw_state(energy=_energy(0x08))
+    assert state.status.atw is not None
+    assert state.status.atw.tbh_running is True
+
+
+def test_flags_survive_a_later_0x01_push_and_follow_the_newest_0x04() -> None:
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8=SN8
+    )
+    state = _atw_state()
+    t1 = sm.on_push_energy(ENERGY_DHW_IBH, sn8=SN8, now=1.0, cached_state=state)
+    assert t1.state is not None
+    assert t1.state.ibh_running is True and t1.state.dhw_active is True
+
+    t2, _ = sm.on_push_status(
+        decode_its_status(bytearray(STATUS_E8_SET)),
+        sn8=SN8,
+        now=2.0,
+        cached_state=t1.state,
+    )
+    assert t2.state is not None
+    assert t2.state.ibh_running is True and t2.state.dhw_active is True
+
+    t3 = sm.on_push_energy(ENERGY_IDLE, sn8=SN8, now=3.0, cached_state=t2.state)
+    assert t3.state is not None
+    assert t3.state.ibh_running is False and t3.state.dhw_active is False
+
+
+def test_standard_ibh_running_is_unchanged() -> None:
+    # STANDARD keeps its own ITS decode (status byte 13 bit 0x02) and never
+    # reports unknown.
+    std = build_snapshot(get_adapter(None), decode_its_status(bytearray(60)), None, {})
+    assert std.ibh_running is False
+    assert std.dhw_active is None
