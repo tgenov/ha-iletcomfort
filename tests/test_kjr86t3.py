@@ -7,11 +7,12 @@ The write frames are the exact ones validated on that unit.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
 
-from custom_components.iletcomfort.api import ILetComfortClient
+from custom_components.iletcomfort.api import ILetComfortClient, decode_its_status
 from custom_components.iletcomfort.cloud import ApiError
 from custom_components.iletcomfort.commands import (
     SetBoostCommand,
@@ -21,6 +22,8 @@ from custom_components.iletcomfort.commands import (
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
 )
+from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
+from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
 from custom_components.iletcomfort.protocols import (
     UNSUPPORTED,
     ViewContext,
@@ -291,3 +294,56 @@ def test_write_accepts_table_reply_and_rejects_echo() -> None:
     # Non-table-500 reply is also rejected.
     with pytest.raises(ApiError, match="table 500"):
         run_write_plan(plan, lambda _cmd: _frame(TABLE_900))
+
+
+# -- push ------------------------------------------------------------------------
+
+
+def test_status_push_keeps_the_table_state() -> None:
+    """A 0x01 push must not replace the table 500/1000 status (#308).
+
+    The frame is a full-length STANDARD 0x01 body with the IBH and compressor
+    bits set (status byte 13). Decoded with the STANDARD layout, it would
+    publish fields that this controller does not have.
+    """
+    assert ADAPTER.accepts_status_push is False
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8=KJR86T3_SN8
+    )
+    cached = _state()
+    frame = bytearray(60)
+    frame[0] = 0x01
+    frame[14] = 0xFF  # status byte 13 (body[0] is the subtype)
+    pushed = decode_its_status(frame)
+    assert pushed.ibh_running is True  # what would leak without the gate
+
+    polled_at = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+    sm.on_poll_complete(
+        sn8=KJR86T3_SN8,
+        status=cached.status,
+        sensors=cached.sensors,
+        raw_frames=dict(cached.raw_frames),
+        status_received_at=polled_at,
+    )
+
+    transition, decoded = sm.on_push_status(
+        pushed,
+        sn8=KJR86T3_SN8,
+        now=1.0,
+        cached_state=cached,
+        received_at=polled_at + timedelta(minutes=5),
+    )
+    assert transition.publish_state is False
+    assert transition.state is None
+    assert decoded is cached.status
+
+    # The ignored push does not change the status receive time.
+    after = sm.on_poll_complete(
+        sn8=KJR86T3_SN8,
+        status=cached.status,
+        sensors=cached.sensors,
+        raw_frames=dict(cached.raw_frames),
+    )
+    assert after.state is not None
+    assert after.state.status_received_at == polled_at
+    assert after.state.status_source == "poll"

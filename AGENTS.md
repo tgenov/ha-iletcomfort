@@ -439,8 +439,9 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   command means rejected** (`WritePlan.verify`). Validated: DHW setpoint and silence (table 500).
   Power at `[13]` is not applied through table 500, and SG-ready accepted 0 but refused 1, so power,
   mode, boost and SG are refused before sending. Silent Mode is single-level (Level 2 refused).
-- Known gap: `accepts_status_push` is True for this dialect, so a pushed `0x01` frame would replace the
-  table status. No `0x01` push has been seen from this controller.
+- `accepts_status_push` is False (#308): a pushed `0x01` frame does not use the table layout, so the
+  acquisition state machine keeps the polled table status. No `0x01` push has been seen from this
+  controller.
 
 ### KJRH-120L2 page dialect (`sn8 17100007`, Kaisai KHC-12RY3-B, #272) — read-only, one unit
 - The controller echoes the C3 `0x01` query (1-byte body `aa,0b,c3,…,03,01,2e`), so STANDARD setup

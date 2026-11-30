@@ -293,8 +293,9 @@ class Kjr86t3Adapter:
     profile = ModelProfile.KJR86T3
     # No standard 0x01 push has been seen from this controller.
     periodic_status_push = False
-    # Gap: a pushed 0x01 frame would replace the table status; none is seen.
-    accepts_status_push = True
+    # A pushed 0x01 frame does not use the table layout: the acquisition
+    # state machine keeps the polled table status (#308).
+    accepts_status_push = False
     accepts_energy_notify = False
     offers_c3_basic_control = False
     latches_zone1_capability = False
@@ -330,8 +331,8 @@ class Kjr86t3Adapter:
         )
 
     def decode_status(self, status: ITSStatus) -> ITSStatus:
-        # Table reads return an already-decoded status; pushes are ignored
-        # upstream because table replies never carry subtype 0x01.
+        # Table reads return an already-decoded status. A 0x01 push does not
+        # get here, because ``accepts_status_push`` is False (#308).
         return status
 
     def decode_sensors(self, sensors: ITSSensors, status: ITSStatus) -> ITSSensors:
