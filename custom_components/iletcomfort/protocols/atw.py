@@ -958,6 +958,7 @@ class AtwAdapter:
     accepts_energy_notify = True
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True
+    supports_primary_push = True
     latches_zone1_capability = False
     polls_extended_telemetry = False
 

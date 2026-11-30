@@ -214,6 +214,7 @@ class StandardAdapter:
     accepts_status_push = True
     accepts_energy_notify = False
     offers_c3_basic_control = False
+    supports_primary_push = False
     latches_zone1_capability = False
     polls_extended_telemetry = False
 

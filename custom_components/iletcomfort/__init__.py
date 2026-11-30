@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL
@@ -13,7 +15,14 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from . import energy_sync
-from .const import CONF_APPLIANCE_CODE, CONF_REGION, DEFAULT_REGION, DOMAIN, PLATFORMS
+from .const import (
+    CONF_APPLIANCE_CODE,
+    CONF_HA_PRIMARY_PUSH,
+    CONF_REGION,
+    DEFAULT_REGION,
+    DOMAIN,
+    PLATFORMS,
+)
 from .coordinator import OFFLINE_REPAIR_ID, ILetComfortCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -57,6 +66,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+def _reload_options(options: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the options that decide a reload.
+
+    A missing ``ha_primary_push`` and a stored False mean the same, so the
+    first options save after an upgrade (which stores False) does not reload
+    the entry (#313).
+    """
+    result = dict(options)
+    if not result.get(CONF_HA_PRIMARY_PUSH):
+        result.pop(CONF_HA_PRIMARY_PUSH, None)
+    return result
+
+
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload the entry when its operation mode changes.
 
@@ -69,7 +91,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
         # Not loaded, or the unload is running: a late data update (for
         # example from the energy sync) must not reload the entry.
         return
-    if dict(entry.options) == coordinator.options_snapshot:
+    if _reload_options(entry.options) == _reload_options(coordinator.options_snapshot):
         return
     await hass.config_entries.async_reload(entry.entry_id)
 

@@ -110,10 +110,12 @@
         "data": {
           "operation_mode": "Operation mode",
           "c3_basic_control": "Enable standard Midea C3 control (sn8 171H120F)",
-          "energy_history_import": "Import energy history"
+          "energy_history_import": "Import energy history",
+          "ha_primary_push": "Also receive MQTT push (HA primary)"
         },
         "data_description": {
           "c3_basic_control": "Experimental. Validated on a Rotenso Aquami: Zone-1 (and Zone-2 on dual-zone units) heating on/off and water or room (0.5 °C) setpoint (Heat mode only), hot water on/off, setpoint and Fast DHW, weather curve, Silent (Off / Level 1 / Level 2) and ECO mode. Enable it only if the displayed setpoint ('zone1_water_target' in water mode, or 'room_target' in room mode) matches the official app. Cooling and operating-mode changes are not supported. It has no effect in the read-only phone app mode.",
+          "ha_primary_push": "HA primary mode only (sn8 171H120F). HA also listens for the MQTT push frames of the unit, next to the normal polling. Then IBH Running, DHW Active, Last Energy Update and, on units that do not answer the 0x10 query, the energy counters update when the unit sends a frame. Control and polling do not change. If HA and the official app use the same account, the app still loses its session at the next HA poll. Phone app mode always uses push and ignores this option.",
           "energy_history_import": "Import the hourly energy history of the iLetComfort app into the Home Assistant long-term statistics (electricity and thermal energy for each category). The first import reads one day of history every 2 seconds, from the first day that the cloud has. After that, HA reads the last 3 days again every hour. In the phone app mode, the import runs one time only, when HA starts or loads the integration. If two entries are for the same heat pump, only the first entry with this option imports. When you turn the option off, HA forgets the import progress: if you turn it on again, HA imports the full history again (the stored hours are replaced, not added)."
         }
       }
