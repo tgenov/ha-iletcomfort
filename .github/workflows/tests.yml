@@ -3,8 +3,13 @@ name: tests
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  # Pushes to main run this through release-please.yml, so that a release
+  # is created only after these checks pass on the same commit.
+  workflow_call:
+
+# The checks only read the code, also when release-please.yml calls them.
+permissions:
+  contents: read
 
 jobs:
   pytest:

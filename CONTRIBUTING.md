@@ -67,7 +67,7 @@ uv run mypy custom_components/iletcomfort/
 To upgrade locked dev dependencies intentionally, run `uv lock --upgrade` and
 commit the updated `uv.lock`.
 
-CI runs the same suite on every PR via `.github/workflows/tests.yml`, plus `ruff`, `mypy`, `hassfest`, and `HACS` validation via `.github/workflows/validate.yml`.
+CI runs the same suite on every PR via `.github/workflows/tests.yml`, plus `ruff`, `mypy`, `hassfest`, and `HACS` validation via `.github/workflows/validate.yml`. On a push to `main`, `.github/workflows/release-please.yml` runs both workflows first. release-please opens the release PR and creates a release only after they pass on that commit, and the HACS zip is built after the release.
 
 ## Changing UI text
 
