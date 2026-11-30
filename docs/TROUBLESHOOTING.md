@@ -251,6 +251,17 @@ type and code only), `next_start_retry_at`, `retry_due`, `last_renewal_error`
 and `last_renewal_failed_at`. `coordinator.energy_counter_guarded` shows the last
 ignored replayed counter.
 
+The `coordinator.merge` block shows how HA merges the poll and the push data.
+It includes `counter_source` (where the energy counters come from: `poll` for
+the polled `0x10` frame, `push` for the pushed `0x04` frame, `undecided`, or
+empty before the first decision and in phone app mode),
+`counter_source_latched` (the source is fixed until a restart or a model change),
+`counter_source_final`, `undecided_polls`, `live_energy_seen` (a live `0x04`
+frame arrived), `reused_subtypes` (the frames that the last poll did not ask
+again, for example `0x10`), `energy_flags_stale` (IBH Running and DHW Active
+are unknown after an outage of more than 60 seconds), `push_live` and
+`push_outage_exceeded`. It has no serial, token or appliance code.
+
 **After an upgrade.** Earlier versions did not show this option. If an entry
 already has it stored as on (for example from a test build), push starts after
 the upgrade.
