@@ -12,9 +12,8 @@ from custom_components.iletcomfort.energy_history import Category, EnergyPoint, 
 from custom_components.iletcomfort.energy_statistics import (
     Baseline,
     build_metadata,
+    plan_reimport,
     plan_rows,
-    rebase_following,
-    reimport_delta,
     statistic_id,
 )
 
@@ -43,20 +42,25 @@ async def test_rows_round_trip_through_the_recorder(recorder_mock: Any, hass: An
     )
 
     sid = statistic_id("1990123456789", Metric.ELECTRICITY, Category.ALL)
-    rows = plan_rows(_points([(0, "0.5"), (1, "0.25"), (3, "1")]), None)
+    rows = plan_rows(_points([(0, "0.5"), (1, "0.25"), (2, "0.5"), (3, "1")]), None)
     async_add_external_statistics(
         hass, build_metadata(sid, "Electricity"), [r.as_statistic_data() for r in rows]
     )
     await async_wait_recording_done(hass)
 
-    # Re-import hour 1 with a new value; the row is replaced, not duplicated.
-    new_rows = plan_rows(_points([(1, "0.75")]), Baseline(rows[0].start, rows[0].sum))
-    delta = reimport_delta(new_rows, Baseline(rows[0].start, rows[0].sum), rows[1].sum)
-    rebased = rebase_following(rows[2:], delta)
+    # Re-import [1, 3): hour 1 changes, hour 2 has no new point and keeps its state.
+    plan = plan_reimport(
+        _points([(1, "0.75")]),
+        Baseline(rows[0].start, rows[0].sum),
+        rows[1:3],
+        rows[3:],
+        range_start=T0 + HOUR,
+        range_end=T0 + 3 * HOUR,
+    )
     async_add_external_statistics(
         hass,
         build_metadata(sid, "Electricity"),
-        [r.as_statistic_data() for r in (*new_rows, *rebased)],
+        [r.as_statistic_data() for r in plan.rows],
     )
     await async_wait_recording_done(hass)
 
@@ -74,5 +78,6 @@ async def test_rows_round_trip_through_the_recorder(recorder_mock: Any, hass: An
     assert got == [
         (T0.timestamp(), 0.5, 0.5),
         ((T0 + HOUR).timestamp(), 0.75, 1.25),
-        ((T0 + 3 * HOUR).timestamp(), 1.0, 2.25),
+        ((T0 + 2 * HOUR).timestamp(), 0.5, 1.75),
+        ((T0 + 3 * HOUR).timestamp(), 1.0, 2.75),
     ]

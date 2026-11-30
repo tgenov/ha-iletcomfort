@@ -10,30 +10,28 @@ Assistant, inside the function, because the metadata keys depend on the
 installed version (see ``docs/ENERGY_HISTORY_DESIGN.md``).
 
 Arithmetic is ``Decimal``. Values become ``float`` only in
-``RowPlan.as_statistic_data``, the boundary to the recorder.
+``RowPlan.as_statistic_data``, the boundary to the recorder. Values are not
+in any ``repr``.
 
-Re-import of a range in the middle of the history:
+Re-import of a range ``[range_start, range_end)`` in the middle of the
+history: call ``plan_reimport`` with the new points, the last stored row
+before the range, the stored rows in the range and the stored rows after it.
+It returns every row to write. A stored hour in the range without a new point
+keeps its old ``state`` (unknown is not zero) and gets a new ``sum``. The
+rows after the range get ``sum + delta``. Instead of rewriting them, the sync
+can call ``Recorder.async_adjust_statistics(statistic_id,
+plan.adjust_from, float(plan.delta), "kWh")``.
 
-1. Read the last stored row before the range (``Baseline``).
-2. ``plan_rows(points, baseline)`` gives the new rows of the range.
-3. ``reimport_delta(new_rows, baseline, old_sum)``, where ``old_sum`` is the
-   stored sum of the last old row at or before the range end (or the
-   baseline sum if the range had no old rows), gives the change of the sum.
-4. ``rebase_following(rows_after, delta)`` gives the corrected later rows.
-   Write the new rows and the rebased rows.
-
-Limit: the planner cannot delete rows. If a stored hour in the range has no
-point in the re-import, its old row stays with an old ``sum``. The caller
-must handle that case.
+All caller errors raise ``ValueError`` (never another exception type).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
-from datetime import datetime
-from decimal import Decimal
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import TYPE_CHECKING, Any, cast
 
@@ -50,20 +48,52 @@ UNIT_KWH = "kWh"
 # (Home Assistant 2026.10.4). A test compares the two patterns.
 STATISTIC_ID_PATTERN = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_):(?!_)[\da-z_]+(?<!_)$")
 
+# Statistic IDs are PERMANENT. These tables are separate from the enum values
+# so that a rename in code never changes an ID. A golden test lists every ID.
+METRIC_ID_TOKENS: Mapping[Metric, str] = {
+    Metric.ELECTRICITY: "electricity",
+    # PROVISIONAL (#281): which field is "thermal energy" is not known, and
+    # energyReProduce may be renewable (ambient) heat. Do not write these IDs.
+    Metric.THERMAL_ALL_PRODUCE: "thermal_all_produce",
+    Metric.THERMAL_PRODUCE: "thermal_produce",
+    Metric.THERMAL_REPRODUCE: "thermal_reproduce",
+}
+CATEGORY_ID_TOKENS: Mapping[Category, str] = {
+    Category.ALL: "all",
+    Category.HEAT: "heat",
+    Category.DHW: "dhw",
+    Category.COOL: "cool",
+    Category.IBH: "ibh",
+    Category.TBH: "tbh",
+    Category.OTHERS: "others",
+}
+PROVISIONAL_METRICS: frozenset[Metric] = frozenset(
+    {Metric.THERMAL_ALL_PRODUCE, Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE}
+)
+
 _UNSAFE = re.compile(r"[^a-z0-9]+")
 
 
-def statistic_id(appliance_code: str, metric: Metric, category: Category) -> str:
-    """Return ``iletcomfort:<appliance_code>_<metric>_<category>``.
+def statistic_id(
+    appliance_code: str,
+    metric: Metric,
+    category: Category,
+    *,
+    allow_provisional: bool = False,
+) -> str:
+    """Return ``iletcomfort:<appliance_code>_<metric token>_<category token>``.
 
     The appliance code is made lower-case. Each run of characters other than
     ``a-z`` and ``0-9`` becomes one ``_``, and ``_`` at the ends is removed.
-    Raises ``ValueError`` if no safe character remains.
+    Raises ``ValueError`` if no safe character remains, or for a provisional
+    metric unless ``allow_provisional`` is True (#281 must decide it first).
     """
+    if metric in PROVISIONAL_METRICS and not allow_provisional:
+        raise ValueError("the statistic ID of this metric is provisional (#281)")
     code = _UNSAFE.sub("_", appliance_code.strip().lower()).strip("_")
     if not code:
         raise ValueError("appliance code has no characters that a statistic ID can use")
-    result = f"{STATISTIC_SOURCE}:{code}_{metric.value}_{category.value}"
+    result = f"{STATISTIC_SOURCE}:{code}_{METRIC_ID_TOKENS[metric]}_{CATEGORY_ID_TOKENS[category]}"
     if STATISTIC_ID_PATTERN.match(result) is None:  # pragma: no cover - defensive
         raise ValueError("statistic ID is not valid")
     return result
@@ -72,16 +102,24 @@ def statistic_id(appliance_code: str, metric: Metric, category: Category) -> str
 def _check_hour(start: datetime) -> None:
     if start.tzinfo is None or start.utcoffset() is None:
         raise ValueError("start must be timezone-aware")
-    if start.minute or start.second or start.microsecond:
-        raise ValueError("start must be on the hour")
+    utc = start.astimezone(UTC)
+    if utc.minute or utc.second or utc.microsecond:
+        raise ValueError("start must be on a UTC hour")
 
 
 def _decimal(value: Decimal | float | int) -> Decimal:
-    if isinstance(value, Decimal):
-        return value
-    if isinstance(value, float):
-        return Decimal(repr(value))
-    return Decimal(value)
+    try:
+        if isinstance(value, Decimal):
+            result = value
+        elif isinstance(value, float):
+            result = Decimal(repr(value))
+        else:
+            result = Decimal(value)
+    except (InvalidOperation, TypeError, ValueError) as err:
+        raise ValueError("not a number") from err
+    if not result.is_finite():
+        raise ValueError("value must be finite")
+    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,10 +127,12 @@ class Baseline:
     """The last stored row before the range: its start and its ``sum``."""
 
     start: datetime
-    sum: Decimal
+    sum: Decimal = field(repr=False)
 
     def __post_init__(self) -> None:
         _check_hour(self.start)
+        if not self.sum.is_finite():
+            raise ValueError("sum must be finite")
 
     @classmethod
     def from_recorder(cls, start: datetime, sum_: Decimal | float | int) -> Baseline:
@@ -105,24 +145,60 @@ class RowPlan:
     """One hourly statistics row: ``state`` is the hour's kWh, ``sum`` the running total."""
 
     start: datetime
-    state: Decimal
-    sum: Decimal
+    state: Decimal = field(repr=False)
+    sum: Decimal = field(repr=False)
 
     def as_statistic_data(self) -> StatisticData:
         """Return a ``StatisticData`` dict with float values (the recorder boundary)."""
         return {"start": self.start, "state": float(self.state), "sum": float(self.sum)}
 
 
-def _baseline(value: Baseline | tuple[datetime, Decimal | float | int] | None) -> Baseline | None:
+@dataclass(frozen=True, slots=True)
+class ReimportPlan:
+    """The result of ``plan_reimport``.
+
+    ``rows`` is every row to write. ``rows_after`` is empty when ``delta`` is
+    zero. ``adjust_from`` is the start of the first stored row after the
+    range (for ``Recorder.async_adjust_statistics``), or None.
+    """
+
+    rows_in_range: tuple[RowPlan, ...]
+    rows_after: tuple[RowPlan, ...]
+    delta: Decimal = field(repr=False)
+    adjust_from: datetime | None
+
+    @property
+    def rows(self) -> tuple[RowPlan, ...]:
+        """Return the rows in the range and the rebased rows after it."""
+        return self.rows_in_range + self.rows_after
+
+
+BaselineLike = Baseline | tuple[datetime, Decimal | float | int] | None
+
+
+def _baseline(value: BaselineLike) -> Baseline | None:
     if value is None or isinstance(value, Baseline):
         return value
     start, sum_ = value
     return Baseline.from_recorder(start, sum_)
 
 
+def _one_statistic(points: Sequence[EnergyPoint]) -> None:
+    if len({(p.metric, p.category) for p in points}) > 1:
+        raise ValueError("points must belong to one statistic")
+
+
+def _unique_sorted(starts: Sequence[datetime], what: str) -> None:
+    for earlier, later in zip(starts, starts[1:], strict=False):
+        if later <= earlier:
+            raise ValueError(f"{what} must have unique hours in ascending order")
+
+
 def plan_rows(
     points: Iterable[EnergyPoint],
-    last_row_before: Baseline | tuple[datetime, Decimal | float | int] | None,
+    last_row_before: BaselineLike,
+    *,
+    range_start: datetime | None = None,
 ) -> list[RowPlan]:
     """Plan the rows for the points of ONE statistic, sorted by start.
 
@@ -130,38 +206,104 @@ def plan_rows(
     gives no row; the sum continues from the last real hour.
 
     Raises ``ValueError`` for caller errors: points of more than one
-    statistic, two points for the same hour, or a baseline that is not before
-    the first point.
+    statistic, two points for the same hour, a baseline that is not before
+    ``range_start`` and the first point, or a point before ``range_start``.
     """
     ordered = sorted(points, key=lambda p: p.start_utc)
+    _one_statistic(ordered)
+    base = _baseline(last_row_before)
+    if range_start is not None:
+        _check_hour(range_start)
+        if base is not None and base.start >= range_start:
+            raise ValueError("last_row_before must be before the range start")
+        if ordered and ordered[0].start_utc < range_start:
+            raise ValueError("a point is before the range start")
     if not ordered:
         return []
-    if len({(p.metric, p.category) for p in ordered}) != 1:
-        raise ValueError("points must belong to one statistic")
-    base = _baseline(last_row_before)
     if base is not None and base.start >= ordered[0].start_utc:
         raise ValueError("last_row_before must be before the first point")
+    _unique_sorted([p.start_utc for p in ordered], "points")
     running = base.sum if base is not None else Decimal(0)
     rows: list[RowPlan] = []
-    previous: datetime | None = None
-    for point in ordered:
-        if point.start_utc == previous:
-            raise ValueError("two points for the same hour")
-        previous = point.start_utc
-        running += point.kwh
-        rows.append(RowPlan(point.start_utc, point.kwh, running))
+    try:
+        for point in ordered:
+            running += point.kwh
+            rows.append(RowPlan(point.start_utc, point.kwh, running))
+    except ArithmeticError as err:  # pragma: no cover - inputs are bounded
+        raise ValueError("sum cannot be calculated") from err
     return rows
+
+
+def plan_reimport(
+    points: Iterable[EnergyPoint],
+    last_row_before: BaselineLike,
+    stored_in_range: Iterable[RowPlan],
+    stored_after: Iterable[RowPlan],
+    *,
+    range_start: datetime,
+    range_end: datetime,
+) -> ReimportPlan:
+    """Plan every row to write for a re-import of ``[range_start, range_end)``.
+
+    - ``points``: the new points of ONE statistic in the range.
+    - ``last_row_before``: the last stored row before the range, or None.
+    - ``stored_in_range`` / ``stored_after``: the stored rows of that
+      statistic in the range and after it (``state`` and ``sum`` as stored).
+
+    A stored hour in the range without a new point keeps its old ``state``
+    (never 0) and gets a new ``sum``. Raises ``ValueError`` for caller errors.
+    """
+    _check_hour(range_start)
+    _check_hour(range_end)
+    if range_end <= range_start:
+        raise ValueError("range_end must be after range_start")
+    new = sorted(points, key=lambda p: p.start_utc)
+    _one_statistic(new)
+    inside = sorted(stored_in_range, key=lambda r: r.start)
+    after = sorted(stored_after, key=lambda r: r.start)
+    _unique_sorted([p.start_utc for p in new], "points")
+    _unique_sorted([r.start for r in inside], "stored_in_range")
+    _unique_sorted([r.start for r in after], "stored_after")
+    if any(not range_start <= p.start_utc < range_end for p in new):
+        raise ValueError("a point is outside the range")
+    if any(not range_start <= r.start < range_end for r in inside):
+        raise ValueError("a stored_in_range row is outside the range")
+    if after and after[0].start < range_end:
+        raise ValueError("a stored_after row is before the range end")
+    base = _baseline(last_row_before)
+    if base is not None and base.start >= range_start:
+        raise ValueError("last_row_before must be before the range start")
+
+    states: dict[datetime, Decimal] = {r.start: r.state for r in inside}
+    states.update({p.start_utc: p.kwh for p in new})
+    running = base.sum if base is not None else Decimal(0)
+    rows_in_range: list[RowPlan] = []
+    try:
+        for start in sorted(states):
+            running += states[start]
+            rows_in_range.append(RowPlan(start, states[start], running))
+        old_end = inside[-1].sum if inside else (base.sum if base is not None else Decimal(0))
+        delta = running - old_end
+        rows_after = rebase_following(after, delta) if delta else []
+    except ArithmeticError as err:  # pragma: no cover - inputs are bounded
+        raise ValueError("sum cannot be calculated") from err
+    return ReimportPlan(
+        tuple(rows_in_range),
+        tuple(rows_after),
+        delta,
+        after[0].start if after else None,
+    )
 
 
 def reimport_delta(
     new_rows: Sequence[RowPlan],
-    last_row_before: Baseline | tuple[datetime, Decimal | float | int] | None,
+    last_row_before: BaselineLike,
     old_sum_at_range_end: Decimal | float | int,
 ) -> Decimal:
     """Return how much the sum of the rows after a re-imported range must change.
 
-    ``old_sum_at_range_end`` is the stored sum of the last old row at or before
-    the range end, before the re-import.
+    Low-level helper; prefer ``plan_reimport``. ``new_rows`` must include
+    every row in the range (also stored hours without a new point).
     """
     base = _baseline(last_row_before)
     if new_rows:
@@ -196,11 +338,17 @@ def detect_metadata_form() -> MetadataForm:
     The recorder creates the database row with ``StatisticsMeta(**metadata)``,
     so a key that the installed version does not know raises an error in the
     recorder thread. The form therefore comes from the keys of the installed
-    ``StatisticMetaData``, not from a version number.
+    ``StatisticMetaData`` TypedDict, not from a version number. Raises
+    ``RuntimeError`` if the type has no TypedDict key sets.
     """
     from homeassistant.components.recorder import models
 
-    keys = set(getattr(models.StatisticMetaData, "__annotations__", {}))
+    meta_type = models.StatisticMetaData
+    required = getattr(meta_type, "__required_keys__", None)
+    optional = getattr(meta_type, "__optional_keys__", None)
+    if required is None or optional is None:
+        raise RuntimeError("StatisticMetaData has no TypedDict keys; the form is unknown")
+    keys = set(required) | set(optional)
     if "mean_type" not in keys:
         return MetadataForm.HAS_MEAN
     if "unit_class" not in keys:
@@ -217,9 +365,9 @@ def _version_dependent_fields(form: MetadataForm) -> dict[str, Any]:
 
     - Recorder schema 49 (``CIRCULAR_MEAN_SCHEMA_VERSION``) added
       ``mean_type`` (``StatisticMeanType``). Earlier versions only know
-      ``has_mean`` and raise on ``mean_type``.
+      ``has_mean``; we expect them to raise on ``mean_type``.
     - Recorder schema 52 (``UNIT_CLASS_SCHEMA_VERSION``) added
-      ``unit_class``. Earlier versions raise on ``unit_class``.
+      ``unit_class``. We expect earlier versions to raise on ``unit_class``.
     - In 2026.10.4, ``has_mean`` is still an optional, deprecated key (a code
       comment says "will be removed in 2026.4"). A call without ``mean_type``
       or ``unit_class`` causes a ``report_usage`` with
@@ -269,14 +417,19 @@ def build_metadata(
 
 
 __all__ = [
+    "CATEGORY_ID_TOKENS",
+    "METRIC_ID_TOKENS",
+    "PROVISIONAL_METRICS",
     "STATISTIC_ID_PATTERN",
     "STATISTIC_SOURCE",
     "UNIT_KWH",
     "Baseline",
     "MetadataForm",
+    "ReimportPlan",
     "RowPlan",
     "build_metadata",
     "detect_metadata_form",
+    "plan_reimport",
     "plan_rows",
     "rebase_following",
     "reimport_delta",

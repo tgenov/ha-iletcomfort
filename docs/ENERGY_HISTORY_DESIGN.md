@@ -7,8 +7,8 @@ and the Home Assistant (HA) version findings. The epic is #275.
 
 | Module | Job | HA import |
 |---|---|---|
-| `energy_history.py` | Converts the `data` object of `getHourInfoList` / `getAllInfoList` (`DAY`) into `EnergyPoint(start_utc, metric, category, kwh)`. | None (stdlib only) |
-| `energy_statistics.py` | `statistic_id`, `plan_rows`, `reimport_delta`, `rebase_following`, `build_metadata`. | Only in `detect_metadata_form` / `_version_dependent_fields`, and types under `TYPE_CHECKING` |
+| `energy_history.py` | Converts the `data` object of `getHourInfoList` / `getAllInfoList` (`DAY`) into `EnergyPoint(start_utc, metric, category, kwh)`. `parse_hourly(data, window, rule)`, `parse_daily(data, first_day, last_day, rule)`, `merge_results`, `RequestWindow`, `first_instant_of_day`. | None (stdlib only) |
+| `energy_statistics.py` | `statistic_id`, `plan_rows`, `plan_reimport`, `build_metadata` (low-level: `reimport_delta`, `rebase_following`). | Only in `detect_metadata_form` / `_version_dependent_fields`, and types under `TYPE_CHECKING` |
 
 ## Decisions that are still open
 
@@ -19,17 +19,33 @@ These decisions need the `--checks` results (#281). The code does not decide the
   `TimeRule.local_end(tz)`, `UTC_START` and `UTC_END`
   (`candidate_rules(tz)` returns all four by name). The caller also chooses the
   local zone (HA configuration or device region).
+- **Request day zone.** The `day` of `getHourInfoList` can be a local day or a
+  UTC day. The caller gives it separately as a `RequestWindow`
+  (`RequestWindow.local_day(day, tz)`), so a UTC label rule with a local
+  request day does not lose hours.
+- **End labels on DST days.** An end-of-hour rule is correct only if the
+  vendor repeats the true end label (in Warsaw: `01, 02, 02, 03, …` in autumn
+  and `01, 03, 04, …` in spring). If the vendor writes "local start + 1 h"
+  (`01, 02, 03, 03, 04, …` in autumn, `01, 02, 04, …` in spring), one hour is
+  lost on each DST day: in autumn the next hour gets the later value with a
+  `DUPLICATE` issue, and in spring the label `02` does not exist. The
+  `--checks` results must show which layout the vendor uses.
 - **Thermal field.** The parser keeps the three fields as three metrics:
   `thermal_all_produce` (`allEnergyProduce`), `thermal_produce`
-  (`energyProduce`) and `thermal_reproduce` (`energyReProduce`). The sync
-  chooses which metrics become statistics.
+  (`energyProduce`) and `thermal_reproduce` (`energyReProduce`). The name
+  `energyReProduce` may mean renewable (ambient) heat, not produced heat. The
+  sync chooses which metrics become statistics. Their statistic ID tokens are
+  **PROVISIONAL**: `statistic_id` refuses them unless `allow_provisional=True`.
+  #278 must not write a thermal statistic before #281 answers this.
 - **Label layout.** Is it `day 00:00` to `day 23:00`, or `day 01:00` to
   `day+1 00:00`? Under an end-of-hour rule the parser accepts both. The label
   `24:00:00` is refused (`BAD_LABEL`); add it if the vendor uses it.
-- **Statistic ID token of thermal energy.** `statistic_id` uses `Metric.value`,
-  so a thermal statistic is `..._thermal_produce_heat` (for example), not the
-  `..._thermal_heat` of the epic. Statistic IDs are permanent, so the sync
-  (#278) must fix the mapping from metric to ID token before the first write.
+- **Statistic ID token of thermal energy.** The tokens are in
+  `METRIC_ID_TOKENS` / `CATEGORY_ID_TOKENS`, separate from the enum values. A
+  golden test lists every ID string. The thermal tokens (for example
+  `..._thermal_produce_heat`, not the `..._thermal_heat` of the epic) are
+  provisional. Statistic IDs are permanent, so #278 must fix the thermal
+  token before the first write.
 
 ## Parser rules
 
@@ -40,6 +56,17 @@ These decisions need the `--checks` results (#281). The code does not decide the
 - A value is a `Decimal` from the exact string (`1e-2` is accepted, `1,5`,
   `1_000`, `NaN` and `Infinity` are refused). `bool` is refused. A float is
   read from its `repr`. Negative values are dropped. `-0` becomes `0`.
+- These values are dropped with `INVALID_VALUE`:
+  - a value that is not finite as a float (for example `1e400`)
+  - an hourly value above 100 kWh (`MAX_HOURLY_KWH`) or a daily value above
+    2400 kWh (`MAX_DAILY_KWH`); the limits are inclusive
+  - a sentinel: 32767, 65535, 2147483647 or 4294967295, also divided by 10,
+    100 or 1000 (`SENTINEL_VALUES`). No sentinel was seen in a real response;
+    this is a guard only.
+- The `unit` of a point must be `kWh` (without case) or missing. Another unit
+  drops the point (all three thermal fields) with `UNEXPECTED_UNIT`.
+- `EnergyPoint`, `RowPlan`, `Baseline` and `ReimportPlan` do not show values in
+  their `repr`.
 - Duplicates for the same statistic and hour: the last one wins, with a
   `DUPLICATE` issue.
 - Unknown category types are dropped with one `UNKNOWN_CATEGORY` issue for each
@@ -60,15 +87,26 @@ These decisions need the `--checks` results (#281). The code does not decide the
   the summer-time hour.
 - For an end-of-hour rule, the parser converts the label to UTC first and then
   subtracts one hour.
-- An hourly point is kept only if the date of its label is the requested day
-  (`WRONG_DAY` if not). With an end-of-hour rule, the label `day+1 00:00:00`
-  is also kept. So both possible layouts keep all hours: `day 00:00` to
-  `day 23:00`, and `day 01:00` to `day+1 00:00`. With an end rule and the
-  first layout, the label `day 00:00:00` gives the last hour of the day before.
+- An hourly point is kept only if the instant of its label is in the
+  `RequestWindow` `[start, end)` (`WRONG_DAY` if not). With an end-of-hour
+  rule, a label at the window end is also kept. So both possible layouts keep
+  all hours: `day 00:00` to `day 23:00`, and `day 01:00` to `day+1 00:00`.
+- Cross-day duplicate: with an end rule and the first layout, the label
+  `day 00:00:00` gives the last hour of the day before. If the response of the
+  day before has `day 00:00:00` too, the same hour comes twice. Join the days
+  with `merge_results` (the later result wins, with a `DUPLICATE` issue), or
+  let the recorder replace the row (same `start`). #278 must parse the days in
+  date order so that the newest response wins.
+- A label at the edge of the datetime range (for example `0001-01-01` in a
+  local zone) cannot be converted. It gives `BAD_LABEL`; the parser does not
+  raise.
 - A start that is not on a UTC hour (zones such as Asia/Kolkata) is dropped
   with `NOT_ON_UTC_HOUR`, because HA refuses it.
-- A daily point starts at midnight of its day in the rule zone.
-  `label_is_hour_end` has no effect on daily labels.
+- A daily point starts at the first instant of its day in the rule zone:
+  midnight, or the end of the DST gap if midnight does not exist (tested with
+  America/Santiago on 6 September 2026: 01:00 −03, 04:00 UTC).
+  `label_is_hour_end` has no effect on daily labels. A daily label outside
+  `first_day`..`last_day` gives `WRONG_DAY`.
 
 ## Planner rules
 
@@ -76,12 +114,21 @@ These decisions need the `--checks` results (#281). The code does not decide the
   returns hourly rows sorted by start: `state` is the kWh of the hour, `sum`
   continues from `last_row_before` (zero if it is `None`). A gap gives no row.
 - Arithmetic is `Decimal`. `RowPlan.as_statistic_data()` gives floats.
-- Re-import in the middle: `new_rows = plan_rows(points, baseline)`, then
-  `delta = reimport_delta(new_rows, baseline, old_sum_at_range_end)`, then
-  `rebase_following(rows_after, delta)`. Write the new rows and the rebased rows.
-- Limit: the planner cannot delete rows. If a stored hour in the range has no
-  point in the re-import, its old row keeps an old `sum`. The sync must handle
-  this (for example, keep the old row and include it in the plan).
+- `plan_rows(..., range_start=...)` also checks that the baseline is before the
+  range start, not only before the first point.
+- Re-import in the middle: `plan_reimport(points, baseline, stored_in_range,
+  stored_after, range_start=..., range_end=...)` returns a `ReimportPlan`.
+  `plan.rows` is every row to write. A stored hour in the range without a new
+  point keeps its old `state` (unknown is not zero) and gets a new `sum`, so
+  the sums never go down. The rows after the range get `sum + delta`.
+- Option for #278: do not rewrite the rows after the range. Write
+  `plan.rows_in_range` and call
+  `Recorder.async_adjust_statistics(statistic_id, plan.adjust_from,
+  float(plan.delta), "kWh")` (`recorder/core.py`; it runs
+  `statistics.adjust_statistics` → `_adjust_sum_statistics`, which adds the
+  value to the `sum` of every row with `start >= start_time`).
+- All caller errors raise `ValueError`. A baseline sum that is not finite is
+  refused. `Baseline` start must be on a UTC hour.
 - `statistic_id(appliance_code, metric, category)` gives
   `iletcomfort:<code>_<metric>_<category>`. The code is made lower-case and
   each run of other characters becomes `_`. The pattern is the same as HA's
@@ -102,7 +149,7 @@ source states it.
 | `unit_class` came with recorder schema 52. | `UNIT_CLASS_SCHEMA_VERSION = 52` |
 | Schema 48 came with HA 2025.1. The release of schemas 49 and 52 is not in the source. | `migration.py` comments stop at 48 |
 | In 2026.10.4 (schema 53), `has_mean` is still a `NotRequired` key and a database column. A comment says "has_mean will be removed in 2026.4"; that did not occur. | `models/statistics.py`, `db_schema.py` |
-| In 2026.10.4, metadata without `mean_type` or `unit_class` still works: the recorder fills them in. It also calls `report_usage(..., breaks_in_ha_version="2026.11")`. | `async_add_external_statistics` |
+| In 2026.10.4, metadata without `mean_type` or `unit_class` still works: the recorder fills them in. It also calls `report_usage(..., breaks_in_ha_version="2026.11")`. 2026.11 is released, but its code was not read here. Assume that 2026.11 and later need both keys. | `async_add_external_statistics` |
 | In 2026.10.4, the recorder creates a new metadata row with `StatisticsMeta(**metadata)`. SQLAlchemy raises an error for a keyword that is not a column. So we expect that an HA version without a key (for example `mean_type` on 2024.1) fails the import in the recorder thread. This is inferred from the 2026.10.4 code; it was not run on 2024.1. | `StatisticsMeta.from_meta` |
 
 So there are three forms: `has_mean` only (schema < 49, this includes the
@@ -111,8 +158,10 @@ current minimum 2024.1.0), `mean_type` without `unit_class` (schema 49–51), an
 
 ### What the code does
 
-- `detect_metadata_form()` tests the keys of the installed `StatisticMetaData`
-  TypedDict. It does not compare version numbers.
+- `detect_metadata_form()` tests the keys (`__required_keys__ |
+  __optional_keys__`) of the installed `StatisticMetaData` TypedDict. It does
+  not compare version numbers. If the type has no key sets, it raises
+  `RuntimeError`.
 - `_version_dependent_fields(form)` is the only place with version-dependent
   keys: `{"has_mean": False}`, or `mean_type = StatisticMeanType.NONE`, plus
   `unit_class = EnergyConverter.UNIT_CLASS` when the form has it. The new forms
@@ -133,8 +182,8 @@ Reasons:
 
 - Only the newest form is tested against a real recorder. The two older forms
   have no test against a real HA of that age.
-- The newest HA versions (2026.11 and later) may refuse metadata without
-  `mean_type` and `unit_class`, so the newest form is necessary. The old forms
+- 2026.10.4 announces that metadata without `mean_type` and `unit_class`
+  breaks in 2026.11, and 2026.11 is released. So the newest form is necessary. The old forms
   only help users of old HA versions.
 - If the minimum is not raised, a CI job with an old HA (for example 2024.1.0)
   is necessary to test the `HAS_MEAN` form against a real recorder.
