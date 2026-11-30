@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.43.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.42.0...v0.43.0) (2026-11-30)
+
+
+### Features
+
+* show the counter source and push merge state in diagnostics ([#345](https://github.com/tgenov/ha-iletcomfort/issues/345)) ([#352](https://github.com/tgenov/ha-iletcomfort/issues/352)) ([297ef6c](https://github.com/tgenov/ha-iletcomfort/commit/297ef6cca8b1f702f3240008e491393be2ae5286)), closes [#343](https://github.com/tgenov/ha-iletcomfort/issues/343)
+
+
+### Bug Fixes
+
+* apply energy counters only from a latched source ([#344](https://github.com/tgenov/ha-iletcomfort/issues/344)) ([#349](https://github.com/tgenov/ha-iletcomfort/issues/349)) ([9e61adb](https://github.com/tgenov/ha-iletcomfort/commit/9e61adbb4c75b07763ab3852ff0c2539ee86f4f7)), closes [#343](https://github.com/tgenov/ha-iletcomfort/issues/343)
+* drop status and energy frames from a stopped MQTT client ([#346](https://github.com/tgenov/ha-iletcomfort/issues/346)) ([#351](https://github.com/tgenov/ha-iletcomfort/issues/351)) ([fc3037e](https://github.com/tgenov/ha-iletcomfort/commit/fc3037e5d703a4b1d7f075fd046ed706a2304a7d)), closes [#343](https://github.com/tgenov/ha-iletcomfort/issues/343)
+
 ## [0.42.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.7...v0.42.0) (2026-11-30)
 
 
