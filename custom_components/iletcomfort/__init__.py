@@ -40,14 +40,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # the energy-history sensors (#275), and start it after them.
     sync = energy_sync.async_build_entry_sync(hass, entry, coordinator)
     coordinator.energy_sync = sync
+    forwarded = False
     try:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    except Exception:
-        if sync is not None:
-            # Close the energy client of a sync that never started.
+        forwarded = True
+    finally:
+        if sync is not None and not forwarded:
+            # Also on cancellation: close the energy client of a sync that
+            # never started.
             coordinator.energy_sync = None
             await sync.async_stop()
-        raise
 
     # After the setup login: in phone app mode this is the only sync (#278).
     if sync is not None:

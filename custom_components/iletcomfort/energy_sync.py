@@ -674,6 +674,7 @@ class EnergyHistorySync:
         self._start_reason: str | None = None
         self._unsub_timer: Callable[[], None] | None = None
         self._listeners: list[Callable[[], None]] = []
+        self._started = False
         self.status = SyncStatus()
 
     # -- properties ----------------------------------------------------------
@@ -707,6 +708,15 @@ class EnergyHistorySync:
     def today(self, rule: TimeRule) -> date:
         """Return today's date in the vendor label zone."""
         return self._now().astimezone(rule.tz).date()
+
+    @property
+    def started(self) -> bool:
+        """Return True after ``async_start`` started the sync.
+
+        The setup builds the sync before the platforms and starts it after
+        them. Until then the service refuses (the recorder is not checked yet).
+        """
+        return self._started
 
     @property
     def scheduled(self) -> bool:
@@ -760,6 +770,7 @@ class EnergyHistorySync:
         if not _recorder_loaded(self.hass):
             self._set_reason("recorder_not_loaded")
             return
+        self._started = True
         self._spawn(self.async_run(initial=True), "iletcomfort energy history sync")
         if self._host.session.policy.allows_background_polling:
             self._unsub_timer = async_track_time_interval(
@@ -1234,6 +1245,8 @@ async def _async_handle_import(call: ServiceCall) -> None:
         raise _refuse("phone_app_mode")
     if sync is None or not sync.enabled:
         raise _refuse("energy_history_disabled")
+    if not sync.started:
+        raise _refuse("energy_history_not_started")
     entry = hass.config_entries.async_get_entry(call.data[ATTR_CONFIG_ENTRY_ID])
     if entry is not None and not is_import_owner(hass, entry):
         raise _refuse("duplicate_appliance")

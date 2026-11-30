@@ -105,7 +105,14 @@ async def test_options_hide_the_import_for_a_region_without_energy_hosts(hass: H
 
 
 class _ServiceHarness:
-    def __init__(self, hass: HomeAssistant, *, mode: str = OPERATION_MODE_HA_PRIMARY, enabled: bool = True) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        mode: str = OPERATION_MODE_HA_PRIMARY,
+        enabled: bool = True,
+        started: bool = True,
+    ) -> None:
         self.entry = make_entry(mode=mode, enabled=enabled)
         self.entry.add_to_hass(hass)
         self.host = make_host(hass, self.entry)
@@ -117,6 +124,8 @@ class _ServiceHarness:
             client=self.client,  # type: ignore[arg-type]
             store=self.store, sleep=self.sleep, now=lambda: NOW,
         )
+        # As after async_start, without its background run.
+        self.sync._started = started  # noqa: SLF001
         self.host.energy_sync = self.sync
         hass.data.setdefault(DOMAIN, {})[self.entry.entry_id] = self.host
         energy_sync.async_setup_services(hass)
@@ -457,3 +466,14 @@ async def test_unload_during_a_running_backfill(
     assert built[0].closed
     assert entry.data.get("energy_backfill_day") == progress
     assert entry.entry_id not in hass.data.get(DOMAIN, {})
+
+
+async def test_service_refuses_before_the_sync_started(hass: HomeAssistant, rule: None) -> None:
+    """The sync exists before the platforms; the service waits for async_start (#275 review)."""
+    h = _ServiceHarness(hass, started=False)
+
+    with pytest.raises(ServiceValidationError) as err:
+        await h.call(hass, "2026-06-11", "2026-06-12")
+
+    assert err.value.translation_key == "energy_history_not_started"
+    assert h.client.calls == []

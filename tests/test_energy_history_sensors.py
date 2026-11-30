@@ -9,6 +9,7 @@ created for anyone.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Iterator
 from contextlib import ExitStack
@@ -513,3 +514,94 @@ def test_unique_ids_are_permanent() -> None:
     assert ILetComfortEnergyHistoryLastSuccessSensor(coordinator, sync).unique_id == (
         "APPL123_energy_history_last_success"
     )
+
+
+# --- review hardening -------------------------------------------------------------------------
+
+_STATUS_ATTRIBUTES = frozenset(
+    {"last_backfill_day", "skipped_days", "host", "reason", "schedule", "last_error_kind", "last_error_code"}
+)
+
+
+async def test_status_attributes_are_not_recorded(
+    hass: HomeAssistant, rule: None, mock_dollin_client: MagicMock, energy_patches: _Built,
+) -> None:
+    """The backfill saves progress once per day; only the state goes to the history."""
+    entry = make_entry(enabled=True)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    state = hass.states.get(_entity_id(hass, STATUS_UID))
+    assert state is not None
+    assert state.state_info is not None
+    unrecorded = state.state_info["unrecorded_attributes"]
+    assert _STATUS_ATTRIBUTES <= unrecorded
+    assert set(state.attributes) & _STATUS_ATTRIBUTES == _STATUS_ATTRIBUTES
+
+
+@pytest.mark.parametrize("first_enabled", [True, False])
+async def test_only_the_import_owner_gets_the_sensors(
+    hass: HomeAssistant,
+    rule: None,
+    mock_dollin_client: MagicMock,
+    energy_patches: _Built,
+    caplog: pytest.LogCaptureFixture,
+    first_enabled: bool,
+) -> None:
+    """A duplicate entry must not win the shared unique IDs (entries set up concurrently)."""
+    first = make_entry(enabled=first_enabled, unique_id="a@example.com:x")
+    second = make_entry(enabled=True)
+    first.add_to_hass(hass)
+    second.add_to_hass(hass)
+    owner = first if first_enabled else second
+
+    assert await hass.config_entries.async_setup(first.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    entities = _energy_entities(hass)
+    assert {e.unique_id for e in entities} == {STATUS_UID, SUCCESS_UID}
+    assert {e.config_entry_id for e in entities} == {owner.entry_id}
+    assert not [
+        r for r in caplog.records
+        if "energy_history" in r.getMessage() and "unique ID" in r.getMessage()
+    ]
+    state = hass.states.get(_entity_id(hass, STATUS_UID))
+    assert state is not None and state.state == "idle"
+
+
+async def test_a_cancelled_platform_setup_closes_the_energy_client(
+    hass: HomeAssistant, rule: None, mock_dollin_client: MagicMock, energy_patches: _Built,
+) -> None:
+    from homeassistant.config_entries import ConfigEntryState, current_entry
+
+    from custom_components.iletcomfort import async_setup_entry
+
+    entry = make_entry(enabled=True)
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+    token = current_entry.set(entry)  # as during a real entry setup
+
+    with (
+        patch.object(
+            hass.config_entries, "async_forward_entry_setups",
+            new=AsyncMock(side_effect=asyncio.CancelledError),
+        ),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await async_setup_entry(hass, entry)
+    current_entry.reset(token)
+
+    assert energy_patches.clients[0].closed
+    assert energy_patches.clients[0].calls == []
+    assert not energy_patches.syncs[0].started
+    coordinator = hass.data[DOMAIN].pop(entry.entry_id)
+    await coordinator.async_stop_push()
+
+
+async def test_the_sync_is_started_only_after_async_start(hass: HomeAssistant, rule: None) -> None:
+    h = _EntityHarness(hass)
+    assert not h.sync.started
+
+    await h.sync.async_start()  # the recorder is not loaded in this test
+    assert not h.sync.started

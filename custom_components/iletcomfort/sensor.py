@@ -30,7 +30,13 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
-from .energy_sync import SYNC_STATES, EnergyHistorySync, sensor_attributes, sync_state
+from .energy_sync import (
+    SYNC_STATES,
+    EnergyHistorySync,
+    is_import_owner,
+    sensor_attributes,
+    sync_state,
+)
 from .entity import build_device_info
 from .error_codes import ERROR_CODES
 from .protocols import HeatPumpState
@@ -238,12 +244,15 @@ async def async_setup_entry(
         for description in SENSOR_DESCRIPTIONS
     )
     # Only when the entry has an energy-history sync (the label rule is set,
-    # the option is on and the region has energy hosts, #275). When the option
+    # the option is on and the region has energy hosts, #275) and imports for
+    # its appliance. A duplicate entry has the same unique IDs; HA sets up
+    # entries concurrently, so it could win them and hide the owner's state.
+    # When the option
     # is turned off later, the entities are not created again. Their registry
     # entries stay (unavailable), because a removal of option-dependent
     # entities deletes the user's customisations (AGENTS.md §4).
     sync = coordinator.energy_sync
-    if sync is not None:
+    if sync is not None and is_import_owner(hass, entry):
         async_add_entities(
             [
                 ILetComfortEnergyHistoryStatusSensor(coordinator, sync),
@@ -316,6 +325,19 @@ class ILetComfortEnergyHistoryStatusSensor(_EnergyHistorySensor):
     _key = "energy_history_status"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = list(SYNC_STATES)
+    # The backfill saves its progress once per day (up to MAX_BACKFILL_DAYS),
+    # and each save updates the attributes. Keep them out of the history.
+    _unrecorded_attributes = frozenset(
+        {
+            "last_backfill_day",
+            "skipped_days",
+            "host",
+            "reason",
+            "schedule",
+            "last_error_kind",
+            "last_error_code",
+        }
+    )
     _attr_icon = "mdi:database-clock-outline"
 
     @property
