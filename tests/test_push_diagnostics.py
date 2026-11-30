@@ -7,13 +7,12 @@ from datetime import datetime, timedelta, timezone
 import json
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
-import pytest
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.iletcomfort import async_unload_entry, const
+from custom_components.iletcomfort import async_unload_entry
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
 from custom_components.iletcomfort.cloud import AppCert, DollinCloudClient
 from custom_components.iletcomfort.const import (
@@ -46,12 +45,6 @@ APPLIANCE_CODE = "153931629126443"
 PUSH_CLS = "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
 MONOTONIC = "custom_components.iletcomfort.coordinator.time.monotonic"
 SECRET = "SECRET-TOKEN-abc123"
-
-
-@pytest.fixture(autouse=True)
-def _primary_push_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The feature is hidden until epic #312 is done (#317 flips it)."""
-    monkeypatch.setattr(const, "PRIMARY_PUSH_AVAILABLE", True)
 
 
 def _coordinator(

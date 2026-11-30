@@ -36,12 +36,6 @@ PUSH_CLS = "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
 MONOTONIC = "custom_components.iletcomfort.coordinator.time.monotonic"
 
 
-@pytest.fixture(autouse=True)
-def _primary_push_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The feature is hidden until epic #312 is done (#317 flips it)."""
-    monkeypatch.setattr(const, "PRIMARY_PUSH_AVAILABLE", True)
-
-
 # -- dialect flag -------------------------------------------------------------
 
 
@@ -231,10 +225,15 @@ async def test_phone_app_entry_with_stored_toggle_is_plain_phone_app(
     assert coordinator.view_context.receives_push
 
 
-# -- feature flag ----------------------------------------------------------------
+# -- feature flag (kill switch) ----------------------------------------------------------------
 
 
-async def test_feature_hidden_while_epic_is_open(
+def test_feature_is_available_by_default() -> None:
+    """Epic #312 is done (#317): the option is offered and a stored True starts push."""
+    assert const.PRIMARY_PUSH_AVAILABLE is True
+
+
+async def test_the_kill_switch_hides_the_option_and_ignores_a_stored_true(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(const, "PRIMARY_PUSH_AVAILABLE", False)

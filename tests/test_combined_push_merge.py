@@ -22,7 +22,6 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.iletcomfort import const
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
 from custom_components.iletcomfort.const import (
     CONF_APPLIANCE_CODE,
@@ -368,7 +367,6 @@ async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
     )
     entry.add_to_hass(hass)
     with (
-        patch.object(const, "PRIMARY_PUSH_AVAILABLE", True),
         patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
     ):
         coordinator = ILetComfortCoordinator(hass, entry)
@@ -585,7 +583,6 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
     entry.add_to_hass(hass)
     telemetry_0x02 = bytes([0x02, *range(1, 60)])
     with (
-        patch.object(const, "PRIMARY_PUSH_AVAILABLE", True),
         patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
     ):
         coordinator = ILetComfortCoordinator(hass, entry)
@@ -663,7 +660,6 @@ def _make_coordinator(hass: HomeAssistant, mode: str, uid: str):
 
 async def _refresh(coordinator: ILetComfortCoordinator) -> HeatPumpState:
     with (
-        patch.object(const, "PRIMARY_PUSH_AVAILABLE", True),
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
         patch.object(coordinator, "schedule_push_sync"),
     ):

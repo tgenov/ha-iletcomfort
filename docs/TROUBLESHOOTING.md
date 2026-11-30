@@ -81,6 +81,12 @@ MQTT connection and retries an hour later. If the MQTT connection drops, HA mark
 the entities unavailable rather than starting periodic account polling. Select
 **HA is the primary client** to restore polling and control.
 
+**Polling and push together (`sn8 171H120F` only).** In **HA is the primary
+client** mode, the option **Also receive MQTT push** adds the push-only values to
+the normal polling: see [section 7](#7-ha-primary-mode-with-mqtt-push-171h120f).
+It does not stop the login war: with one shared account, the app still loses its
+session at the next HA poll.
+
 **Workaround — give Home Assistant its own account.** Use a second cloud account
 for Home Assistant and share the heat pump to it, so each client gets its own
 session:
@@ -161,8 +167,9 @@ MQTT wildcard.
 
 ### Capturing push frames that the integration applies
 
-In the read-only push mode, debug logging also records every status (`0x01`)
-and energy (`0x04`) frame that the integration applies:
+In the read-only push mode, and in HA primary mode with **Also receive MQTT
+push** on, debug logging also records every status (`0x01`) and energy (`0x04`)
+frame that the integration applies:
 
 ```
 MQTT push frame kind=energy retain=False command_hex=aab9c3...
@@ -198,6 +205,55 @@ ask for all of this — it's collected here so you know *why*:
 With the raw frames *and* the real values for your model, re-mapping a field is
 usually straightforward. Without them, a report like "the water temperature is
 always 0" can't be acted on. Thanks for taking the time to gather it!
+
+## 7. HA primary mode with MQTT push (`171H120F`)
+
+Air-to-water units with the model code `171H120F` send MQTT frames when a value
+changes. In **HA is the primary client** mode you can turn on **Also receive MQTT
+push** (Settings → Devices & Services → iLetComfort → Configure). HA then polls
+every minute and also receives these frames. Other models do not show the
+option.
+
+**What comes from where.**
+
+| Source | Values |
+|---|---|
+| Poll every minute (`0x01` status) | DHW tank temperature, setpoints, fault code, Zone-1 power |
+| Push when a value changes (`0x04` energy frame) | IBH Running, DHW Active, Last Energy Update. On units that reject the `0x10` query, also the Total Energy and Total Thermal Energy counters and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
+
+**Energy counters.** HA uses one source for the energy counters in each session:
+the polled `0x10` values when the unit answers that query, else the pushed
+values. The source stays the same until a restart or a reload, so the counters
+never change between two sources. A retained (replayed) MQTT frame with a lower
+counter does not change the counter; a live frame always applies, so a real meter
+reset still shows. A debug log shows each ignored value with `retain=True`.
+
+**Availability.**
+
+- Polling decides if the device is available, as without push.
+- If the MQTT link is down for more than 60 seconds, only IBH Running, DHW Active
+  and Last Energy Update become unavailable. Reconnects of a few seconds do not
+  affect them. The energy counters and the outdoor temperature keep their last
+  value.
+- After an outage of more than 60 seconds, IBH Running and DHW Active show
+  unknown until the next live frame. The unit sends one only when a flag changes,
+  so this can take some hours. This is intentional: an old "on" value can be
+  wrong.
+
+**If push does not start.** When push cannot start, or an expired push
+certificate cannot be renewed, a Repair card **MQTT push is not running; polling
+continues** appears. HA tries again at most once an hour, and the card clears
+when push runs or when you turn the option off. In the diagnostics file, the
+`coordinator.push` block includes `requested`, `wanted`, `running`, the MQTT
+link state (`mqtt_transport_connected`, `mqtt_status_fresh`),
+`seconds_since_last_push`, `certificate_expires_at`, `last_start_error` (error
+type and code only), `next_start_retry_at`, `retry_due`, `last_renewal_error`
+and `last_renewal_failed_at`. `coordinator.energy_counter_guarded` shows the last
+ignored replayed counter.
+
+**After an upgrade.** Earlier versions did not show this option. If an entry
+already has it stored as on (for example from a test build), push starts after
+the upgrade.
 
 ## Unrecognized status mode when controlling a device
 
