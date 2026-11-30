@@ -113,9 +113,10 @@ class EnergyAuthError(AuthError, EnergyCloudError):
     """The token is missing or rejected (``14005``/``12001``).
 
     It is a :class:`session.AuthError`, so the re-auth path of the session
-    manager logs in again and repeats the call once. This service was not
-    seen to send ``14005``/``12001``: a bogus token gave ``errorCode 500``
-    (an :class:`EnergyApiError`, which must not start a login).
+    manager logs in again and repeats the call once. The service sends
+    ``14005`` for a token that another login replaced (#265). A bogus token
+    gives ``errorCode 500`` (an :class:`EnergyApiError`, which must not start
+    a login).
     """
 
 

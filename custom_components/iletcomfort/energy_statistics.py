@@ -52,9 +52,11 @@ STATISTIC_ID_PATTERN = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_):(?!_)[\da-z_]+
 # so that a rename in code never changes an ID. A golden test lists every ID.
 METRIC_ID_TOKENS: Mapping[Metric, str] = {
     Metric.ELECTRICITY: "electricity",
-    # PROVISIONAL (#281): which field is "thermal energy" is not known, and
-    # energyReProduce may be renewable (ambient) heat. Do not write these IDs.
-    Metric.THERMAL_ALL_PRODUCE: "thermal_all_produce",
+    # Thermal energy is allEnergyProduce. #281 showed that it always equals
+    # energyProduce + energyReProduce, so it is the thermal total.
+    Metric.THERMAL_ALL_PRODUCE: "thermal",
+    # PROVISIONAL: the two parts of the total. energyReProduce is probably the
+    # renewable (ambient) heat. They are not imported; do not write these IDs.
     Metric.THERMAL_PRODUCE: "thermal_produce",
     Metric.THERMAL_REPRODUCE: "thermal_reproduce",
 }
@@ -68,7 +70,7 @@ CATEGORY_ID_TOKENS: Mapping[Category, str] = {
     Category.OTHERS: "others",
 }
 PROVISIONAL_METRICS: frozenset[Metric] = frozenset(
-    {Metric.THERMAL_ALL_PRODUCE, Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE}
+    {Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE}
 )
 
 _UNSAFE = re.compile(r"[^a-z0-9]+")
@@ -86,10 +88,11 @@ def statistic_id(
     The appliance code is made lower-case. Each run of characters other than
     ``a-z`` and ``0-9`` becomes one ``_``, and ``_`` at the ends is removed.
     Raises ``ValueError`` if no safe character remains, or for a provisional
-    metric unless ``allow_provisional`` is True (#281 must decide it first).
+    metric unless ``allow_provisional`` is True (the parts of the thermal
+    total, which are not imported).
     """
     if metric in PROVISIONAL_METRICS and not allow_provisional:
-        raise ValueError("the statistic ID of this metric is provisional (#281)")
+        raise ValueError("the statistic ID of this metric is provisional")
     code = _UNSAFE.sub("_", appliance_code.strip().lower()).strip("_")
     if not code:
         raise ValueError("appliance code has no characters that a statistic ID can use")

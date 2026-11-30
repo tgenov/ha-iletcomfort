@@ -63,10 +63,18 @@ GOLDEN_IDS = [
     "iletcomfort:1990123456789_electricity_others",
 ]
 
-# PROVISIONAL (#281): these IDs must not be written before the thermal field is known.
+# Thermal energy is allEnergyProduce (#281: it always equals energyProduce + energyReProduce).
+THERMAL_GOLDEN_IDS = [
+    "iletcomfort:1990123456789_thermal_all",
+    "iletcomfort:1990123456789_thermal_heat",
+    "iletcomfort:1990123456789_thermal_dhw",
+    "iletcomfort:1990123456789_thermal_cool",
+]
+
+# PROVISIONAL: the two parts of the thermal total are not imported. Never write them.
 PROVISIONAL_GOLDEN_IDS = [
     f"iletcomfort:1990123456789_{token}_{category}"
-    for token in ("thermal_all_produce", "thermal_produce", "thermal_reproduce")
+    for token in ("thermal_produce", "thermal_reproduce")
     for category in ("all", "heat", "dhw", "cool")
 ]
 
@@ -75,28 +83,30 @@ def test_golden_statistic_ids() -> None:
     """Statistic IDs are permanent. A change here breaks the users' history."""
     got = [statistic_id("1990123456789", Metric.ELECTRICITY, c) for c in Category]
     assert got == GOLDEN_IDS
+    thermal = [
+        statistic_id("1990123456789", Metric.THERMAL_ALL_PRODUCE, c)
+        for c in (Category.ALL, Category.HEAT, Category.DHW, Category.COOL)
+    ]
+    assert thermal == THERMAL_GOLDEN_IDS
     provisional = [
         statistic_id("1990123456789", m, c, allow_provisional=True)
-        for m in (Metric.THERMAL_ALL_PRODUCE, Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE)
+        for m in (Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE)
         for c in (Category.ALL, Category.HEAT, Category.DHW, Category.COOL)
     ]
     assert provisional == PROVISIONAL_GOLDEN_IDS
-    assert all(valid_statistic_id(sid) for sid in GOLDEN_IDS + PROVISIONAL_GOLDEN_IDS)
+    assert all(
+        valid_statistic_id(sid)
+        for sid in GOLDEN_IDS + THERMAL_GOLDEN_IDS + PROVISIONAL_GOLDEN_IDS
+    )
 
 
 def test_token_tables_cover_every_enum_member() -> None:
     assert set(METRIC_ID_TOKENS) == set(Metric)
     assert set(CATEGORY_ID_TOKENS) == set(Category)
-    assert PROVISIONAL_METRICS == {
-        Metric.THERMAL_ALL_PRODUCE,
-        Metric.THERMAL_PRODUCE,
-        Metric.THERMAL_REPRODUCE,
-    }
+    assert PROVISIONAL_METRICS == {Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE}
 
 
-@pytest.mark.parametrize(
-    "metric", [Metric.THERMAL_ALL_PRODUCE, Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE]
-)
+@pytest.mark.parametrize("metric", [Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE])
 def test_provisional_metric_ids_are_refused_by_default(metric: Metric) -> None:
     with pytest.raises(ValueError):
         statistic_id("1990123456789", metric, Category.HEAT)
