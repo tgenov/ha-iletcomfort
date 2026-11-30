@@ -786,7 +786,20 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             # connection (#306). The SET in ``_send`` is never repeated.
             return call_with_stale_retry(lambda: _send(command_hex))
 
+        # A static plan has no fresh read, so its SET would be the first request
+        # after up to one poll interval idle and could hit a stale keep-alive
+        # connection (#306). A harmless status read through the retrying read
+        # path opens a fresh connection first; the SET is never repeated. When
+        # the warm-up read still fails, the write fails before any SET is sent.
+        warm_up = (
+            get_adapter(self.sn8).plan_status_read().commands[0]
+            if plan.fresh_read is None
+            else None
+        )
+
         def _run() -> dict[str, Any]:
+            if warm_up is not None:
+                _read(warm_up)
             result = run_write_plan(plan, _send, read=_read)
             _LOGGER.debug("write %s -> %s", plan.description, result["sent"])
             return result

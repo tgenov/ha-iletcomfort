@@ -315,9 +315,12 @@ class DollinCloudClient:
 
     def list_appliances(self) -> list[dict[str, Any]]:
         """List all appliances linked to the account."""
-        result = self._v2_request(
-            "/midea/open/business/v1/appliance/list",
-            {"queryAuth": True},
+        # A read on the shared session: repeat once after a stale connection (#306).
+        result = call_with_stale_retry(
+            lambda: self._v2_request(
+                "/midea/open/business/v1/appliance/list",
+                {"queryAuth": True},
+            )
         )
         if result.get("code") == 0:
             return result.get("data", [])

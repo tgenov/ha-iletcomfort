@@ -75,10 +75,16 @@ user to do hard work — re-read the whole thread and check the new signal again
   goes out on a closed socket and fails with `RemoteDisconnected` / `ConnectionResetError`
   (`requests.ConnectionError`). In the #129 log this was 13 of 40 status polls; #12 and #41 show the
   same line. Reads therefore go through `DollinCloudClient.query_hex_command` /
-  `cloud.call_with_stale_retry`, which repeat the query **once** on `requests.ConnectionError`. A
-  timeout (`requests.Timeout`, also `ConnectTimeout`) is not repeated. A SET
-  (`send_hex_command`) is **never** repeated: in `run_write_plan` only the fresh read uses the
-  retrying `read`. The re-auth INFO line includes the vendor code (`AuthError.code`), e.g.
+  `cloud.call_with_stale_retry`, which repeat the query **once** on `requests.ConnectionError`:
+  status, sensors, the extended subtypes and `list_appliances`. A DNS failure is also a
+  `ConnectionError`, so it is repeated once too (harmless for a read). A timeout
+  (`requests.Timeout`, also `ConnectTimeout`) is not repeated. A SET (`send_hex_command`) is
+  **never** repeated. Writes get a fresh connection from a read first, in
+  `coordinator.async_execute_plan`: a read-modify-write plan sends its fresh read through the
+  retrying `read` of `run_write_plan`, and a static plan (e.g. the KJRH-120L short writes) first
+  sends one warm-up status read (the dialect's `plan_status_read().commands[0]`, reply ignored).
+  When that read still fails, the write fails with "Heat pump command failed" and no SET is sent.
+  The re-auth INFO line includes the vendor code (`AuthError.code`), e.g.
   `Auth error during poll (code=14005), re-authenticating`.
 - **`code=14005`**: token rejected / **single active session**. The cloud allows **one active login per
   account** — logging in from the app invalidates HA's token and vice versa (the "login war"). The

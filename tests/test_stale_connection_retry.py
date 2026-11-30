@@ -186,3 +186,87 @@ def test_v2_token_rejection_carries_the_code():
     ):
         client.send_hex_command("APPL1", "aa")
     assert err.value.code == 14005
+
+
+# --- Coordinator write transport (#306 review) -------------------------------
+
+from homeassistant.core import HomeAssistant  # noqa: E402
+from homeassistant.exceptions import HomeAssistantError  # noqa: E402
+from unittest.mock import AsyncMock  # noqa: E402
+
+from custom_components.iletcomfort.coordinator import ILetComfortCoordinator  # noqa: E402
+from custom_components.iletcomfort.protocols import get_adapter  # noqa: E402
+from tests.test_coordinator import _entry  # noqa: E402
+from custom_components.iletcomfort.const import REGION_US  # noqa: E402
+
+STATUS_REPLY = "aa,23,c3,00,00,00,00,00,00,03,01,01,75"
+
+
+def _coordinator(hass: HomeAssistant, sn8: str = "17100003"):
+    entry = _entry(REGION_US)
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+        coord = ILetComfortCoordinator(hass, entry)
+    coord.appliance_meta = {"sn8": sn8}
+    coord.async_request_refresh = AsyncMock()
+    return coord, cls.return_value
+
+
+async def test_rmw_plan_retries_the_fresh_read_and_sends_the_set_once(hass):
+    coord, client = _coordinator(hass)
+    plan = WritePlan.read_modify_write(
+        FreshRead(command="QUERY", subtype=0x01, require_echo=False),
+        encode=lambda body: "SET",
+        description="rmw",
+    )
+    client.send_hex_command.side_effect = [STALE, STATUS_REPLY, "ok"]
+    await coord.async_execute_plan(plan)
+    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
+    assert sent == ["QUERY", "QUERY", "SET"]
+
+
+async def test_static_plan_warms_the_connection_with_a_retried_status_read(hass):
+    coord, client = _coordinator(hass)
+    warm_up = get_adapter("17100003").plan_status_read().commands[0]
+    plan = WritePlan.static("SET", description="static")
+    client.send_hex_command.side_effect = [STALE, STATUS_REPLY, "ok"]
+    await coord.async_execute_plan(plan)
+    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
+    assert sent == [warm_up, warm_up, "SET"]
+
+
+async def test_static_plan_fails_without_a_set_when_the_warm_up_read_fails(hass):
+    coord, client = _coordinator(hass)
+    plan = WritePlan.static("SET", description="static")
+    client.send_hex_command.side_effect = [STALE, STALE]
+    with pytest.raises(HomeAssistantError, match="Heat pump command failed"):
+        await coord.async_execute_plan(plan)
+    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
+    assert "SET" not in sent
+    coord.async_request_refresh.assert_not_awaited()
+
+
+@pytest.mark.parametrize("static", [True, False])
+async def test_a_set_that_raises_connection_error_is_not_retried(hass, static):
+    coord, client = _coordinator(hass)
+    if static:
+        plan = WritePlan.static("SET", description="static")
+    else:
+        plan = WritePlan.read_modify_write(
+            FreshRead(command="QUERY", subtype=0x01, require_echo=False),
+            encode=lambda body: "SET",
+            description="rmw",
+        )
+    client.send_hex_command.side_effect = [STATUS_REPLY, STALE, "ok"]
+    with pytest.raises(HomeAssistantError, match="Heat pump command failed"):
+        await coord.async_execute_plan(plan)
+    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
+    assert sent.count("SET") == 1
+
+
+def test_list_appliances_retries_once_after_stale_connection():
+    client = _client()
+    post = MagicMock(side_effect=[STALE, _Resp({"code": 0, "data": [{"id": 1}]})])
+    with patch.object(client._session, "post", post):
+        assert client.list_appliances() == [{"id": 1}]
+    assert post.call_count == 2
