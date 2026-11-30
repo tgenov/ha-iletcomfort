@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.3](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.2...v0.41.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* report the error code as unknown on KJR-86T3, KJRH-120L and KJRH-120L2 ([#319](https://github.com/tgenov/ha-iletcomfort/issues/319)) ([#324](https://github.com/tgenov/ha-iletcomfort/issues/324)) ([38d8cfa](https://github.com/tgenov/ha-iletcomfort/commit/38d8cfa8e77008710c6d1d265a3e827d9d45e68b))
+
 ## [0.41.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.1...v0.41.2) (2026-11-30)
 
 
