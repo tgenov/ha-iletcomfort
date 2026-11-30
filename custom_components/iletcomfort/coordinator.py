@@ -1201,6 +1201,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             now=time.monotonic(),
             cached_state=self.data,
             received_at=None if retain else dt_util.utcnow(),
+            retained=retain,
         )
         self._apply_transition(transition)
 
