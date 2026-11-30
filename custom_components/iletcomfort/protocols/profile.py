@@ -9,7 +9,7 @@ from enum import Enum
 ATW_SN8 = "171H120F"
 AQUAPURA_SN8 = "171000AU"
 KJRH120L_SN8 = "17100003"
-KJRH120L2_SN8 = "17100007"  # Known catalogue entry; no validated profile yet.
+KJRH120L2_SN8 = "17100007"  # KJRH-120L2 page controller (read-only, #272).
 KJR86T3_SN8 = "17186T3A"  # KJR-86T3 table controller (AQUAPURA variant, #126).
 
 
@@ -21,6 +21,7 @@ class ModelProfile(Enum):
     AQUAPURA = "aquapura"
     KJRH120L = "kjrh120l"
     KJR86T3 = "kjr86t3"
+    KJRH120L2 = "kjrh120l2"
 
 
 _SN8_PROFILES: dict[str, ModelProfile] = {
@@ -28,6 +29,7 @@ _SN8_PROFILES: dict[str, ModelProfile] = {
     AQUAPURA_SN8: ModelProfile.AQUAPURA,
     KJRH120L_SN8: ModelProfile.KJRH120L,
     KJR86T3_SN8: ModelProfile.KJR86T3,
+    KJRH120L2_SN8: ModelProfile.KJRH120L2,
 }
 
 

@@ -1,0 +1,637 @@
+"""KJRH-120L2 page dialect (sn8 17100007, Kaisai KHC-12RY3-B, #272).
+
+Real reply frames captured on one unit through the iLetComfort (Dollin) cloud
+on 2026-11-30 16:23 UTC with the compressor running, plus an older page-0x2010
+frame (2026-11-29) with Zone 1 heating off. The values were compared with
+controller photos taken at a different time (not a paired capture).
+"""
+
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+from custom_components.iletcomfort.api import (
+    ILetComfortClient,
+    ITSSensors,
+    decode_its_sensors,
+    decode_its_status,
+)
+from custom_components.iletcomfort.c3_frame import extract_c3_body, parse_hex_response
+from custom_components.iletcomfort.cloud import ApiError
+from custom_components.iletcomfort.commands import (
+    SetBoostCommand,
+    SetDhwPowerCommand,
+    SetDhwTargetCommand,
+    SetEcoModeCommand,
+    SetFastDhwCommand,
+    SetHvacModeCommand,
+    SetPowerCommand,
+    SetSilentModeCommand,
+    SetTargetTemperatureCommand,
+    SetZoneCurveCommand,
+    SetZonePowerCommand,
+    SetZoneRunModeCommand,
+    SetZoneTargetCommand,
+)
+from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
+from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
+from custom_components.iletcomfort.protocols import (
+    UNSUPPORTED,
+    ViewContext,
+    WriteContext,
+    WriteRefused,
+    build_snapshot,
+    flatten_status,
+    get_adapter,
+)
+from custom_components.iletcomfort.protocols.kjrh120l2 import (
+    KJRH120L2_PAGE_CONFIG,
+    KJRH120L2_PAGE_ENERGY,
+    KJRH120L2_PAGE_TELEMETRY,
+    KJRH120L2_READ_ONLY,
+    KJRH120L2_WRITES_REFUSED,
+    build_kjrh120l2_page_query,
+    decode_kjrh120l2_sensors,
+    decode_kjrh120l2_status,
+    kjrh120l2_page_matches,
+)
+from custom_components.iletcomfort.protocols.profile import (
+    KJRH120L2_SN8,
+    ModelProfile,
+    resolve_profile,
+)
+
+PAGE_2010_HEATING = (
+    "aa,7c,c3,00,00,00,00,00,00,03,00,20,10,ff,1c,ff,ff,00,ff,ff,01,ff,ff,03,02,"
+    "8a,7f,ff,00,f0,7f,ff,00,ff,00,00,00,00,01,00,00,00,00,00,00,00,01,00,00,00,"
+    "01,01,02,02,8a,01,5e,00,fa,00,32,02,8a,01,5e,00,fa,00,32,01,2c,00,aa,02,58,"
+    "00,c8,00,00,00,01,00,06,ff,01,01,30,00,00,00,00,2f,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,01,00,00,ff,00,ff,ff,00,1a,0b,1e,11,21,ff,00,00,ff,00,f9"
+)
+PAGE_2010_OFF = (
+    "aa,7c,c3,00,00,00,00,00,00,03,00,20,10,ff,1c,ff,ff,00,ff,ff,00,ff,ff,03,02,"
+    "8a,7f,ff,00,f0,7f,ff,00,ff,00,00,00,00,01,00,00,00,00,00,00,00,01,00,00,00,"
+    "01,01,02,02,8a,01,5e,00,fa,00,32,02,8a,01,5e,00,fa,00,32,01,2c,00,aa,02,58,"
+    "00,c8,00,00,00,01,00,06,ff,01,01,30,00,00,00,00,2f,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,01,ff,ce,ff,00,ff,ff,00,1a,0b,1d,07,2f,ff,00,00,ff,00,2a"
+)
+PAGE_2F10 = (
+    "aa,c0,c3,00,00,00,00,00,00,03,00,2f,10,ff,1c,ff,ff,00,ff,ff,2f,02,62,ff,e7,"
+    "00,00,02,ee,02,03,02,19,00,04,00,e2,02,0d,00,00,01,fb,02,b6,00,00,00,00,01,"
+    "4e,00,0a,ff,f1,30,00,b4,7f,ff,7f,ff,00,c5,01,fe,00,00,00,00,00,00,0d,0e,00,"
+    "00,21,d1,00,00,0d,0c,00,00,21,cb,00,00,01,3f,00,00,01,1b,00,00,19,0e,00,00,"
+    "03,75,1c,03,03,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,0d,00,01,0c,00,00,03,75,00,d8,00,00,00,00,00,00,00,00,01,28,00,"
+    "00,01,cc,04,b0,00,01,00,01,01,00,00,00,00,00,00,00,00,00,03,7e,00,00,08,d9,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,35,01,27"
+)
+PAGE_2F12 = (
+    "aa,9b,c3,00,00,00,00,00,00,03,00,2f,12,ff,1c,ff,ff,00,ff,ff,02,00,00,00,00,"
+    "01,e6,01,01,01,44,00,00,00,96,00,0d,35,40,00,0d,33,4c,00,09,c9,78,00,05,19,"
+    "78,00,05,18,b0,00,00,01,03,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,c2"
+)
+# The cloud echo of a query the controller does not answer (1-byte body).
+ECHO = "aa,0b,c3,00,00,00,00,00,00,03,01,2e"
+
+ADAPTER = get_adapter(KJRH120L2_SN8)
+
+
+def _body(frame: str) -> bytes:
+    _body_type, body = extract_c3_body(parse_hex_response(frame))
+    return bytes(body)
+
+
+CONFIG = _body(PAGE_2010_HEATING)
+CONFIG_OFF = _body(PAGE_2010_OFF)
+TELEMETRY = _body(PAGE_2F10)
+ENERGY = _body(PAGE_2F12)
+
+
+def _replies() -> dict[str, str]:
+    return {
+        build_kjrh120l2_page_query(KJRH120L2_PAGE_CONFIG): PAGE_2010_HEATING,
+        build_kjrh120l2_page_query(KJRH120L2_PAGE_TELEMETRY): PAGE_2F10,
+        build_kjrh120l2_page_query(KJRH120L2_PAGE_ENERGY): PAGE_2F12,
+    }
+
+
+def _client() -> ILetComfortClient:
+    return ILetComfortClient(api_base="https://eu.dollin.net")
+
+
+def _state(config: bytes = CONFIG, telemetry: bytes = TELEMETRY):
+    status = decode_kjrh120l2_status(config, ENERGY)
+    sensors = decode_kjrh120l2_sensors(telemetry)
+    return build_snapshot(ADAPTER, status, sensors, {0x01: config})
+
+
+# -- selection and frames ---------------------------------------------------------
+
+
+def test_sn8_selects_the_kjrh120l2_dialect() -> None:
+    assert resolve_profile(KJRH120L2_SN8) is ModelProfile.KJRH120L2
+    assert ADAPTER.profile is ModelProfile.KJRH120L2
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        (0x2010, "aa14c300000000000003002010ff1cffff00ffffdf"),
+        (0x2F10, "aa14c300000000000003002f10ff1cffff00ffffd0"),
+        (0x2F12, "aa14c300000000000003002f12ff1cffff00ffffce"),
+    ],
+)
+def test_page_query_matches_hardware_frame(page: int, expected: str) -> None:
+    assert build_kjrh120l2_page_query(page) == expected
+
+
+def test_page_match_rejects_echo_and_other_pages() -> None:
+    assert kjrh120l2_page_matches(CONFIG, KJRH120L2_PAGE_CONFIG)
+    assert not kjrh120l2_page_matches(CONFIG, KJRH120L2_PAGE_TELEMETRY)
+    assert not kjrh120l2_page_matches(_body(ECHO), KJRH120L2_PAGE_CONFIG)
+    assert not kjrh120l2_page_matches(CONFIG[:12], KJRH120L2_PAGE_CONFIG)
+
+
+# -- decode -----------------------------------------------------------------------
+
+
+def test_status_decode_heating() -> None:
+    status = decode_kjrh120l2_status(CONFIG, ENERGY)
+    assert status.mode == 1
+    assert status.mode_name == "Heat"
+    assert status.error_code == 0
+    assert status.total_kwh == 3342.0
+    assert status.total_thermal_kwh == 8656
+    # 0x2010 has no compressor signal: unknown until the 0x2F10 overlay.
+    assert status.comp_running is None
+    assert status.comp_frq is None
+    page = status.kjrh120l2
+    assert page is not None
+    assert page.zone1_power is True
+    assert page.run_mode == 3
+    assert page.zone1_target == 65.0
+    assert page.zone2_target is None  # 0x7fff
+    assert page.room_target == 24.0
+    assert page.dhw_target is None  # 0x7fff
+    assert page.dhw_capable is False
+    assert (page.zone1_heat_min, page.zone1_heat_max) == (35.0, 65.0)
+    assert (page.zone1_cool_min, page.zone1_cool_max) == (5.0, 25.0)
+    assert (page.room_min, page.room_max) == (17.0, 30.0)
+    assert (page.dhw_min, page.dhw_max) == (20.0, 60.0)
+    assert page.energy_page == ENERGY.hex()
+
+
+def test_status_decode_zone1_off() -> None:
+    status = decode_kjrh120l2_status(CONFIG_OFF, ENERGY)
+    assert status.mode == 0
+    assert status.mode_name == "Off"
+    assert status.kjrh120l2 is not None
+    assert status.kjrh120l2.zone1_power is False
+    assert status.kjrh120l2.zone1_target == 65.0
+
+
+@pytest.mark.parametrize(
+    ("run_mode", "mode", "name"),
+    [(3, 1, "Heat"), (2, 2, "Cool"), (1, 3, "Auto")],
+)
+def test_status_decode_run_modes(run_mode: int, mode: int, name: str) -> None:
+    config = bytearray(CONFIG)
+    config[13] = run_mode
+    status = decode_kjrh120l2_status(bytes(config), ENERGY)
+    assert (status.mode, status.mode_name) == (mode, name)
+
+
+def test_status_decode_unknown_run_mode_is_conservative() -> None:
+    config = bytearray(CONFIG)
+    config[13] = 0x07
+    status = decode_kjrh120l2_status(bytes(config), ENERGY)
+    assert status.mode == 0
+    assert status.mode_name == "Unknown(7)"
+
+
+@pytest.mark.parametrize("raw", [b"\x00\x00\x00\x00", b"\xff\xff\xff\xff"])
+def test_energy_sentinels_stay_unknown(raw: bytes) -> None:
+    energy = bytearray(ENERGY)
+    energy[25:29] = raw
+    energy[37:41] = raw
+    status = decode_kjrh120l2_status(CONFIG, bytes(energy))
+    assert status.total_kwh is None
+    assert status.total_thermal_kwh is None
+
+
+def test_sensors_decode() -> None:
+    sensors = decode_kjrh120l2_sensors(TELEMETRY)
+    assert sensors.raw_body == TELEMETRY
+    assert sensors.t3_temp == -2.5
+    assert sensors.t4_temp == 0.0
+    assert sensors.twin_temp == 51.5
+    assert sensors.twout_temp == 53.7
+    assert sensors.odu_current == 4.0
+    assert sensors.odu_voltage == 226
+    assert sensors.water_flow == 197
+    assert sensors.dc_voltage == 460
+    assert sensors.dc_current == 12
+    # Different probes on this controller: never relabelled (unknown).
+    assert sensors.th_temp is None
+    assert sensors.tp_temp is None
+    assert sensors.tf_temp is None
+    assert sensors.t2_temp is None
+
+
+def test_unused_temperature_marker_stays_unknown() -> None:
+    telemetry = bytearray(TELEMETRY)
+    telemetry[13:15] = b"\x7f\xff"
+    telemetry[15:17] = b"\x80\x00"
+    sensors = decode_kjrh120l2_sensors(bytes(telemetry))
+    assert sensors.t3_temp is None
+    assert sensors.t4_temp is None
+
+
+# -- client reads -------------------------------------------------------------------
+
+
+def test_client_queries_route_to_page_reads() -> None:
+    client = _client()
+    replies = _replies()
+    with patch.object(
+        client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
+    ) as send:
+        status = client.query_status("APPL1", sn8=KJRH120L2_SN8)
+        sensors = client.query_sensors("APPL1", sn8=KJRH120L2_SN8)
+    assert status.raw_body == CONFIG
+    assert status.total_kwh == 3342.0
+    assert sensors.raw_body == TELEMETRY
+    sent = [call.args[1] for call in send.call_args_list]
+    assert sent == [
+        build_kjrh120l2_page_query(0x2010),
+        build_kjrh120l2_page_query(0x2F12),
+        build_kjrh120l2_page_query(0x2F10),
+    ]
+
+
+@pytest.mark.parametrize("method", ["query_status", "query_sensors"])
+def test_echoed_page_query_raises(method: str) -> None:
+    client = _client()
+    with patch.object(client, "send_hex_command", return_value=ECHO), pytest.raises(
+        ApiError
+    ):
+        getattr(client, method)("APPL1", sn8=KJRH120L2_SN8)
+
+
+def test_echoed_energy_page_keeps_configuration() -> None:
+    """A 0x2F12 echo leaves energy unknown; the 0x2010 state is still read."""
+    client = _client()
+    replies = {
+        build_kjrh120l2_page_query(0x2010): PAGE_2010_HEATING,
+        build_kjrh120l2_page_query(0x2F12): ECHO,
+    }
+    with patch.object(
+        client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
+    ):
+        status = client.query_status("APPL1", sn8=KJRH120L2_SN8)
+    assert status.mode_name == "Heat"
+    assert status.kjrh120l2 is not None
+    assert status.kjrh120l2.zone1_target == 65.0
+    assert status.kjrh120l2.energy_page is None
+    assert status.total_kwh is None
+    assert status.total_thermal_kwh is None
+
+
+# -- snapshot projections --------------------------------------------------------
+
+
+def test_snapshot_projects_page_telemetry() -> None:
+    state = _state()
+    assert state.compressor_frequency == 47
+    assert state.compressor_running is True
+    assert state.high_pressure == 3340
+    assert state.compressor_run_hours == 885
+    assert state.exv_opening == 216
+    assert state.water_flow_m3h == 1.97
+    assert state.dc_bus_voltage == 460
+    assert state.dc_current == 12
+    assert state.total_energy_kwh == 3342.0
+    assert state.total_thermal_energy_kwh == 8656
+    assert state.water_inlet_temp == 51.5
+    assert state.water_outlet_temp == 53.7
+    assert state.outdoor_temp == 0.0
+    assert state.condenser_temp == -2.5
+    assert state.climate_current_temperature == 53.7
+    assert state.dhw_tank_temp is None
+    assert state.error_code == 0
+    assert state.variant == "kjrh120l2"
+    # Snapshot building is idempotent (the push path rebuilds on it).
+    again = build_snapshot(ADAPTER, state.status, state.sensors, state.raw_frames)
+    assert again.status == state.status
+
+
+def test_compressor_stopped_reads_off() -> None:
+    telemetry = bytearray(TELEMETRY)
+    telemetry[10] = 0
+    state = _state(telemetry=bytes(telemetry))
+    assert state.compressor_frequency == 0
+    assert state.compressor_running is False
+
+
+def test_run_hours_sentinels_stay_unknown() -> None:
+    for raw in (b"\x00\x00\x00\x00", b"\xff\xff\xff\xff"):
+        telemetry = bytearray(TELEMETRY)
+        telemetry[88:92] = raw
+        assert _state(telemetry=bytes(telemetry)).compressor_run_hours is None
+
+
+def test_climate_current_temperature_falls_back_to_inlet() -> None:
+    assert ADAPTER.climate_current_temperature(ITSSensors(twin_temp=40.0)) == 40.0
+    assert ADAPTER.climate_current_temperature(None) is None
+
+
+def test_overlay_ignores_a_non_page_sensors_body() -> None:
+    status = decode_kjrh120l2_status(CONFIG, ENERGY)
+    sensors = ITSSensors(raw_body=b"\x02" + bytes(60))
+    state = build_snapshot(ADAPTER, status, sensors, {0x01: CONFIG})
+    assert state.compressor_frequency is None
+    assert state.compressor_running is None
+    assert state.exv_opening is None
+
+
+def test_extended_telemetry_stays_gated_on_other_dialects() -> None:
+    # The same raw fields on a STANDARD snapshot stay unknown (no 0x10 frame).
+    standard = get_adapter(None)
+    status = decode_its_status(bytearray(CONFIG))
+    status.exv_drg = 10
+    status.total_thermal_kwh = 5
+    sensors = decode_its_sensors(bytearray(b"\x02" + bytes(60)))
+    sensors.water_flow = 100
+    sensors.dc_voltage = 300
+    sensors.dc_current = 3
+    state = build_snapshot(standard, status, sensors, {})
+    assert state.exv_opening is None
+    assert state.water_flow_m3h is None
+    assert state.dc_bus_voltage is None
+    assert state.dc_current is None
+    assert state.total_thermal_energy_kwh is None
+
+
+def test_flags() -> None:
+    assert ADAPTER.polls_extended_telemetry is True
+    assert ADAPTER.periodic_status_push is False
+    assert ADAPTER.accepts_status_push is False
+    assert ADAPTER.accepts_energy_notify is False
+    assert ADAPTER.offers_c3_basic_control is False
+    assert ADAPTER.latches_zone1_capability is False
+    assert ADAPTER.optional_probes(_state().status, {}) == ()
+
+
+def test_diagnostics_flatten_keeps_the_page_struct() -> None:
+    flat = flatten_status(_state().status)
+    assert flat["kjrh120l2"]["zone1_target"] == 65.0
+    assert flat["kjrh120l2"]["energy_page"] == ENERGY.hex()
+
+
+# -- views -----------------------------------------------------------------------
+
+
+def test_climate_view_is_a_read_only_zone1_card() -> None:
+    view = ADAPTER.climate_view(_state().status, ViewContext())
+    assert view.hvac_mode == "heat"
+    assert view.hvac_modes == ("off", "heat")
+    assert view.target_temperature == 65.0
+    assert (view.min_temp, view.max_temp) == (35.0, 65.0)
+    # Shown like the read-only ATW card (target visible); every write is refused
+    # by ``read_only_reason`` before anything is sent.
+    assert view.supports_target_temperature is True
+    assert view.read_only_reason == KJRH120L2_READ_ONLY
+
+
+def test_climate_view_zone1_off() -> None:
+    view = ADAPTER.climate_view(_state(config=CONFIG_OFF).status, ViewContext())
+    assert view.hvac_mode == "off"
+    assert view.target_temperature == 65.0
+
+
+def test_climate_view_cool_uses_cool_limits() -> None:
+    config = bytearray(CONFIG)
+    config[13] = 2
+    config[14:16] = (180).to_bytes(2, "big")
+    view = ADAPTER.climate_view(decode_kjrh120l2_status(bytes(config), ENERGY), ViewContext())
+    assert view.hvac_mode == "cool"
+    assert view.hvac_modes == ("off", "heat", "cool")
+    assert view.target_temperature == 18.0
+    assert (view.min_temp, view.max_temp) == (5.0, 25.0)
+
+
+def test_climate_view_without_status_uses_fallback_range() -> None:
+    view = ADAPTER.climate_view(None, ViewContext())
+    assert view.target_temperature is None
+    assert (view.min_temp, view.max_temp) == (35.0, 65.0)
+
+
+def test_climate_view_unknown_target_is_not_zero() -> None:
+    config = bytearray(CONFIG)
+    config[14:16] = b"\x7f\xff"
+    view = ADAPTER.climate_view(decode_kjrh120l2_status(bytes(config), ENERGY), ViewContext())
+    assert view.target_temperature is None
+
+
+def test_invalid_limits_fall_back() -> None:
+    config = bytearray(CONFIG)
+    config[43:47] = b"\xff\xff\xff\xff"
+    status = decode_kjrh120l2_status(bytes(config), ENERGY)
+    assert ADAPTER.climate_temp_bounds(status, None) == (35.0, 65.0)
+
+
+def test_no_optional_entities() -> None:
+    caps = ADAPTER.entity_capabilities(_state().status, ViewContext())
+    for name in (
+        "boost",
+        "mute",
+        "zone2_climate",
+        "dhw_water_heater",
+        "c3_controls",
+        "zone2_curve",
+        "fast_dhw",
+        "kjrh120l_zone1",
+        "push_operation",
+    ):
+        assert getattr(caps, name) == UNSUPPORTED, name
+    zone2 = ADAPTER.zone2_climate_view(_state().status, ViewContext())
+    assert zone2.available is False
+    assert ADAPTER.dhw_target_temp(_state().status) is None
+
+
+# -- writes ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        SetPowerCommand(True),
+        SetHvacModeCommand("heat"),
+        SetTargetTemperatureCommand(40),
+        SetDhwTargetCommand(50),
+        SetBoostCommand(True),
+        SetSilentModeCommand(level=1),
+        SetZonePowerCommand(1, True),
+        SetZoneTargetCommand(1, 40),
+        SetZoneRunModeCommand(zone=1, mode="cool"),
+        SetZoneCurveCommand(1, True),
+        SetDhwPowerCommand(True),
+        SetEcoModeCommand(True),
+        SetFastDhwCommand(True),
+    ],
+)
+def test_every_write_is_refused(command) -> None:
+    with pytest.raises(WriteRefused, match="KJRH-120L2"):
+        ADAPTER.plan_write(command, WriteContext(status=_state().status))
+    assert "#272" in KJRH120L2_WRITES_REFUSED
+
+
+# -- push ------------------------------------------------------------------------
+
+
+def test_status_push_keeps_the_page_state() -> None:
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8=KJRH120L2_SN8
+    )
+    cached = _state()
+    transition, decoded = sm.on_push_status(
+        decode_its_status(bytearray(b"\x01")),
+        sn8=KJRH120L2_SN8,
+        now=1.0,
+        cached_state=cached,
+    )
+    assert transition.publish_state is False
+    assert transition.state is None
+    assert decoded is cached.status
+
+
+# -- Home Assistant setup ----------------------------------------------------------
+
+
+async def test_setup_exposes_read_only_page_entities(hass) -> None:
+    import json
+    from unittest.mock import AsyncMock
+
+    from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.iletcomfort.const import (
+        CONF_APPLIANCE_CODE,
+        CONF_REGION,
+        DOMAIN,
+        REGION_US,
+    )
+    from custom_components.iletcomfort.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch(
+            "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+        ),
+    ):
+        client = cls.return_value
+        client.load_token.return_value = True
+        client.list_appliances.return_value = [
+            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8}
+        ]
+        client.query_status.return_value = decode_kjrh120l2_status(CONFIG, ENERGY)
+        client.query_sensors.return_value = decode_kjrh120l2_sensors(TELEMETRY)
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id="user@example.com:APPL1",
+            data={
+                CONF_EMAIL: "user@example.com",
+                CONF_PASSWORD: "secret",
+                CONF_APPLIANCE_CODE: "APPL1",
+                CONF_REGION: REGION_US,
+            },
+            version=2,
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        registry = er.async_get(hass)
+        climate_id = registry.async_get_entity_id("climate", DOMAIN, "APPL1_climate")
+        assert climate_id is not None
+        climate = hass.states.get(climate_id)
+        assert climate.state == "heat"
+        assert climate.attributes["temperature"] == 65.0
+        assert climate.attributes["current_temperature"] == 53.7
+        assert registry.async_get_entity_id("switch", DOMAIN, "APPL1_boost") is None
+        assert registry.async_get_entity_id("select", DOMAIN, "APPL1_mute") is None
+
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        assert coordinator.data.compressor_frequency == 47
+        assert coordinator.data.raw_frames == {0x01: CONFIG}
+        client.send_hex_command.assert_not_called()
+
+        diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+        payload = json.loads(json.dumps(diagnostics))
+        assert payload["protocol"]["resolved_profile"] == "kjrh120l2"
+        assert payload["status"]["kjrh120l2"]["energy_page"] == ENERGY.hex()
+        assert payload["sensors"]["raw_body"].startswith("00,2f,10")
+
+
+async def test_climate_service_is_refused_without_sending(hass) -> None:
+    from unittest.mock import AsyncMock
+
+    from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+    from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.iletcomfort.const import (
+        CONF_APPLIANCE_CODE,
+        CONF_REGION,
+        DOMAIN,
+        REGION_US,
+    )
+
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch(
+            "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+        ),
+    ):
+        client = cls.return_value
+        client.load_token.return_value = True
+        client.list_appliances.return_value = [
+            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8}
+        ]
+        client.query_status.return_value = decode_kjrh120l2_status(CONFIG, ENERGY)
+        client.query_sensors.return_value = decode_kjrh120l2_sensors(TELEMETRY)
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id="user@example.com:APPL1",
+            data={
+                CONF_EMAIL: "user@example.com",
+                CONF_PASSWORD: "secret",
+                CONF_APPLIANCE_CODE: "APPL1",
+                CONF_REGION: REGION_US,
+            },
+            version=2,
+        )
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        climate_id = er.async_get(hass).async_get_entity_id(
+            "climate", DOMAIN, "APPL1_climate"
+        )
+        with pytest.raises(HomeAssistantError, match="KJRH-120L2"):
+            await hass.services.async_call(
+                "climate",
+                "set_temperature",
+                {"entity_id": climate_id, "temperature": 50},
+                blocking=True,
+            )
+        client.send_hex_command.assert_not_called()

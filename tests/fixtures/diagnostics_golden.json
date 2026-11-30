@@ -126,6 +126,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,01,02,50,6e,37,5a,37,14,26,37,25,28,00,00,00,00,4b,28,3a,37,00,26,37,00,3a,00,00,00,00,00,00,00,00,00,00,01,e0,00,00,00,00,02,00,00,00,03,52,00,00,00"
   },
   "sensors": {
@@ -367,6 +368,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,01,02,50,6e,37,5a,37,14,26,37,25,28,00,00,00,00,4b,28,3a,37,00,26,37,00,3a,00,00,00,00,00,00,00,00,00,00,01,e0,00,00,00,00,02,00,00,00,03,52,00,00,00"
   },
   "sensors": {
@@ -608,6 +610,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,4b,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23"
   },
   "sensors": {
@@ -848,6 +851,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,4b,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23,23"
   },
   "sensors": {
@@ -1088,6 +1092,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,01,00,45,4b,2d,3f,37,0f,23,37,25,28,c0,00,00,80,23,2d,3f,37,00,23,37,00,3f,00,00,00,00,00,00,01,2c,00,00,00,68,0a,96,04,06,00,27,00,00,00,a8,00,00,01"
   },
   "sensors": {
@@ -1329,6 +1334,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,01,00,45,4b,2d,3f,37,0f,23,37,25,28,c0,00,00,80,23,2d,3f,37,00,23,37,00,3f,00,00,00,00,00,00,01,2c,00,00,00,68,0a,96,04,06,00,27,00,00,00,a8,00,00,01"
   },
   "sensors": {
@@ -1609,6 +1615,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,00,77,91,03,03,32,1e,36,26,41,23,19,05,37,19,19,05,3c,22,3c,14,29,00,80"
   },
   "sensors": {
@@ -1876,6 +1883,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,00,77,91,03,03,32,1e,36,26,41,23,19,05,37,19,19,05,3c,22,3c,14,29,00,80"
   },
   "sensors": {
@@ -2145,6 +2153,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,09,73,90,03,03,28,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,19,00,e0,05,00"
   },
   "sensors": null,
@@ -2342,6 +2351,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,09,73,90,03,03,28,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,19,00,e0,05,00"
   },
   "sensors": null,
@@ -2539,6 +2549,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,09,73,92,03,03,28,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,19,00,e0,05,00"
   },
   "sensors": null,
@@ -2736,6 +2747,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,09,73,92,03,03,28,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,19,00,e0,05,00"
   },
   "sensors": null,
@@ -2931,6 +2943,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,05,15,a0,03,03,1c,1e,2c,30,37,19,19,05,37,19,19,05,3c,22,3c,14,28,00,e0,03,03"
   },
   "sensors": {
@@ -3235,6 +3248,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,05,15,a0,03,03,1c,1e,2c,30,37,19,19,05,37,19,19,05,3c,22,3c,14,28,00,e0,03,03"
   },
   "sensors": {
@@ -3541,6 +3555,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,15,a0,03,03,1c,1e,2c,30,37,19,19,05,37,19,19,05,3c,22,3c,14,2c,00,e0,06,01"
   },
   "sensors": {
@@ -3847,6 +3862,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,15,a0,03,03,1c,1e,2c,30,37,19,19,05,37,19,19,05,3c,22,3c,14,2c,00,e0,06,01"
   },
   "sensors": {
@@ -4150,6 +4166,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,01,75,90,03,03,2f,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,41,00,00"
   },
   "sensors": null,
@@ -4344,6 +4361,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,01,75,90,03,03,2f,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,41,00,00"
   },
   "sensors": null,
@@ -4539,6 +4557,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,01,75,90,03,03,2f,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,41,45,00"
   },
   "sensors": null,
@@ -4734,6 +4753,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,01,75,90,03,03,2f,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,41,45,00"
   },
   "sensors": null,
@@ -4929,6 +4949,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,09,05,11,03,03,32,28,3c,3c,41,23,19,05,41,23,19,05,3c,22,3c,14,25,00,80"
   },
   "sensors": {
@@ -5196,6 +5217,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,09,05,11,03,03,32,28,3c,3c,41,23,19,05,41,23,19,05,3c,22,3c,14,25,00,80"
   },
   "sensors": {
@@ -5462,6 +5484,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,07,68,03,03,1e,28,32,3a,37,19,19,05,41,23,19,05,3c,22,3c,14,2e,00,80"
   },
   "sensors": null,
@@ -5656,6 +5679,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,07,68,03,03,1e,28,32,3a,37,19,19,05,41,23,19,05,3c,22,3c,14,2e,00,80"
   },
   "sensors": null,
@@ -5851,6 +5875,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,00,73,90,03,03,23,1e,31,78,3c,23,19,05,37,19,19,05,3c,22,3c,28,f1,00,00"
   },
   "sensors": {
@@ -6118,6 +6143,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,00,73,90,03,03,23,1e,31,78,3c,23,19,05,37,19,19,05,3c,22,3c,28,f1,00,00"
   },
   "sensors": {
@@ -6385,6 +6411,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,1f,3f,00,03,03,23,19,2c,30,37,19,19,05,37,19,19,05,3c,22,3c,14,2c,00,80"
   },
   "sensors": {
@@ -6652,6 +6679,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,1f,3f,00,03,03,23,19,2c,30,37,19,19,05,37,19,19,05,3c,22,3c,14,2c,00,80"
   },
   "sensors": {
@@ -6919,6 +6947,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,05,17,a0,03,03,21,1e,31,30,37,19,19,05,37,19,19,05,3c,22,3c,14,31,00,80"
   },
   "sensors": {
@@ -7186,6 +7215,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,05,17,a0,03,03,21,1e,31,30,37,19,19,05,37,19,19,05,3c,22,3c,14,31,00,80"
   },
   "sensors": {
@@ -7455,6 +7485,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,15,a0,03,03,21,1e,32,30,37,19,19,05,37,19,19,05,3c,22,3c,14,2e,00,60,04,03"
   },
   "sensors": {
@@ -7761,6 +7792,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,15,a0,03,03,21,1e,32,30,37,19,19,05,37,19,19,05,3c,22,3c,14,2e,00,60,04,03"
   },
   "sensors": {
@@ -8065,6 +8097,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,17,a1,03,03,21,1e,28,30,37,19,19,05,37,19,19,05,3c,22,3c,14,27,00,60,05,00"
   },
   "sensors": {
@@ -8369,6 +8402,7 @@
     "hmi_energy_analysis": true,
     "sys_energy_analysis": true
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,17,a1,03,03,21,1e,28,30,37,19,19,05,37,19,19,05,3c,22,3c,14,27,00,60,05,00"
   },
   "sensors": {
@@ -8673,6 +8707,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,15,90,03,03,28,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,32,00,80"
   },
   "sensors": {
@@ -8940,6 +8975,7 @@
     "hmi_energy_analysis": false,
     "sys_energy_analysis": false
    },
+   "kjrh120l2": null,
    "raw_body": "01,0d,15,90,03,03,28,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,32,00,80"
   },
   "sensors": {
@@ -9168,6 +9204,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,fe,00,00,00,42,00,56,01,01,00,03,32,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,06,03,01,01,ce,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0b,0f,0a,17,00,00,00,00,00,ff"
   },
   "sensors": {
@@ -9457,6 +9494,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,fe,00,00,00,42,00,56,01,01,00,03,32,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,06,03,01,01,ce,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0b,0f,0a,17,00,00,00,00,00,ff"
   },
   "sensors": {
@@ -9746,6 +9784,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,fe,00,00,00,41,00,55,01,01,01,03,32,1e,30,28,00,00,00,00,00,00,01,01,01,00,00,00,00,00,01,00,00,00,01,02,02,4b,23,19,05,37,19,19,05,3c,22,46,14,ee,00,01,01,06,03,01,01,d0,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0b,0c,0d,35,00,00,00,00,ff"
   },
   "sensors": {
@@ -9986,6 +10025,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,fe,00,00,00,41,00,55,01,01,01,03,32,1e,30,28,00,00,00,00,00,00,01,01,01,00,00,00,00,00,01,00,00,00,01,02,02,4b,23,19,05,37,19,19,05,3c,22,46,14,ee,00,01,01,06,03,01,01,d0,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0b,0c,0d,35,00,00,00,00,ff"
   },
   "sensors": {
@@ -10226,6 +10266,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,fe,00,00,00,41,00,55,00,00,01,03,25,1e,30,23,00,00,00,00,00,00,01,01,01,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,37,19,19,05,3c,22,46,14,f0,00,01,01,06,03,01,01,cc,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0b,12,08,39,00,00,00,00,ff"
   },
   "sensors": {
@@ -10466,6 +10507,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,fe,00,00,00,41,00,55,00,00,01,03,25,1e,30,23,00,00,00,00,00,00,01,01,01,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,37,19,19,05,3c,22,46,14,f0,00,01,01,06,03,01,01,cc,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0b,12,08,39,00,00,00,00,ff"
   },
   "sensors": {
@@ -10706,6 +10748,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,fe,00,00,00,42,00,56,00,00,00,03,41,1e,30,3c,00,00,00,00,00,00,01,00,01,00,00,00,01,00,00,00,00,00,01,02,02,4b,23,19,05,37,19,19,05,3c,22,46,14,13,00,01,01,02,03,01,01,e7,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,17,07,14,0f,20,00,00,00,00,00,ff"
   },
   "sensors": {
@@ -10946,6 +10989,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,fe,00,00,00,42,00,56,00,00,00,03,41,1e,30,3c,00,00,00,00,00,00,01,00,01,00,00,00,01,00,00,00,00,00,01,02,02,4b,23,19,05,37,19,19,05,3c,22,46,14,13,00,01,01,02,03,01,01,e7,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,17,07,14,0f,20,00,00,00,00,00,ff"
   },
   "sensors": {
@@ -11186,6 +11230,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,01,01,42,4b,2d,3f,37,0f,23,37,25,28,c0,00,00,80,23,2d,3f,37,00,23,37,00,3f,00,00,00,00,00,00,01,c2,00,00,01,00,0a,dc,04,e2,00,33,00,00,00,16,00,00,01"
   },
   "sensors": {
@@ -11427,6 +11472,7 @@
    "atw_dhw_active": null,
    "atw_tbh_running": null,
    "c3_basic": null,
+   "kjrh120l2": null,
    "raw_body": "01,01,01,42,4b,2d,3f,37,0f,23,37,25,28,c0,00,00,80,23,2d,3f,37,00,23,37,00,3f,00,00,00,00,00,00,01,c2,00,00,01,00,0a,dc,04,e2,00,33,00,00,00,16,00,00,01"
   },
   "sensors": {

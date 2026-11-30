@@ -169,14 +169,15 @@ diagnostics file exists. Never log the serial itself.
   profile yet. Caveat: `sn8` is assumed model-level (shared across units of a model); only ever confirmed
   on one unit per model so far. Do not select or extend a profile from `sn8` alone without corroborating
   frame evidence.
-- `17100007` (`KJRH-120L2`) is a known C3 catalogue model code with no hardware reports or validated
-  decode profile yet. It is intentionally absent from `_SN8_PROFILES` and defaults to STANDARD.
+- `17100007` (`KJRH-120L2`) selects the read-only KJRH-120L2 **page** dialect (#272; see the
+  "KJRH-120L2 page dialect" section below). It answers no C3 subtype query.
 - **Callers never branch on `ModelProfile` (#110).** Outside `protocols/`, code asks the adapter: reads
   (`decode_status`/`decode_sensors`, `build_snapshot` → `apply_overlays`), writes (`plan_write`),
   entity projections (`entity_capabilities`, `climate_view`), which optional subtypes to query
   (`optional_probes` → `OptionalProbe` specs; the coordinator keeps `ProbeState`, session-disable and
   transient fallback), and capability flags (`accepts_energy_notify`, `offers_c3_basic_control`,
-  `latches_zone1_capability` + `observed_zone1`, `periodic_status_push`, `sensors_placeholder`).
+  `latches_zone1_capability` + `observed_zone1`, `periodic_status_push`, `accepts_status_push`,
+  `polls_extended_telemetry`, `sensors_placeholder`).
   Only `diagnostics.py` and `protocols.dialect_label` (for the INFO model log) read `adapter.profile.value`, as an output label. Need a new model-specific
   decision? Add an adapter method or flag (named for the behaviour, not the model) to
   `ProtocolAdapter` (`protocols/base.py`) and implement it in every dialect.
@@ -427,13 +428,60 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   `[85..88]` energy u32 /100 kWh. Table 100 reports the 38–70 °C DHW range.
 - **Reads are declarative (`ReadPlan`):** `ProtocolAdapter.plan_status_read` / `plan_sensors_read`
   (pure/sans-I/O, mirrored after `WritePlan`) return table 500+1000 and 1000+900 read plans for
-  KJR-86T3 and standard subtype 0x01/0x02 read plans for every other dialect.
+  KJR-86T3, page 0x2010+0x2F12 and 0x2F10 read plans for KJRH-120L2, and standard subtype 0x01/0x02
+  read plans for every other dialect.
 - **Writes:** message type `0x02`, body `00 <table> ff ff 83 ff 00` + data; a field read at reply
   body[k] is written at body[k−4], `0xff` leaves a byte unchanged, and the body keeps the table length
   (a 35-byte table-500 write is echoed). The device replies with the updated table; an **echo of the
   command means rejected** (`WritePlan.verify`). Validated: DHW setpoint and silence (table 500).
   Power at `[13]` is not applied through table 500, and SG-ready accepted 0 but refused 1, so power,
   mode, boost and SG are refused before sending. Silent Mode is single-level (Level 2 refused).
+- Known gap: `accepts_status_push` is True for this dialect, so a pushed `0x01` frame would replace the
+  table status. No `0x01` push has been seen from this controller.
+
+### KJRH-120L2 page dialect (`sn8 17100007`, Kaisai KHC-12RY3-B, #272) — read-only, one unit
+- The controller echoes the C3 `0x01` query (1-byte body `aa,0b,c3,…,03,01,2e`), so STANDARD setup
+  failed. It answers **page** queries through the same `send_hex_command`: message type `0x03`,
+  body `00 <page u16 BE> ff 1c ff ff 00 ff ff` (`build_kjrh120l2_page_query`). Reply body
+  (frame[10:-1]): `00 <page u16 BE>`, then the page data. A reply shorter than 20 bytes or for another
+  page is an `ApiError`. Values are big-endian: temperatures i16 ×10 (`7fff`/`8000` = unused), other
+  u16 `ffff` = unused, u32 counters `0`/`ffffffff` = unknown (`None`, never 0).
+- Reads: `plan_status_read` = pages `0x2010` + `0x2F12`, `plan_sensors_read` = page `0x2F10`.
+  Page `0x2F12` is optional: an echo or a reply for another page leaves both energy counters
+  `None` and the status is still decoded from `0x2010`. A cloud `ApiError` from
+  `send_hex_command` (for example `1214`) still stops the whole status read.
+  In phone app mode the values come from the setup read only (no usable push).
+  `apply_overlays` copies the `0x2F10` status fields (compressor, pressure, EXV, run hours) into the
+  status. When the sensors query fails, the cached `0x2F10` page gives those values.
+- `0x2010` (configuration): `[10]` Zone-1 power, `[13]` run mode (midea-local C3: 1 auto, 2 cool,
+  3 heat; only heat seen), `[14..15]` Zone-1 water target. Power off → status mode 0; on → heat 1,
+  cool 2, auto 3 (the legacy view shows auto as off); another run mode → 0 `Unknown(<n>)`.
+  For diagnostics only (`ITSStatus.kjrh120l2`, `Kjrh120l2Status`): `[16..17]` Zone-2, `[18..19]` room
+  and `[20..21]` DHW targets, `[30]` DHW capability, u16 ×10 limits `[43..50]` Zone-1 heat max/min and
+  cool max/min, `[59..62]` room max/min, `[63..66]` DHW max/min, and the raw `0x2F12` body as hex.
+- `0x2F10` (telemetry): `[10]` compressor Hz (`comp_running = comp_frq > 0`), `[13]` T3, `[15]` T4,
+  `[19]` water inlet, `[21]` water outlet, `[23]` ODU current A, `[25]` ODU voltage V, `[39]` high
+  pressure ×10 = kPa, `[52]` water flow (/100 m³/h), `[88..91]` compressor run hours, `[127]` EXV steps,
+  `[141]` DC bus V, `[143]` DC current /100 A.
+- `0x2F12` (energy): `[25..28]` produced thermal energy and `[37..40]` consumed electrical energy,
+  u32 /100 kWh.
+- Not mapped: `0x2F10` Tp (discharge, `[17]`), Th (suction, `[43]`), TF (`[46]`), buffer tank (`[137]`),
+  fans, pump hours and pump PWM. The integration's `tp_temp`/`tf_temp`/`th_temp` mean plate HX,
+  refrigerant and DHW tank, which are different sensors, so they stay `None`. The `0x2F12`
+  instantaneous power and capacity are not mapped. Page `0x2F17` is not read. No error-code location
+  is known, so `error_code` is 0 (KJR-86T3 precedent).
+- Evidence limit: one unit, captured 2026-11-30 with the compressor running (plus a 2026-11-29 `0x2010`
+  frame with Zone 1 off). The values were compared with controller photos taken at a different time;
+  that is **not** a paired capture.
+- Flags: `periodic_status_push = False`, `accepts_status_push = False` (a pushed `0x01` frame does not
+  change the polled state), `polls_extended_telemetry = True` (`HeatPumpState` then publishes EXV, water
+  flow, DC bus and thermal energy, which are otherwise ATW `0x10` only). No optional entities; the
+  climate is a read-only Zone-1 card (target from `[14..15]`, bounds from the decoded limits, fallback
+  35–65 °C; current temperature = water outlet, then inlet).
+- Writes: a sparse TLV on page `0x2010` (from midea-local #898) is **not validated**. `plan_write`
+  refuses every command (`KJRH120L2_WRITES_REFUSED`).
+- Not in `tests/corpus/`: the corpus decodes `0x01` frames, which cannot express page reads (same
+  choice as KJR-86T3). The real frames are pinned in `tests/test_kjrh120l2.py`.
 
 ### AQUAPURA profile (`sn8 171000AU`, AQS Energie split HPWH, #12; discriminator collision under audit)
 - The real water/tank temp is in `status.box_bottom_temp` (status byte[17], offset-decoded → e.g. 40 °C).
@@ -651,14 +699,14 @@ counter guard until a log line shows the cause.
 
 | File | Responsibility |
 |------|----------------|
-| `api.py` | `ILetComfortClient` (login, `list_appliances`, `send_hex_command`, `query_status`/`query_sensors`); frame build/parse (`build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`); decoders `decode_its_status`/`decode_its_sensors` + dataclasses `ITSStatus`/`ITSSensors`; `_temp_offset`; `AuthError`/`ApiError`. Dialect-specific status lives in typed sub-structs (#236): `ITSStatus.kjrh120l` (`Kjrh120lStatus`), `ITSStatus.atw` (`AtwFeatureStatus`, Silent/ECO) and `ITSStatus.c3_basic`; diagnostics and the corpus flatten them back to `kjrh120l_*` / `atw_*` keys via `protocols.flatten_status`. |
+| `api.py` | `ILetComfortClient` (login, `list_appliances`, `send_hex_command`, `query_status`/`query_sensors`); frame build/parse (`build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`); decoders `decode_its_status`/`decode_its_sensors` + dataclasses `ITSStatus`/`ITSSensors`; `_temp_offset`; `AuthError`/`ApiError`. Dialect-specific status lives in typed sub-structs (#236): `ITSStatus.kjrh120l` (`Kjrh120lStatus`), `ITSStatus.atw` (`AtwFeatureStatus`, Silent/ECO), `ITSStatus.c3_basic` and `ITSStatus.kjrh120l2` (`Kjrh120l2Status`, KJRH-120L2 page fields, nested like `c3_basic`); diagnostics and the corpus flatten them back to `kjrh120l_*` / `atw_*` keys via `protocols.flatten_status`. |
 | `error_codes.py` | Vendor C3 numeric `error_code` → panel code + description table; `sensor.py` exposes known entries as attributes while preserving the numeric sensor state. |
 | `energy_cloud.py` | Signed client for the vendor energy-statistics service (#277). Imports no Home Assistant code (only stdlib, `requests`, `cloud`, `session`, `const`; `cloud` also needs `cryptography`), so dev scripts can load it. Pure core: `EnergyQuery` (the six calls, validated `datetime.date` / `EnergyPeriod` params), `build_request`, `build_headers` (v1 headers from `cloud.build_v1_headers`, signed with `cloud.sign_v1` and the app key, plus `accessToken`), `parse_envelope`. Blocking transport `EnergyCloudClient(session, region, token_provider)`: one pass over the region hosts, next host only on `3114016` or a connection error/timeout, keeps the host that worked; `allow_redirects=False`, streamed body capped at 5 MiB. Returns the raw `data`. `EnergyAuthError` is a `session.AuthError` (`14005`/`12001` or no token); other errors: `EnergySignatureError` (`3014`), `EnergyTokenMissingError` (`3010`), `EnergyRegionError`, `EnergyApiError`, `EnergyResponseError`, `EnergyTransportError`. Never logs the token, signature, serial or values. Used by `energy_sync.py` (#278). |
 | `scripts/fetch_plugin.py` | **Dev tool, not shipped** — fetches the vendor per-model plugin bundle (`0xC3` = Weex JS) via the `version:"0.0.0"` downgrade on `/v1/product/upgrade/plugin/get/latest`. Source of truth for the control **schema** (not bytes) — see §4. |
 | `scripts/energy_probe.py` | **Dev tool, not shipped, read-only** — asks the vendor energy-statistics service (`/api/apps-oem` on `us.ibuildinghvac.com` for `us`; for `eu` both `eu.ibuildinghvac.com` and `hbtapp-prod.mideaibp.com`, one summary block each, because the EU host is not known; `--host` asks one host only; v1 app-key signing + `accessToken` header, else `errorCode 3014`; `app=iLetComfort`) for each appliance on the account and prints a redacted shape-only summary for public issues (#265). `--checks` adds a `checks:` block (hour labels, time-zone offsets, hourly vs daily sums, thermal/category sums, daily range, other data keys; `--recheck-minutes N` ≤ 30 waits once and counts changed hourly points) that reads the values but prints only yes/no, counts, whole hours/minutes/percents, time-of-day labels and allowlisted units. Messages name the token and `--save-raw` files by file name only, never the folder. Loads `cloud.py` through a stub package, so it runs without Home Assistant. |
 | `scripts/c3_probe.py` | **Dev tool, not shipped, read-only** — sends C3 queries for `171H120F` units and decodes them (midea-local C3 layouts); reads only `ILET_EMAIL`/`ILET_PASSWORD`/`ILET_REGION` from `.env`. Cannot send SET frames. |
 | `protocols/__init__.py` / `protocols/profile.py` | Dialect selection: `ModelProfile` enum, `_SN8_PROFILES` table, `resolve_profile`, and the adapter registry `get_adapter(sn8)`. |
-| `protocols/{standard,aquapura,atw,kjrh120l}.py` | One `ProtocolAdapter` per dialect: query encoding, status/sensors decode, optional probes and overlays, write planning, entity projections and capability flags. **Add new model support here** (see §4 "Adding a dialect"). |
+| `protocols/{standard,aquapura,atw,kjrh120l,kjr86t3,kjrh120l2}.py` | One `ProtocolAdapter` per dialect (`kjr86t3`: table reads/writes, #126; `kjrh120l2`: read-only page reads, #272): query encoding, status/sensors decode, optional probes and overlays, write planning, entity projections and capability flags. **Add new model support here** (see §4 "Adding a dialect"). |
 | `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`): what a dialect asks the coordinator to probe. |
 | `protocols/snapshot.py` | `build_snapshot(adapter, status, sensors, raw_frames, *, retained_subtypes=False, energy_notify=None)` — the **one** pure step that applies the profile sensors decode and every ATW overlay (0x10 → 0x0A → 0x05/0x07 when C3 basic → 0x04 last). `_poll`, `_apply_push_status` and `_apply_push_energy` and the corpus contract all use it (#225); never re-implement the overlay chain elsewhere. Pushes pass `retained_subtypes=True` (0x10 counters only, 0x05 reconciled with the 0x01 Silent bit) and the coordinator's sentinel-filtered 0x04 state as `energy_notify`; `raw_frames[0x04]` stays literal. The overlay chain itself is the dialect's `apply_overlays` (ATW: `atw.apply_atw_overlays`; no-op elsewhere). What to probe is the dialect's `optional_probes`; running the probes stays in the coordinator. |
 | `c3_basic.py` | Standard Midea C3 basic status decode (`decode_c3_basic`, `C3BasicStatus`) and validated SET builders (`apply_basic_changes`, `build_basic_set`, `build_feature_set`) for `171H120F`; used by the ATW dialect's `plan_write`. |
