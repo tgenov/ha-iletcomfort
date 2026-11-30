@@ -201,7 +201,7 @@ export ILETCOMFORT_PASSWORD='...'
 python3 scripts/energy_probe.py
 ```
 
-The script needs Python 3.11 or later. Run the command from the root of a clone of this repository. The default region is `eu`. For a US account, add `--region us`.
+The script needs Python 3.11 or later. Find your version with `python3 --version`. The built-in `python3` of macOS is 3.9, which is too old: install a newer Python, for example with Homebrew (`brew install python@3.12`, then use `python3.12` in the commands above), or from <https://www.python.org/downloads/>. On Windows, install Python from python.org or the Microsoft Store. Run the command from the root of a clone of this repository. The default region is `eu`. For a US account, add `--region us`.
 
 The energy host depends on the region of your account:
 
