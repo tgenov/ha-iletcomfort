@@ -49,6 +49,11 @@ DEFAULT_OPERATION_MODE = OPERATION_MODE_HA_PRIMARY
 # (``ProtocolAdapter.supports_primary_push``); polling and writes continue.
 CONF_HA_PRIMARY_PUSH = "ha_primary_push"
 DEFAULT_HA_PRIMARY_PUSH = False
+# The feature is hidden until epic #312 is done: while False, the options flow
+# never offers the field and a stored True is treated as off. #317 sets True.
+# Read it as ``const.PRIMARY_PUSH_AVAILABLE`` (module attribute) so tests can
+# patch it.
+PRIMARY_PUSH_AVAILABLE = False
 
 # Opt-in standard Midea C3 control for sn8 171H120F units whose status frame
 # matches the C3 basic layout. Hardware-validated on a Rotenso Aquami only, so

@@ -147,7 +147,7 @@ class MqttCredentialRotator(Generic[TTransport]):
             await self._cleanup_credentials(creds)
             raise asyncio.CancelledError("MQTT push stopped before broker connect")
         try:
-            transport = await self._connect(cert, creds)
+            transport = await self._await_connect(cert, creds)
         except Exception:
             await self._cleanup_credentials(creds)
             raise
@@ -161,6 +161,38 @@ class MqttCredentialRotator(Generic[TTransport]):
         self._active_credentials = creds
         self.schedule_renewal(cert.certificate_pem)
         return transport
+
+    async def _await_connect(
+        self, cert: AppCert, creds: MaterializedCredentials
+    ) -> TTransport:
+        """Connect, and retire a transport that finishes after a cancellation.
+
+        The connect runs in an executor that a cancellation does not stop
+        (#313). The task is shielded: when the caller is cancelled, wait for
+        the connect to finish, retire its transport and wipe the key files,
+        then let the cancellation continue.
+        """
+        connect_task = asyncio.ensure_future(self._connect(cert, creds))
+        try:
+            return await asyncio.shield(connect_task)
+        except asyncio.CancelledError:
+            await self._retire_late_connect(connect_task, creds)
+            raise
+
+    async def _retire_late_connect(
+        self,
+        connect_task: asyncio.Future[TTransport],
+        creds: MaterializedCredentials,
+    ) -> None:
+        try:
+            transport = await connect_task
+        except BaseException:  # noqa: BLE001 — nothing to retire
+            await self._cleanup_credentials(creds)
+            return
+        try:
+            await self._retire(transport)
+        finally:
+            await self._cleanup_credentials(creds)
 
     def schedule_renewal(
         self,

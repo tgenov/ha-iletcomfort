@@ -22,7 +22,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import energy_sync
+from . import const, energy_sync
 from .api import ApiError, AuthError, ILetComfortClient
 from .session import DollinSessionManager, MemoryTokenStore
 from .const import (
@@ -297,6 +297,8 @@ class ILetComfortOptionsFlow(OptionsFlow):
         shown in both modes; phone app mode always listens for push and
         ignores it.
         """
+        if not const.PRIMARY_PUSH_AVAILABLE:
+            return False
         coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
         sn8 = getattr(coordinator, "sn8", None)
         return get_adapter(sn8).supports_primary_push

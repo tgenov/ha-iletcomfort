@@ -28,10 +28,13 @@ class ViewContext:
     session refuses every write (#266); the projections then show state only.
     ``receives_push`` is True when the owner's options ask for MQTT push:
     always in phone app coexistence mode, and in HA-primary mode when the
-    "Also receive MQTT push" option is on (#312). Only then can the ATW 0x04
-    frame arrive. A dialect that does not allow push next to polling
-    (``supports_primary_push``) never gets frames in HA-primary mode and
-    exposes no push-only entity.
+    "Also receive MQTT push" option is on (#312) and the feature is available
+    (``const.PRIMARY_PUSH_AVAILABLE``). Only then can the ATW 0x04 frame
+    arrive. It means "requested and allowed", not "the client is running":
+    while ``sn8`` is still unknown the push client cannot start yet, but the
+    push-only entities must stay ``possible`` so that they are added when the
+    dialect settles to ATW. A dialect that does not allow push next to
+    polling (``supports_primary_push``) exposes no push-only entity.
     """
 
     c3_basic_control: bool = False

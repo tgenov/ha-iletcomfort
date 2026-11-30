@@ -313,3 +313,46 @@ async def test_rotator_cleans_up_creds_even_if_retire_or_start_connect_fails() -
     with pytest.raises(RuntimeError):
         await rotator.async_stop()
     assert not os.path.exists(dir_b)
+
+
+async def test_rotator_start_cancelled_during_connect_retires_late_transport() -> None:
+    """A cancelled start still retires the transport the executor finishes (#313)."""
+    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+    connect_started = asyncio.Event()
+    allow_connect_finish = asyncio.Event()
+    retired: list[str] = []
+    dirs: list[str] = []
+
+    async def get_cert() -> AppCert:
+        return _cert("v1")
+
+    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+        dirs.append(creds.tmpdir.name)
+        connect_started.set()
+        await allow_connect_finish.wait()
+        return f"transport-{cert.certificate_pem}"
+
+    async def retire(transport: str) -> None:
+        retired.append(transport)
+
+    rotator = MqttCredentialRotator(
+        get_certificate=get_cert,
+        connect=connect,
+        retire=retire,
+        schedule_later=_FakeScheduler().schedule,
+        trigger_renewal=lambda: None,
+        expiry_fn=lambda _: now + timedelta(days=90),
+        now_fn=lambda: now,
+    )
+    start = asyncio.create_task(rotator.async_start())
+    await connect_started.wait()
+    start.cancel()
+    await asyncio.sleep(0)
+    allow_connect_finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await start
+
+    assert retired == ["transport-CERT-v1"]
+    assert rotator.active_transport is None
+    assert rotator.renewal_handle is None
+    assert not os.path.exists(dirs[0])
