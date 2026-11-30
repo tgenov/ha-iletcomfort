@@ -337,7 +337,7 @@ def test_dialect_selection_hooks_per_adapter() -> None:
         AQUAPURA_SN8: (False, False, False, True, False),
         ATW_SN8: (True, True, False, True, False),
         KJRH120L_SN8: (False, False, True, True, False),
-        KJR86T3_SN8: (False, False, False, True, False),
+        KJR86T3_SN8: (False, False, False, False, False),
         KJRH120L2_SN8: (False, False, False, False, True),
     }
 
