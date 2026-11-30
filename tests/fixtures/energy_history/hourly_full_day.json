@@ -1,0 +1,2461 @@
+{
+ "electricityInfoDTOS": [
+  {
+   "type": "all",
+   "electricityInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "0.01",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "0.02",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "0.03",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "0.04",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "0.05",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "0.06",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "0.07",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "0.08",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "0.09",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "0.10",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "0.11",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "0.12",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "0.13",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "0.14",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "0.15",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "0.16",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "0.17",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "0.18",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "0.19",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "0.20",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "0.21",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "0.22",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "0.23",
+     "unit": "kWh",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "0.24",
+     "unit": "kWh",
+     "type": "all"
+    }
+   ]
+  },
+  {
+   "type": "cool",
+   "electricityInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "0.02",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "0.04",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "0.06",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "0.08",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "0.10",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "0.12",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "0.14",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "0.16",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "0.18",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "0.20",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "0.22",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "0.24",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "0.26",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "0.28",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "0.30",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "0.32",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "0.34",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "0.36",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "0.38",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "0.40",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "0.42",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "0.44",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "0.46",
+     "unit": "kWh",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "0.48",
+     "unit": "kWh",
+     "type": "cool"
+    }
+   ]
+  },
+  {
+   "type": "dhw",
+   "electricityInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "0.03",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "0.06",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "0.09",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "0.12",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "0.15",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "0.18",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "0.21",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "0.24",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "0.27",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "0.30",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "0.33",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "0.36",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "0.39",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "0.42",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "0.45",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "0.48",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "0.51",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "0.54",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "0.57",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "0.60",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "0.63",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "0.66",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "0.69",
+     "unit": "kWh",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "0.72",
+     "unit": "kWh",
+     "type": "dhw"
+    }
+   ]
+  },
+  {
+   "type": "heat",
+   "electricityInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "0.04",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "0.08",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "0.12",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "0.16",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "0.20",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "0.24",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "0.28",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "0.32",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "0.36",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "0.40",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "0.44",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "0.48",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "0.52",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "0.56",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "0.60",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "0.64",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "0.68",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "0.72",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "0.76",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "0.80",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "0.84",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "0.88",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "0.92",
+     "unit": "kWh",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "0.96",
+     "unit": "kWh",
+     "type": "heat"
+    }
+   ]
+  },
+  {
+   "type": "ibh",
+   "electricityInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "0.05",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "0.10",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "0.15",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "0.20",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "0.25",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "0.30",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "0.35",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "0.40",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "0.45",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "0.50",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "0.55",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "0.60",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "0.65",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "0.70",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "0.75",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "0.80",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "0.85",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "0.90",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "0.95",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "1.00",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "1.05",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "1.10",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "1.15",
+     "unit": "kWh",
+     "type": "ibh"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "1.20",
+     "unit": "kWh",
+     "type": "ibh"
+    }
+   ]
+  },
+  {
+   "type": "others",
+   "electricityInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "0.06",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "0.12",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "0.18",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "0.24",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "0.30",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "0.36",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "0.42",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "0.48",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "0.54",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "0.60",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "0.66",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "0.72",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "0.78",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "0.84",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "0.90",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "0.96",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "1.02",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "1.08",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "1.14",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "1.20",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "1.26",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "1.32",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "1.38",
+     "unit": "kWh",
+     "type": "others"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "1.44",
+     "unit": "kWh",
+     "type": "others"
+    }
+   ]
+  },
+  {
+   "type": "tbh",
+   "electricityInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "0.07",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "0.14",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "0.21",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "0.28",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "0.35",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "0.42",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "0.49",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "0.56",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "0.63",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "0.70",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "0.77",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "0.84",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "0.91",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "0.98",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "1.05",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "1.12",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "1.19",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "1.26",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "1.33",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "1.40",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "1.47",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "1.54",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "1.61",
+     "unit": "kWh",
+     "type": "tbh"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "1.68",
+     "unit": "kWh",
+     "type": "tbh"
+    }
+   ]
+  }
+ ],
+ "energyInfoListDTOS": [
+  {
+   "type": "all",
+   "energyInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "allEnergyProduce": "0.03",
+     "energyProduce": "0.02",
+     "energyReProduce": "0.01",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "allEnergyProduce": "0.06",
+     "energyProduce": "0.04",
+     "energyReProduce": "0.02",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "allEnergyProduce": "0.09",
+     "energyProduce": "0.06",
+     "energyReProduce": "0.03",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "allEnergyProduce": "0.12",
+     "energyProduce": "0.08",
+     "energyReProduce": "0.04",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "allEnergyProduce": "0.15",
+     "energyProduce": "0.10",
+     "energyReProduce": "0.05",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "allEnergyProduce": "0.18",
+     "energyProduce": "0.12",
+     "energyReProduce": "0.06",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "allEnergyProduce": "0.21",
+     "energyProduce": "0.14",
+     "energyReProduce": "0.07",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "allEnergyProduce": "0.24",
+     "energyProduce": "0.16",
+     "energyReProduce": "0.08",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "allEnergyProduce": "0.27",
+     "energyProduce": "0.18",
+     "energyReProduce": "0.09",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "allEnergyProduce": "0.30",
+     "energyProduce": "0.20",
+     "energyReProduce": "0.10",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "allEnergyProduce": "0.33",
+     "energyProduce": "0.22",
+     "energyReProduce": "0.11",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "allEnergyProduce": "0.36",
+     "energyProduce": "0.24",
+     "energyReProduce": "0.12",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "allEnergyProduce": "0.39",
+     "energyProduce": "0.26",
+     "energyReProduce": "0.13",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "allEnergyProduce": "0.42",
+     "energyProduce": "0.28",
+     "energyReProduce": "0.14",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "allEnergyProduce": "0.45",
+     "energyProduce": "0.30",
+     "energyReProduce": "0.15",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "allEnergyProduce": "0.48",
+     "energyProduce": "0.32",
+     "energyReProduce": "0.16",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "allEnergyProduce": "0.51",
+     "energyProduce": "0.34",
+     "energyReProduce": "0.17",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "allEnergyProduce": "0.54",
+     "energyProduce": "0.36",
+     "energyReProduce": "0.18",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "allEnergyProduce": "0.57",
+     "energyProduce": "0.38",
+     "energyReProduce": "0.19",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "allEnergyProduce": "0.60",
+     "energyProduce": "0.40",
+     "energyReProduce": "0.20",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "allEnergyProduce": "0.63",
+     "energyProduce": "0.42",
+     "energyReProduce": "0.21",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "allEnergyProduce": "0.66",
+     "energyProduce": "0.44",
+     "energyReProduce": "0.22",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "allEnergyProduce": "0.69",
+     "energyProduce": "0.46",
+     "energyReProduce": "0.23",
+     "type": "all",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "allEnergyProduce": "0.72",
+     "energyProduce": "0.48",
+     "energyReProduce": "0.24",
+     "type": "all",
+     "unit": "kWh"
+    }
+   ]
+  },
+  {
+   "type": "cool",
+   "energyInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "allEnergyProduce": "0.06",
+     "energyProduce": "0.04",
+     "energyReProduce": "0.02",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "allEnergyProduce": "0.12",
+     "energyProduce": "0.08",
+     "energyReProduce": "0.04",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "allEnergyProduce": "0.18",
+     "energyProduce": "0.12",
+     "energyReProduce": "0.06",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "allEnergyProduce": "0.24",
+     "energyProduce": "0.16",
+     "energyReProduce": "0.08",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "allEnergyProduce": "0.30",
+     "energyProduce": "0.20",
+     "energyReProduce": "0.10",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "allEnergyProduce": "0.36",
+     "energyProduce": "0.24",
+     "energyReProduce": "0.12",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "allEnergyProduce": "0.42",
+     "energyProduce": "0.28",
+     "energyReProduce": "0.14",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "allEnergyProduce": "0.48",
+     "energyProduce": "0.32",
+     "energyReProduce": "0.16",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "allEnergyProduce": "0.54",
+     "energyProduce": "0.36",
+     "energyReProduce": "0.18",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "allEnergyProduce": "0.60",
+     "energyProduce": "0.40",
+     "energyReProduce": "0.20",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "allEnergyProduce": "0.66",
+     "energyProduce": "0.44",
+     "energyReProduce": "0.22",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "allEnergyProduce": "0.72",
+     "energyProduce": "0.48",
+     "energyReProduce": "0.24",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "allEnergyProduce": "0.78",
+     "energyProduce": "0.52",
+     "energyReProduce": "0.26",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "allEnergyProduce": "0.84",
+     "energyProduce": "0.56",
+     "energyReProduce": "0.28",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "allEnergyProduce": "0.90",
+     "energyProduce": "0.60",
+     "energyReProduce": "0.30",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "allEnergyProduce": "0.96",
+     "energyProduce": "0.64",
+     "energyReProduce": "0.32",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "allEnergyProduce": "1.02",
+     "energyProduce": "0.68",
+     "energyReProduce": "0.34",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "allEnergyProduce": "1.08",
+     "energyProduce": "0.72",
+     "energyReProduce": "0.36",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "allEnergyProduce": "1.14",
+     "energyProduce": "0.76",
+     "energyReProduce": "0.38",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "allEnergyProduce": "1.20",
+     "energyProduce": "0.80",
+     "energyReProduce": "0.40",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "allEnergyProduce": "1.26",
+     "energyProduce": "0.84",
+     "energyReProduce": "0.42",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "allEnergyProduce": "1.32",
+     "energyProduce": "0.88",
+     "energyReProduce": "0.44",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "allEnergyProduce": "1.38",
+     "energyProduce": "0.92",
+     "energyReProduce": "0.46",
+     "type": "cool",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "allEnergyProduce": "1.44",
+     "energyProduce": "0.96",
+     "energyReProduce": "0.48",
+     "type": "cool",
+     "unit": "kWh"
+    }
+   ]
+  },
+  {
+   "type": "dhw",
+   "energyInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "allEnergyProduce": "0.09",
+     "energyProduce": "0.06",
+     "energyReProduce": "0.03",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "allEnergyProduce": "0.18",
+     "energyProduce": "0.12",
+     "energyReProduce": "0.06",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "allEnergyProduce": "0.27",
+     "energyProduce": "0.18",
+     "energyReProduce": "0.09",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "allEnergyProduce": "0.36",
+     "energyProduce": "0.24",
+     "energyReProduce": "0.12",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "allEnergyProduce": "0.45",
+     "energyProduce": "0.30",
+     "energyReProduce": "0.15",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "allEnergyProduce": "0.54",
+     "energyProduce": "0.36",
+     "energyReProduce": "0.18",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "allEnergyProduce": "0.63",
+     "energyProduce": "0.42",
+     "energyReProduce": "0.21",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "allEnergyProduce": "0.72",
+     "energyProduce": "0.48",
+     "energyReProduce": "0.24",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "allEnergyProduce": "0.81",
+     "energyProduce": "0.54",
+     "energyReProduce": "0.27",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "allEnergyProduce": "0.90",
+     "energyProduce": "0.60",
+     "energyReProduce": "0.30",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "allEnergyProduce": "0.99",
+     "energyProduce": "0.66",
+     "energyReProduce": "0.33",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "allEnergyProduce": "1.08",
+     "energyProduce": "0.72",
+     "energyReProduce": "0.36",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "allEnergyProduce": "1.17",
+     "energyProduce": "0.78",
+     "energyReProduce": "0.39",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "allEnergyProduce": "1.26",
+     "energyProduce": "0.84",
+     "energyReProduce": "0.42",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "allEnergyProduce": "1.35",
+     "energyProduce": "0.90",
+     "energyReProduce": "0.45",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "allEnergyProduce": "1.44",
+     "energyProduce": "0.96",
+     "energyReProduce": "0.48",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "allEnergyProduce": "1.53",
+     "energyProduce": "1.02",
+     "energyReProduce": "0.51",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "allEnergyProduce": "1.62",
+     "energyProduce": "1.08",
+     "energyReProduce": "0.54",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "allEnergyProduce": "1.71",
+     "energyProduce": "1.14",
+     "energyReProduce": "0.57",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "allEnergyProduce": "1.80",
+     "energyProduce": "1.20",
+     "energyReProduce": "0.60",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "allEnergyProduce": "1.89",
+     "energyProduce": "1.26",
+     "energyReProduce": "0.63",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "allEnergyProduce": "1.98",
+     "energyProduce": "1.32",
+     "energyReProduce": "0.66",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "allEnergyProduce": "2.07",
+     "energyProduce": "1.38",
+     "energyReProduce": "0.69",
+     "type": "dhw",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "allEnergyProduce": "2.16",
+     "energyProduce": "1.44",
+     "energyReProduce": "0.72",
+     "type": "dhw",
+     "unit": "kWh"
+    }
+   ]
+  },
+  {
+   "type": "heat",
+   "energyInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "allEnergyProduce": "0.12",
+     "energyProduce": "0.08",
+     "energyReProduce": "0.04",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "allEnergyProduce": "0.24",
+     "energyProduce": "0.16",
+     "energyReProduce": "0.08",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "allEnergyProduce": "0.36",
+     "energyProduce": "0.24",
+     "energyReProduce": "0.12",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "allEnergyProduce": "0.48",
+     "energyProduce": "0.32",
+     "energyReProduce": "0.16",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "allEnergyProduce": "0.60",
+     "energyProduce": "0.40",
+     "energyReProduce": "0.20",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "allEnergyProduce": "0.72",
+     "energyProduce": "0.48",
+     "energyReProduce": "0.24",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "allEnergyProduce": "0.84",
+     "energyProduce": "0.56",
+     "energyReProduce": "0.28",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "allEnergyProduce": "0.96",
+     "energyProduce": "0.64",
+     "energyReProduce": "0.32",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "allEnergyProduce": "1.08",
+     "energyProduce": "0.72",
+     "energyReProduce": "0.36",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "allEnergyProduce": "1.20",
+     "energyProduce": "0.80",
+     "energyReProduce": "0.40",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "allEnergyProduce": "1.32",
+     "energyProduce": "0.88",
+     "energyReProduce": "0.44",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "allEnergyProduce": "1.44",
+     "energyProduce": "0.96",
+     "energyReProduce": "0.48",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "allEnergyProduce": "1.56",
+     "energyProduce": "1.04",
+     "energyReProduce": "0.52",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "allEnergyProduce": "1.68",
+     "energyProduce": "1.12",
+     "energyReProduce": "0.56",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "allEnergyProduce": "1.80",
+     "energyProduce": "1.20",
+     "energyReProduce": "0.60",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "allEnergyProduce": "1.92",
+     "energyProduce": "1.28",
+     "energyReProduce": "0.64",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "allEnergyProduce": "2.04",
+     "energyProduce": "1.36",
+     "energyReProduce": "0.68",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "allEnergyProduce": "2.16",
+     "energyProduce": "1.44",
+     "energyReProduce": "0.72",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "allEnergyProduce": "2.28",
+     "energyProduce": "1.52",
+     "energyReProduce": "0.76",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "allEnergyProduce": "2.40",
+     "energyProduce": "1.60",
+     "energyReProduce": "0.80",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "allEnergyProduce": "2.52",
+     "energyProduce": "1.68",
+     "energyReProduce": "0.84",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "allEnergyProduce": "2.64",
+     "energyProduce": "1.76",
+     "energyReProduce": "0.88",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "allEnergyProduce": "2.76",
+     "energyProduce": "1.84",
+     "energyReProduce": "0.92",
+     "type": "heat",
+     "unit": "kWh"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "allEnergyProduce": "2.88",
+     "energyProduce": "1.92",
+     "energyReProduce": "0.96",
+     "type": "heat",
+     "unit": "kWh"
+    }
+   ]
+  }
+ ],
+ "copInfoListDTOS": [
+  {
+   "type": "all",
+   "copInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "3.00",
+     "type": "all"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "3.00",
+     "type": "all"
+    }
+   ]
+  },
+  {
+   "type": "cool",
+   "copInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "3.00",
+     "type": "cool"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "3.00",
+     "type": "cool"
+    }
+   ]
+  },
+  {
+   "type": "dhw",
+   "copInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "3.00",
+     "type": "dhw"
+    }
+   ]
+  },
+  {
+   "type": "heat",
+   "copInfoListDTOS": [
+    {
+     "statisticalTime": "2026-06-15 00:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 01:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 02:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 03:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 04:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 05:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 06:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 07:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 08:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 09:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 10:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 11:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 12:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 13:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 14:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 15:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 16:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 17:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 18:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 19:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 20:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 21:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 22:00:00",
+     "value": "3.00",
+     "type": "heat"
+    },
+    {
+     "statisticalTime": "2026-06-15 23:00:00",
+     "value": "3.00",
+     "type": "heat"
+    }
+   ]
+  }
+ ],
+ "outdoorTemperatureDTOS": [
+  {
+   "statisticalTime": "2026-06-15 00:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 01:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 02:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 03:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 04:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 05:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 06:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 07:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 08:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 09:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 10:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 11:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 12:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 13:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 14:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 15:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 16:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 17:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 18:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 19:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 20:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 21:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 22:00:00",
+   "value": "10",
+   "unit": "℃"
+  },
+  {
+   "statisticalTime": "2026-06-15 23:00:00",
+   "value": "10",
+   "unit": "℃"
+  }
+ ]
+}

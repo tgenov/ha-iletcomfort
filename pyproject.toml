@@ -46,6 +46,8 @@ module = [
   "custom_components.iletcomfort.capabilities",
   "custom_components.iletcomfort.commands",
   "custom_components.iletcomfort.energy_cloud",
+  "custom_components.iletcomfort.energy_history",
+  "custom_components.iletcomfort.energy_statistics",
   "custom_components.iletcomfort.health",
   "custom_components.iletcomfort.mqtt_credentials",
   "custom_components.iletcomfort.protocols.*",
