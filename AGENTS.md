@@ -445,6 +445,16 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   power, `[14]` mode (`0x40` Eco), `[15..16]` DHW setpoint, `[17]` silence, `[20]` SG-ready; table 900
   `[30]` tank temp (→ `th_temp`); table 1000 `[31]` voltage, `[43]` Tp, `[45]` Th, `[47]` T3, `[49]` T4,
   `[85..88]` energy u32 /100 kWh. Table 100 reports the 38–70 °C DHW range.
+- **Table 1000 holds the unit serial (#130):** from byte 125 the table is a zero-padded string area.
+  On the #130 unit, bytes 157..178 held a 22-character ASCII serial; the #126 unit had zeros. Only
+  the firmware string (`V8`/`V10`, bytes 205..212) is kept; `mask_kjr86t3_serial` sets every other
+  byte from 125 to the end to zero (no decoded field is there). It runs before the frame is stored,
+  so diagnostics (`raw_body`, `sensors_temperature_scan`) never show the serial.
+  `redact_kjr86t3_frame` masks the same bytes in the MQTT debug log lines, and the table-mismatch
+  `ApiError` gives only the body length and the first 3 bytes, never the reply. Never log or raise
+  a raw table 1000 reply. Before this fix the diagnostics file published the serial.
+  A second unit (#130) agrees with the app: setpoint 46 °C, tank 50.2 °C (app 50), T4 14.1 °C
+  (app 14), energy 210.49 kWh (exact).
 - **Reads are declarative (`ReadPlan`):** `ProtocolAdapter.plan_status_read` / `plan_sensors_read`
   (pure/sans-I/O, mirrored after `WritePlan`) return table 500+1000 and 1000+900 read plans for
   KJR-86T3, page 0x2010+0x2F12 and 0x2F10 read plans for KJRH-120L2, and standard subtype 0x01/0x02

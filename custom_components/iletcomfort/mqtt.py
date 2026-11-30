@@ -39,6 +39,7 @@ from .api import (
     parse_hex_response,
 )
 from .protocols.atw import ATW_ENERGY_NOTIFY_MIN_LEN, ATW_ENERGY_NOTIFY_SUBTYPE
+from .protocols.kjr86t3 import redact_kjr86t3_frame
 from .mqtt_credentials import (
     CERT_RENEW_BEFORE,
     CERT_RENEW_RETRY,
@@ -102,6 +103,20 @@ def _message_retain(msg: object) -> bool | None:
     return bool(raw_retain) if isinstance(raw_retain, (bool, int)) else None
 
 
+def _log_frame_hex(command_hex: str) -> str:
+    """Return ``command_hex`` for a debug log, with the KJR-86T3 serial masked.
+
+    A KJR-86T3 table 1000 reply holds the unit serial (#130). A frame that
+    does not parse is logged as received (lower case), as before.
+    """
+    try:
+        frame = bytes(parse_hex_response(command_hex))
+    except (TypeError, ValueError):
+        return command_hex.lower()
+    redacted = redact_kjr86t3_frame(frame)
+    return command_hex.lower() if redacted is frame else redacted.hex()
+
+
 def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
     """Debug-log a push frame that the integration decodes and applies.
 
@@ -120,9 +135,9 @@ def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
         command_hex = data.get("commandHex") if isinstance(data, dict) else None
         # The frame was already decoded, so parse_hex_response accepts it. Log
         # it in one normal form (also for comma-separated or long frames).
-        frame_hex = parse_hex_response(command_hex).hex() if isinstance(
-            command_hex, str
-        ) else None
+        frame_hex = redact_kjr86t3_frame(
+            bytes(parse_hex_response(command_hex))
+        ).hex() if isinstance(command_hex, str) else None
     except (TypeError, ValueError):
         return
     if frame_hex is None:
@@ -302,7 +317,7 @@ class MqttBrokerTransport:
                 _LOGGER.debug(
                     "MQTT unhandled scoped frame message_type=%r command_hex=%s",
                     message.get("messageType"),
-                    command_hex.lower(),
+                    _log_frame_hex(command_hex),
                 )
             return
         _log_handled_push_frame("status", msg, payload)

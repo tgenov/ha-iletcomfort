@@ -290,3 +290,52 @@ async def test_diagnostics_preserves_raw_frames_and_probe_state_for_atw(
     assert rejected_probes["0x0a_hmi_params"] == {"supported": None, "error": None}
     assert set(result_rejected["protocol"]["raw_frames"]) == {"0x01", "0x02"}
     json.dumps(result_rejected)
+
+
+async def test_diagnostics_do_not_contain_the_kjr86t3_serial(hass: HomeAssistant):
+    """#130: table 1000 holds the unit serial; no part of diagnostics shows it."""
+    from unittest.mock import AsyncMock
+
+    from custom_components.iletcomfort.protocols.kjr86t3 import (
+        decode_kjr86t3_sensors,
+        decode_kjr86t3_status,
+    )
+    from custom_components.iletcomfort.protocols.profile import KJR86T3_SN8
+    from tests.test_kjr86t3 import (
+        FAKE_SERIAL,
+        ISSUE130_TABLE_500,
+        ISSUE130_TABLE_1000,
+        TABLE_900,
+    )
+
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+        coord = ILetComfortCoordinator(hass, entry)
+    coord.appliance_meta = {"applianceCode": APPLIANCE_CODE, "sn8": KJR86T3_SN8}
+    client = cls.return_value
+    client.query_status.return_value = decode_kjr86t3_status(
+        ISSUE130_TABLE_500, ISSUE130_TABLE_1000
+    )
+    client.query_sensors.return_value = decode_kjr86t3_sensors(
+        ISSUE130_TABLE_1000, TABLE_900
+    )
+    with patch(
+        "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+    ):
+        coord.data = await coord._poll()
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
+
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(result)
+    assert result["sensors"]["t4_temp"] == 14.1  # the poll really ran
+    serial_hex = FAKE_SERIAL.hex()
+    assert serial_hex not in text.replace(",", "")
+    assert FAKE_SERIAL.decode() not in text
+    # The temperature scan is raw - 35 per byte: no serial byte may appear.
+    scan = result["sensors_temperature_scan"]
+    for offset in range(157, 179):
+        key = str(offset) if str(offset) in scan else offset
+        if key in scan:
+            assert scan[key] in (None, -35.0), offset
+

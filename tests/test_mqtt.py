@@ -375,6 +375,41 @@ async def test_push_client_debug_logs_unhandled_scoped_command_frame(
     assert "APPL1" not in caplog.text
 
 
+async def test_push_client_masks_the_kjr86t3_serial_in_debug_log(
+    hass, fake_paho, caplog
+):
+    """#130: a table 1000 reply on the push topic must not log the unit serial."""
+    import logging
+
+    from tests.test_kjr86t3 import FAKE_SERIAL, ISSUE130_TABLE_1000
+
+    api = MagicMock()
+    api.create_app_cert.return_value = _cert()
+    client = ILetComfortPushClient(
+        hass,
+        api,
+        region="eu",
+        appliance_code="APPL1",
+        on_status=lambda *_: None,
+        on_connected_change=lambda *_: None,
+    )
+    frame = bytes([0xAA, 0xEB, 0xC3, 0, 0, 0, 0, 0, 0, 0x03]) + ISSUE130_TABLE_1000
+    frame += bytes([(~sum(frame[1:]) + 1) & 0xFF])
+    payload = json.dumps(
+        {"messageType": "status", "data": {"commandHex": frame.hex()}}
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        await client.async_start()
+        fake_paho["client"].fire_connect()
+        fake_paho["client"].fire_message("eu/midea/dev/APPL1", payload)
+
+    assert "unhandled scoped frame" in caplog.text
+    assert FAKE_SERIAL.hex() not in caplog.text
+    assert b"V10".hex() in caplog.text
+    await client.async_stop()
+
+
 def _issue129_real_energy_frame_hex() -> str:
     """Real 0x04 push body from the #129 diagnostics (v0.33.3), as a full frame.
 

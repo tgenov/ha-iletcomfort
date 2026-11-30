@@ -31,6 +31,7 @@ import dataclasses
 from ..api import ITSSensors, ITSStatus
 from ..c3_basic import C3BasicStatus
 from ..c3_frame import (
+    DEVICE_TYPE_C3,
     build_c3_frame,
     build_c3_query,
     extract_c3_body,
@@ -75,6 +76,17 @@ KJR86T3_TH_INDEX = 45  # table 1000, u16_parm_th (x10)
 KJR86T3_T3_INDEX = 47  # table 1000, u16_parm_t3 (x10)
 KJR86T3_T4_INDEX = 49  # table 1000, u16_parm_t4 (x10)
 KJR86T3_ENERGY_INDEX = 85  # table 1000, u32_parm_ap (x100, kWh)
+# Table 1000 from byte 125 is a zero-padded string area. On the #130 unit it
+# held the unit serial in ASCII (bytes 157..178); the #126 unit had zeros.
+# Only the firmware string ("V8"/"V10", bytes 205..212) is kept; every other
+# byte from 125 to the end is masked, because another firmware can put an
+# identifier elsewhere in that area. No decoded field is at or after byte 125.
+# The mask is applied before the frame is stored, and to the frame text in the
+# read error and the MQTT debug log, so the serial never reaches diagnostics
+# (raw_body, temperature scan) or logs.
+KJR86T3_MASK_START = 125
+KJR86T3_FIRMWARE_START = 205
+KJR86T3_FIRMWARE_END = 213
 # DHW setpoint range reported by table 100 (u16_t5s_min / u16_t5s_max).
 KJR86T3_TEMP_MIN = 38
 KJR86T3_TEMP_MAX = 70
@@ -224,6 +236,29 @@ def decode_kjr86t3_status(
     return status
 
 
+def mask_kjr86t3_serial(params: bytearray | bytes) -> bytes:
+    """Return table 1000 with its string area set to zero, firmware kept (#130)."""
+    masked = bytearray(params)
+    for index in range(KJR86T3_MASK_START, len(masked)):
+        if not KJR86T3_FIRMWARE_START <= index < KJR86T3_FIRMWARE_END:
+            masked[index] = 0
+    return bytes(masked)
+
+
+def redact_kjr86t3_frame(frame: bytes) -> bytes:
+    """Return ``frame`` with the table 1000 serial masked, for logs (#130).
+
+    A frame that is not a C3 table 1000 reply is returned unchanged. The
+    checksum byte is not recalculated: the result is only for log text.
+    """
+    if len(frame) < 12 or frame[0] != 0xAA or frame[2] != DEVICE_TYPE_C3:
+        return frame
+    body = frame[10:-1]
+    if not kjr86t3_table_matches(body, KJR86T3_TABLE_PARAMS):
+        return frame
+    return frame[:10] + mask_kjr86t3_serial(body) + frame[-1:]
+
+
 def decode_kjr86t3_sensors(
     params: bytearray | bytes, icons: bytearray | bytes
 ) -> ITSSensors:
@@ -234,7 +269,7 @@ def decode_kjr86t3_sensors(
     controller's own Th probe is a different sensor and is not reused there.
     """
     sensors = ITSSensors()
-    sensors.raw_body = bytes(params)
+    sensors.raw_body = mask_kjr86t3_serial(params)
     sensors.th_temp = _temp(icons, KJR86T3_TANK_TEMP_INDEX)
     sensors.tp_temp = _temp(params, KJR86T3_TP_INDEX)
     sensors.t3_temp = _temp(params, KJR86T3_T3_INDEX)
@@ -249,9 +284,12 @@ def parse_kjr86t3_table_reply(response_hex: str, table: int) -> bytes:
     """Parse and validate a single KJR-86T3 table reply hex frame."""
     _body_type, body = extract_c3_body(parse_hex_response(response_hex))
     if not kjr86t3_table_matches(body, table):
+        # Never put the reply itself in the text: a table 1000 reply holds
+        # the unit serial (#130), and this message reaches the HA log.
         raise ApiError(
             f"Table {table} query returned no device data; device may be "
-            f"offline or unsupported. Raw: {response_hex}"
+            f"offline or unsupported ({len(body)} body bytes, "
+            f"starting {bytes(body[:3]).hex(',') or 'empty'})"
         )
     return bytes(body)
 
