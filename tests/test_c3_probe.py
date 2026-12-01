@@ -388,3 +388,35 @@ def test_page_query_repeats_once_after_stale_connection(page_probe):
     assert outcome == page_probe.OUTCOME_REPLY
     assert response == reply
     assert len(client.sent) == 2
+
+
+def test_network_error_during_relogin_is_transport_not_auth(page_probe) -> None:
+    import requests
+
+    client = _FakeClient(page_probe.AuthError("x", code=14005))
+
+    def login(account, password):
+        raise requests.ConnectionError("reset")
+
+    client.login = login
+    row = page_probe.run_page_query(client, "APPL1", 0x2F10, "t")
+    assert row["outcome"] == "transport"
+
+
+def test_page_with_printable_page_bytes_is_still_a_reply(page_probe, capsys) -> None:
+    """The mask may zero the page bytes; the match must use the received body."""
+    body = bytearray(_page_body(0x4142, length=40))
+    body[3:20] = b"CDEFGHIJKLMNOPQRS"
+    client = _FakeClient(_frame_hex(bytes(body)))
+    row = page_probe.run_page_query(client, "APPL1", 0x4142, "t")
+    assert row["outcome"] == "reply"
+    assert "CDEFGH" not in capsys.readouterr().out
+
+
+def test_rejected_error_text_holds_only_code_and_message(page_probe) -> None:
+    client = _FakeClient(page_probe.ApiError("Send command failed: code=1214, msg=System error"))
+    row = page_probe.run_page_query(client, "APPL1", 0x2F10, "t")
+    assert row["outcome"] == "rejected"
+    rec = _records(page_probe)[-1]
+    assert rec["error"] == "Send command failed: code=1214, msg=System error"
+    assert rec["response"] is None

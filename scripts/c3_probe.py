@@ -561,7 +561,10 @@ def send_page_query(client: ILetComfortClient, code: str,
             try:
                 account, password, _region = load_env()
                 client.login(account, password)
-            except (Exception, SystemExit) as err:  # any re-login failure is auth
+            except OSError as err:
+                # A network error during the login says nothing about the account.
+                return OUTCOME_TRANSPORT, None, f"re-login: {type(err).__name__}"
+            except (Exception, SystemExit) as err:  # any other re-login failure is auth
                 return OUTCOME_AUTH, None, f"re-login failed: {type(err).__name__}"
             return OUTCOME_REPLY, client.query_hex_command(code, command), None
     except AuthError as err:
@@ -606,7 +609,8 @@ def run_page_query(client: ILetComfortClient, code: str, page: int,
 
     original, masked, masked_hex = masked_reply
     masked_bytes = _masked_count(original, masked)
-    outcome = OUTCOME_REPLY if kjrh120l2_page_matches(masked, page) else OUTCOME_ECHO
+    # Match on the received body: the mask can set printable page bytes to zero.
+    outcome = OUTCOME_REPLY if kjrh120l2_page_matches(original, page) else OUTCOME_ECHO
     row.update(
         outcome=outcome,
         masked_bytes=masked_bytes,
