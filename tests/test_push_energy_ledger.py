@@ -93,10 +93,9 @@ def test_push_energy_routing_takes_the_union_of_every_dialect() -> None:
     another dialect is selected. Each dialect's ``min_len`` applies only to
     its own subtype, and a dialect without rules adds nothing.
 
-    The health machine then applies the body with the *selected* dialect's
-    rules (``on_push_energy`` stores it under ``rules.subtype``). It does not
-    compare the frame subtype with those rules; that is safe only while one
-    dialect has rules. A second dialect with rules must add that check.
+    The health machine then applies the body only when its subtype is the
+    *selected* dialect's ``rules.subtype``; another dialect's frame only
+    counts as push activity (``test_health.py``, #360).
     """
     from types import SimpleNamespace
     from unittest.mock import patch

@@ -234,8 +234,8 @@ diagnostics file exists. Never log the serial itself.
   on a dialect that does not overlay a push energy frame; #358 removed the separate
   `accepts_energy_notify` flag; `mqtt.py` routes a frame with `protocols.is_push_energy_frame`,
   which asks the rules of every dialect: the union, because the push client has no `sn8`; the
-  health machine applies the body with the selected dialect's rules and does not compare the
-  subtype, so a second dialect with rules must add that check, #360), and capability flags (`offers_c3_basic_control`,
+  health machine applies a frame only when its subtype is the selected dialect's
+  `rules.subtype`, else it only counts as push activity, #360), and capability flags (`offers_c3_basic_control`,
   `latches_zone1_capability` + `observed_zone1`, `periodic_status_push`, `accepts_status_push`,
   `polls_extended_telemetry`, `sensors_placeholder`).
   Only `diagnostics.py` and `protocols.dialect_label` (for the INFO model log) read `adapter.profile.value`, as an output label. Need a new model-specific
