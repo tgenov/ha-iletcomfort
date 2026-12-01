@@ -28,9 +28,8 @@ from .protocols import (
     ProtocolAdapter,
     build_snapshot,
     get_adapter,
-    guard_retained_energy_counters,
-    merge_atw_energy_notify,
 )
+from .protocols.push_energy import CounterGuard, EnergyLedger
 from .session import SessionPolicy
 
 # Number of consecutive polls in which both status and sensors fall back to
@@ -254,16 +253,17 @@ class AcquisitionHealthStateMachine:
         self._health = HealthSnapshot(operation_mode=operation_mode)
         self._last_adapter: ProtocolAdapter = get_adapter(initial_sn8)
         self._last_on_state: tuple[int, int] | None = None
-        self._atw_energy_notify: bytes | None = None
+        # The push energy frames (ATW 0x04): the merged state the overlay
+        # applies, the literal last frame and the retained-frame guard. The
+        # dialect of each event gives their meaning (#348).
+        self._energy = EnergyLedger()
         # Receive times of the last 0x01 / 0x04 frames (#129), stamped on
         # every snapshot so entities can show the data age.
         self._status_received_at: datetime | None = None
         self._status_source: str | None = None
         self._energy_received_at: datetime | None = None
-        # HA-primary mode with push (#314): the literal last 0x04 frame, kept
-        # across polls for raw_frames, and the newest pushed 0x01 status that
-        # the next poll must not overwrite with an older status answer.
-        self._last_energy_frame: bytes | None = None
+        # HA-primary mode with push (#314): the newest pushed 0x01 status
+        # that the next poll must not overwrite with an older status answer.
         # (status, wall-clock receive time, monotonic receive time): the
         # monotonic time decides the order against the poll start (#347).
         self._pending_push_status: tuple[ITSStatus, datetime, float] | None = None
@@ -274,10 +274,6 @@ class AcquisitionHealthStateMachine:
         # A stored counter source was restored for the current dialect (#347).
         self._counter_source_restored = False
         self._reused_subtypes: frozenset[int] = frozenset()
-        # The last retained-frame counter guard (#334): field names and when.
-        self._energy_counter_guard: (
-            tuple[tuple[str, ...], datetime | None] | None
-        ) = None
         # HA-primary mode with push (#315, #347): the MQTT outage outlasted
         # the grace period (the coordinator owns only the timer), and after
         # the reconnect the 0x04 status flags are unknown until the next live
@@ -471,17 +467,18 @@ class AcquisitionHealthStateMachine:
         self._last_on_state = value
 
     @property
-    def energy_counter_guard(self) -> tuple[tuple[str, ...], datetime | None] | None:
+    def energy_counter_guard(self) -> CounterGuard | None:
         """The last retained 0x04 counter guard (#334): field names and time."""
-        return self._energy_counter_guard
+        return self._energy.guard
 
     @property
     def atw_energy_notify(self) -> bytes | None:
-        return self._atw_energy_notify
+        """The merged push energy frame (``EnergyLedger.merged``)."""
+        return self._energy.merged
 
     @atw_energy_notify.setter
     def atw_energy_notify(self, value: bytes | None) -> None:
-        self._atw_energy_notify = value
+        self._energy.merged = value
 
     def on_profile_check(
         self, current_sn8: str | None, *, previous_sn8: str | None | object = _UNSET
@@ -497,13 +494,11 @@ class AcquisitionHealthStateMachine:
         if adapter is previous_adapter:
             return AcquisitionTransition(health=self._health)
         self._last_on_state = None
-        self._atw_energy_notify = None
-        self._last_energy_frame = None
+        self._energy.reset()
         self._pending_push_status = None
         self._counter_source = Undecided()
         self._counter_source_restored = False
         self._reused_subtypes = frozenset()
-        self._energy_counter_guard = None
         self._energy_flags_stale = False
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
@@ -622,17 +617,16 @@ class AcquisitionHealthStateMachine:
         repair_action = self._advance_offline_repair()
 
         if regular:
-            # HA-primary mode with push (#314): the 0x04 state (IBH/DHW flags,
-            # and the counters on a unit without 0x10) is not re-queried by a
-            # poll, so it stays. The dialect picks one counter source per unit.
-            if self._last_energy_frame is not None and 0x04 not in raw_frames:
-                raw_frames = {**raw_frames, 0x04: self._last_energy_frame}
+            # HA-primary mode with push (#314): the push energy state (ATW
+            # 0x04: IBH/DHW flags, and the counters on a unit without 0x10) is
+            # not re-queried by a poll, so it stays. The dialect picks one
+            # counter source per unit.
+            raw_frames = self._energy.with_last_frame(raw_frames)
         else:
-            # Phone app mode: the setup poll's freshly queried 0x10 counters
-            # supersede any pushed 0x04 energy state (raw_frames is rebuilt
-            # without 0x04 too).
-            self._atw_energy_notify = None
-            self._last_energy_frame = None
+            # Phone app mode: the setup poll's freshly queried counters
+            # supersede any pushed energy state (raw_frames is rebuilt
+            # without the push frame too).
+            self._energy.forget_frames()
         adapter = get_adapter(sn8)
         self._last_adapter = adapter
         state = self._stamp(
@@ -642,7 +636,7 @@ class AcquisitionHealthStateMachine:
                 sensors,
                 raw_frames,
                 retained_subtypes=pushed_status_won,
-                energy_notify=self._atw_energy_notify,
+                energy_notify=self._energy.merged,
                 context=self._overlay_context(),
             )
         )
@@ -810,7 +804,7 @@ class AcquisitionHealthStateMachine:
                 cached_state.sensors,
                 raw_frames,
                 retained_subtypes=True,
-                energy_notify=self._atw_energy_notify,
+                energy_notify=self._energy.merged,
                 context=self._overlay_context(),
             )
         )
@@ -857,14 +851,14 @@ class AcquisitionHealthStateMachine:
             mqtt_status_fresh=True,
         )
         watchdog: WatchdogAction = self._watchdog_action(adapter)
-        if cached_state is None or not adapter.accepts_energy_notify:
+        rules = adapter.push_energy
+        if cached_state is None or not adapter.accepts_energy_notify or rules is None:
             return AcquisitionTransition(health=self._health, watchdog_action=watchdog)
         if received_at is not None:
             self._energy_received_at = received_at
 
         raw_frames = dict(cached_state.raw_frames)
-        raw_frames[0x04] = bytes(energy_body)
-        self._last_energy_frame = bytes(energy_body)
+        raw_frames[rules.subtype] = bytes(energy_body)
         if received_at is not None:
             # Only a live frame ends the post-outage "flags unknown" state
             # (#315). A retained replay can be hours old (#334), so while
@@ -877,32 +871,15 @@ class AcquisitionHealthStateMachine:
             # A live frame (not a retained broker replay): the push source
             # delivers, so a pending "push" latches (#314).
             self._counter_source = observe_live_energy(self._counter_source)
-        merge_body = bytes(energy_body)
-        log_events: tuple[tuple[int, str], ...] = ()
         source_state = self._counter_source
         latched_poll = isinstance(source_state, Latched) and source_state.source == "poll"
-        if retained and not latched_poll:
-            merge_body, ignored = guard_retained_energy_counters(
-                merge_body,
-                total_kwh=cached_state.status.total_kwh,
-                total_thermal_kwh=cached_state.status.total_thermal_kwh,
-                merged=self._atw_energy_notify,
-            )
-            log_events = tuple(
-                (
-                    logging.DEBUG,
-                    f"MQTT 0x04 frame retain=True: ignored lower {name} {value}, "
-                    f"kept {current}",
-                )
-                for name, value, current in ignored
-            )
-            if ignored:
-                self._energy_counter_guard = (
-                    tuple(name for name, _, _ in ignored),
-                    observed_at,
-                )
-        self._atw_energy_notify = merge_atw_energy_notify(
-            self._atw_energy_notify, merge_body
+        log_events = self._energy.record(
+            rules,
+            energy_body,
+            guard_with=(
+                cached_state.status if retained and not latched_poll else None
+            ),
+            observed_at=observed_at,
         )
         state = self._stamp(
             build_snapshot(
@@ -911,7 +888,7 @@ class AcquisitionHealthStateMachine:
                 cached_state.sensors,
                 raw_frames,
                 retained_subtypes=True,
-                energy_notify=self._atw_energy_notify,
+                energy_notify=self._energy.merged,
                 context=self._overlay_context(),
             )
         )
@@ -972,7 +949,7 @@ class AcquisitionHealthStateMachine:
                 cached_state.sensors,
                 dict(cached_state.raw_frames),
                 retained_subtypes=True,
-                energy_notify=self._atw_energy_notify,
+                energy_notify=self._energy.merged,
                 context=self._overlay_context(),
             )
         )

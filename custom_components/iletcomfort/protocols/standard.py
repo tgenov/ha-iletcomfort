@@ -38,6 +38,7 @@ from ..commands import (
 )
 from .kjrh120l import zone1_run_mode_setpoint
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
@@ -213,6 +214,7 @@ class StandardAdapter:
     periodic_status_push = True
     accepts_status_push = True
     accepts_energy_notify = False
+    push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
     supports_primary_push = False
     probe_catalogue: tuple[OptionalProbe, ...] = ()

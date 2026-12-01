@@ -18,6 +18,7 @@ from .kjrh120l import (
     kjrh120l_zone1_range,
 )
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import ClimateView, EntityCapabilities, ViewContext, status_active_setpoint
@@ -463,6 +464,11 @@ class ProtocolAdapter(Protocol):
     # Whether an unsolicited MQTT 0x04 energy notification carries values this
     # dialect overlays (``apply_overlays(energy_notify=...)``).
     accepts_energy_notify: bool
+    # What an unsolicited MQTT energy frame means for this dialect (#348):
+    # its subtype, the merge and the retained-frame counter guard. Set
+    # exactly when ``accepts_energy_notify`` is True; the health machine keeps
+    # the frames in an ``EnergyLedger``.
+    push_energy: PushEnergyRules | None
     # Whether an MQTT 0x01 status push is decoded and published. False keeps
     # the polled state when the dialect does not use the 0x01 layout.
     accepts_status_push: bool
