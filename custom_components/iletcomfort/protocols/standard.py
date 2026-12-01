@@ -246,7 +246,7 @@ class StandardAdapter:
         status: ITSStatus,
         raw_frames: Mapping[int, bytes],
         *,
-        zone1_latched: bool = False,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         return ()
 

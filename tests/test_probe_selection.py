@@ -506,7 +506,7 @@ def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None
         for case in CASES:
             frames = _frames(case)
             status = adapter.decode_status(decode_its_status(bytearray(frames[0x01])))
-            probes = adapter.optional_probes(status, frames)
+            probes = adapter.optional_probes(status, frames, zone1_latched=False)
             earlier: set[int] = set()
             for spec in probes:
                 assert spec in catalogue

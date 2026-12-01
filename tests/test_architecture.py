@@ -231,6 +231,13 @@ DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {
         "protocols.atw.ATW_SILENT_MIN_LEN",
         "protocols.atw.ATW_ECO_SUBTYPE",
         "protocols.atw.ATW_ECO_MIN_LEN",
+        # The KJRH-120L Silent fetcher (query_kjrh120l_silent, #69): subtype,
+        # minimum length, the short KJRH query and the Silent block check, so
+        # a reply that is not the Silent block disables the probe.
+        "protocols.kjrh120l.KJRH120L_SILENT_SUBTYPE",
+        "protocols.kjrh120l.KJRH120L_SILENT_MIN_LEN",
+        "protocols.kjrh120l.build_kjrh120l_query",
+        "protocols.kjrh120l.kjrh120l_silent_block",
     },
     # The KJRH-120L DHW number and the run mode select use the dialect's
     # ranges and run-mode codes (#149).
@@ -241,6 +248,7 @@ DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {
     "select.py": {
         "protocols.kjrh120l.KJRH120L_RUN_MODE_COOL",
         "protocols.kjrh120l.KJRH120L_RUN_MODE_HEAT",
+        "protocols.kjrh120l.KJRH120L_RUN_MODE_AUTO",  # Auto, #69
     },
 }
 

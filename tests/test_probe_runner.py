@@ -92,6 +92,7 @@ async def _run(
         client=client,
         appliance_code="APPL1",
         regular_polling=regular_polling,
+        zone1_latched=False,
     )
 
 
@@ -170,6 +171,7 @@ async def test_a_dialect_without_probes_gives_an_empty_round() -> None:
         client=client,
         appliance_code="APPL1",
         regular_polling=True,
+        zone1_latched=False,
     )
     assert client.calls == []
     assert round_ == ProbeRound(raw_frames={0x01: b"\x01"}, outcomes={}, reused=frozenset())

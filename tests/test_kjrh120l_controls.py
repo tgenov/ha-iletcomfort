@@ -248,7 +248,7 @@ def test_silent_probe_has_its_own_fetcher_and_session_state():
     adapter = get_adapter(KJRH120L_SN8)
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
 
-    (probe,) = adapter.optional_probes(status, {})
+    (probe,) = adapter.optional_probes(status, {}, zone1_latched=False)
 
     assert probe.subtype == 0x05
     assert probe.fetcher == "query_kjrh120l_silent"
@@ -256,7 +256,9 @@ def test_silent_probe_has_its_own_fetcher_and_session_state():
     assert probe.min_len == 20
     assert adapter.probe_catalogue == (probe,)
     # A frame too short to carry body[21] gets no probe.
-    assert adapter.optional_probes(decode_kjrh120l_status(KJRH120L_SNAPSHOT_A[:20]), {}) == ()
+    assert adapter.optional_probes(
+        decode_kjrh120l_status(KJRH120L_SNAPSHOT_A[:20]), {}, zone1_latched=False
+    ) == ()
 
 
 def test_silent_probe_follows_the_zone1_gate():
@@ -266,8 +268,8 @@ def test_silent_probe_follows_the_zone1_gate():
     zone1_on = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
     zone1_off = decode_kjrh120l_status(KJRH120L_SNAPSHOT_B)
 
-    assert len(adapter.optional_probes(zone1_on, {})) == 1
-    assert adapter.optional_probes(zone1_off, {}) == ()
+    assert len(adapter.optional_probes(zone1_on, {}, zone1_latched=False)) == 1
+    assert adapter.optional_probes(zone1_off, {}, zone1_latched=False) == ()
     assert len(adapter.optional_probes(zone1_off, {}, zone1_latched=True)) == 1
 
 

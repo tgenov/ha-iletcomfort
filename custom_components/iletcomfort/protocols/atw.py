@@ -1268,7 +1268,7 @@ class AtwAdapter:
         status: ITSStatus,
         raw_frames: Mapping[int, bytes],
         *,
-        zone1_latched: bool = False,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         return atw_optional_probes(status, raw_frames)
 

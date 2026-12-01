@@ -550,7 +550,7 @@ class ProtocolAdapter(Protocol):
         status: ITSStatus,
         raw_frames: Mapping[int, bytes],
         *,
-        zone1_latched: bool = False,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         """Optional subtypes to query this poll, in order (pure, #110).
 

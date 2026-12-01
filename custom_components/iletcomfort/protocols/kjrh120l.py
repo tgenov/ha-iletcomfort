@@ -597,6 +597,10 @@ def kjrh120l_zone1_target_support(
     on or unknown, Zone 1 Target is unavailable (as in Auto, where no range is
     decoded) and Mode keeps its state but refuses a change with the reason.
     ``plan_kjrh120l_write`` refuses the same writes as the last guard.
+
+    ``read_only_reason`` is the Mode refusal text: the Mode select shows it
+    before it sends. Zone 1 Target never shows it, because it goes
+    unavailable instead.
     """
     curve = kjrh120l_status(status).zone1_curve
     if curve is False:
@@ -717,6 +721,11 @@ def plan_kjrh120l_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePla
         isinstance(command, SetSilentModeCommand) and command.enabled is not None
     ):
         # The same Zone 1 evidence as the Silent entities and the 0x05 probe.
+        # Only Silent is gated here: it is the one read-modify-write, and its
+        # fresh 0x05 read needs the Silent block that only a dual unit was
+        # seen to answer. The other KJRH writes are static group 00 frames
+        # (as the Zone 1 power/target writes before #69); their entities are
+        # gated on the latch in the projection.
         if not kjrh120l_is_dual(ctx.status, ctx.kjrh120l_zone1_latched):
             raise WriteRefused(KJRH120L_SILENT_NEEDS_ZONE1)
         return _plan_kjrh120l_silent(command)
@@ -797,7 +806,7 @@ class Kjrh120lAdapter:
         status: ITSStatus,
         raw_frames: Mapping[int, bytes],
         *,
-        zone1_latched: bool = False,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         # The Silent level is only in subtype 0x05. Ask for it only on a unit
         # with the Silent entities (the latched Zone 1, or Zone 1 seen in this

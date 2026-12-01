@@ -85,7 +85,7 @@ class OptionalProbeRunner:
         client: Any,
         appliance_code: str,
         regular_polling: bool,
-        zone1_latched: bool = False,
+        zone1_latched: bool,
     ) -> ProbeRound:
         """Run this poll's probes, then the reuse step; return the round.
 
