@@ -411,7 +411,6 @@ class Kjrh120l2Adapter:
     # The controller does not use the 0x01 layout, so a pushed 0x01 frame
     # cannot be decoded; the polled page state stays.
     accepts_status_push = False
-    accepts_energy_notify = False
     push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
     supports_primary_push = False

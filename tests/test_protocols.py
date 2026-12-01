@@ -322,7 +322,7 @@ def test_dialect_selection_hooks_per_adapter() -> None:
     placeholder = {0x02: ATW_PLACEHOLDER_SENSORS_BODY}
     flags = {
         sn8: (
-            get_adapter(sn8).accepts_energy_notify,
+            get_adapter(sn8).push_energy is not None,
             get_adapter(sn8).offers_c3_basic_control,
             get_adapter(sn8).latches_zone1_capability,
             get_adapter(sn8).accepts_status_push,

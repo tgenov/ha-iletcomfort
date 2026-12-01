@@ -404,7 +404,7 @@ def test_flags() -> None:
     assert ADAPTER.polls_extended_telemetry is True
     assert ADAPTER.periodic_status_push is False
     assert ADAPTER.accepts_status_push is False
-    assert ADAPTER.accepts_energy_notify is False
+    assert ADAPTER.push_energy is None
     assert ADAPTER.offers_c3_basic_control is False
     assert ADAPTER.latches_zone1_capability is False
     assert ADAPTER.optional_probes(_state().status, {}) == ()

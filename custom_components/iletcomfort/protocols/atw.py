@@ -1216,7 +1216,6 @@ class AtwAdapter:
     # notifications (#129), so availability follows the MQTT link alone.
     periodic_status_push = False
     accepts_status_push = True
-    accepts_energy_notify = True
     push_energy: PushEnergyRules | None = ATW_PUSH_ENERGY
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True

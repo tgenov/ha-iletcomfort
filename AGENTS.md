@@ -226,8 +226,9 @@ diagnostics file exists. Never log the serial itself.
   (`optional_probes` → `OptionalProbe` specs that name their client `fetcher` and their
   `DeviceCapabilities` `capability`; `probe_catalogue` lists every probe for the probe outcomes;
   `reusable_subtypes` names what a poll may reuse; `OptionalProbeRunner` keeps `ProbeState`,
-  session-disable and transient fallback, #348), the push energy frame (`push_energy` rules, set
-  exactly when `accepts_energy_notify` is True), and capability flags (`accepts_energy_notify`, `offers_c3_basic_control`,
+  session-disable and transient fallback, #348), the push energy frame (`push_energy` rules, None
+  on a dialect that does not overlay a push energy frame; #358 removed the separate
+  `accepts_energy_notify` flag), and capability flags (`offers_c3_basic_control`,
   `latches_zone1_capability` + `observed_zone1`, `periodic_status_push`, `accepts_status_push`,
   `polls_extended_telemetry`, `sensors_placeholder`).
   Only `diagnostics.py` and `protocols.dialect_label` (for the INFO model log) read `adapter.profile.value`, as an output label. Need a new model-specific

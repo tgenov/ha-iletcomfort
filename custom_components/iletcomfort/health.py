@@ -720,7 +720,7 @@ class AcquisitionHealthStateMachine:
         )
         watchdog: WatchdogAction = self._watchdog_action(adapter)
         rules = adapter.push_energy
-        if cached_state is None or not adapter.accepts_energy_notify or rules is None:
+        if cached_state is None or rules is None:
             return AcquisitionTransition(health=self._health, watchdog_action=watchdog)
         if received_at is not None:
             self._energy_received_at = received_at

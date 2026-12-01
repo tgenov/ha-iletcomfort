@@ -19,9 +19,11 @@ def _energy(total_kwh: int, thermal_kwh: int, *, flags: int = 0, outdoor: int = 
     )
 
 
-def test_push_energy_rules_exist_exactly_where_energy_frames_are_accepted() -> None:
+def test_only_the_atw_dialect_has_push_energy_rules() -> None:
+    """``push_energy`` is the one fact "this dialect overlays push energy" (#358)."""
+    atw = get_adapter(ATW_SN8)
     for adapter in _ADAPTERS.values():
-        assert (adapter.push_energy is not None) is adapter.accepts_energy_notify
+        assert (adapter.push_energy is not None) is (adapter is atw)
     rules = get_adapter(ATW_SN8).push_energy
     assert rules is not None and rules.subtype == 0x04
 
