@@ -21,7 +21,8 @@ The integration reads three pages:
 The mapped offsets come from one unit, captured on 2026-11-30 with the
 compressor running. They were compared with controller photos taken at a
 different time; that is not a paired capture. Only the fields that agree are
-mapped. The 0x2F10 Tp (discharge), Th (suction) and TF probes, the buffer
+mapped. A 2026-12-01 log with photos in the same seconds pairs the Zone 1
+target, water outlet, outdoor temperature and run mode (see AGENTS.md). The 0x2F10 Tp (discharge), Th (suction) and TF probes, the buffer
 tank, the fans, the pump and the pump PWM are not mapped: the integration
 fields ``tp_temp`` / ``tf_temp`` / ``th_temp`` mean plate HX / refrigerant /
 DHW tank, which are different sensors. The instantaneous power and capacity

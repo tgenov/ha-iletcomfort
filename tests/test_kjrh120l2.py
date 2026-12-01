@@ -4,6 +4,9 @@ Real reply frames captured on one unit through the iLetComfort (Dollin) cloud
 on 2026-11-30 16:23 UTC with the compressor running, plus an older page-0x2010
 frame (2026-11-29) with Zone 1 heating off. The values were compared with
 controller photos taken at a different time (not a paired capture).
+
+The paired-capture section at the end pins two records of a 2026-12-01 log with
+controller photos taken in the same seconds.
 """
 
 from __future__ import annotations
@@ -657,3 +660,128 @@ async def test_climate_service_is_refused_without_sending(hass) -> None:
                 blocking=True,
             )
         client.send_hex_command.assert_not_called()
+
+
+# -- paired capture, 2026-12-01 ---------------------------------------------------
+# The reporter's log of 2026-12-01 (18:05-18:11 UTC) with controller photos taken
+# in the same seconds. Two records are pinned (times in UTC):
+# - 18:07:47-52: the controller photo (2 s apart) shows target 65.0 and outlet
+#   58.1; compressor stopped, pump running.
+# - 18:10:51-56: Zone 1 power reads off and the compressor still runs down at
+#   11 Hz. No controller screen shows Zone 1 power itself: its "Operating status"
+#   also read Off at 18:05 while Zone 1 power was on, so it is another field.
+# The parameter screens with the compressor running were not photographed with a
+# frame, so the compressor-side values below are pinned as decoded, not as
+# controller-confirmed.
+PAIRED_TARGET65_2010 = (
+    "aa,7c,c3,00,00,00,00,00,00,03,00,20,10,ff,1c,ff,ff,00,ff,ff,01,ff,ff,03,02,"
+    "8a,7f,ff,00,f0,7f,ff,00,ff,00,00,00,00,01,00,00,00,00,00,00,00,01,00,00,00,"
+    "01,01,02,02,8a,01,5e,00,fa,00,32,02,8a,01,5e,00,fa,00,32,01,2c,00,aa,02,58,"
+    "00,c8,00,00,00,01,00,06,ff,01,01,30,00,00,00,00,2f,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,01,ff,ec,ff,00,ff,ff,00,1a,0c,01,13,11,ff,00,00,ff,00,38"
+)
+PAIRED_TARGET65_2F10 = (
+    "aa,c0,c3,00,00,00,00,00,00,03,00,2f,10,ff,1c,ff,ff,00,ff,ff,00,00,00,00,00,"
+    "ff,ec,00,d2,02,44,02,45,00,00,00,e6,02,2d,00,00,00,60,00,bb,00,00,00,00,00,"
+    "48,00,0a,00,9b,00,00,50,7f,ff,7f,ff,00,f5,00,00,00,00,00,00,00,00,0d,28,00,"
+    "00,21,f6,00,00,0d,26,00,00,21,f1,00,00,00,0a,00,00,00,00,00,00,19,24,00,00,"
+    "03,7c,00,03,03,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,01,0c,00,00,03,7c,01,e0,00,00,00,00,00,00,00,00,01,32,00,"
+    "00,02,3a,00,00,00,01,00,01,01,00,00,00,00,00,00,00,00,00,03,85,00,00,08,e5,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,37,01,93"
+)
+PAIRED_TARGET65_2F12 = (
+    "aa,9b,c3,00,00,00,00,00,00,03,00,2f,12,ff,1c,ff,ff,00,ff,ff,02,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,0d,44,18,00,0d,42,24,00,09,d2,10,00,05,23,"
+    "a0,00,05,22,d8,00,00,01,02,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,b4"
+)
+PAIRED_ZONE1_OFF_2010 = (
+    "aa,7c,c3,00,00,00,00,00,00,03,00,20,10,ff,1c,ff,ff,00,ff,ff,00,ff,ff,03,02,"
+    "80,7f,ff,00,f0,7f,ff,00,ff,00,00,00,00,01,00,00,00,00,00,00,00,01,00,00,00,"
+    "01,01,02,02,8a,01,5e,00,fa,00,32,02,8a,01,5e,00,fa,00,32,01,2c,00,aa,02,58,"
+    "00,c8,00,00,00,01,00,06,ff,01,01,30,00,00,00,00,2f,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,01,ff,ec,ff,00,ff,ff,00,1a,0c,01,13,14,ff,00,00,ff,00,40"
+)
+PAIRED_ZONE1_OFF_2F10 = (
+    "aa,c0,c3,00,00,00,00,00,00,03,00,2f,10,ff,1c,ff,ff,00,ff,ff,0b,01,f4,ff,e2,"
+    "ff,e2,02,08,02,3f,02,3f,00,00,00,e4,02,33,00,00,02,17,01,cb,00,00,00,00,00,"
+    "93,00,0a,ff,f6,00,00,64,7f,ff,7f,ff,00,c2,00,00,00,00,00,00,00,00,0d,28,00,"
+    "00,21,f6,00,00,0d,26,00,00,21,f1,00,00,00,76,00,00,00,00,00,00,19,24,00,00,"
+    "03,7c,1a,03,03,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,01,0c,00,00,03,7c,01,d8,00,00,00,00,00,00,00,00,01,33,00,"
+    "00,02,3a,02,9e,00,01,00,01,01,00,00,00,00,00,00,00,00,00,03,85,00,00,08,e5,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,37,01,1c"
+)
+PAIRED_ZONE1_OFF_2F12 = (
+    "aa,9b,c3,00,00,00,00,00,00,03,00,2f,12,ff,1c,ff,ff,00,ff,ff,02,00,00,00,00,"
+    "00,0a,00,00,00,10,00,00,00,3e,00,0d,44,18,00,0d,42,24,00,09,d2,10,00,05,23,"
+    "a0,00,05,22,d8,00,00,01,02,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,5c"
+)
+
+
+def _paired_state(config: str, telemetry: str, energy: str):
+    status = decode_kjrh120l2_status(_body(config), _body(energy))
+    sensors = decode_kjrh120l2_sensors(_body(telemetry))
+    return build_snapshot(ADAPTER, status, sensors, {0x01: _body(config)})
+
+
+def test_paired_capture_target_and_outlet_match_the_controller() -> None:
+    state = _paired_state(
+        PAIRED_TARGET65_2010, PAIRED_TARGET65_2F10, PAIRED_TARGET65_2F12
+    )
+    page = state.status.kjrh120l2
+    assert page is not None
+    # Controller photo, 2 s apart: Zona1 65.0 °C target, 58.1 °C outlet, -2 °C.
+    assert page.zone1_power is True
+    assert page.zone1_target == 65.0
+    assert state.water_outlet_temp == 58.1
+    assert state.climate_current_temperature == 58.1
+    assert state.outdoor_temp == -2.0
+    # Controller "Operating mode: Heating".
+    assert state.status.mode_name == "Heat"
+    # Decoded only (no controller value at this moment).
+    assert state.water_inlet_temp == 58.0
+    assert state.compressor_frequency == 0
+    assert state.compressor_running is False
+    assert state.water_flow_m3h == 2.45
+    assert state.total_energy_kwh == 3368.0
+    assert state.total_thermal_energy_kwh == 8694
+    assert state.compressor_run_hours == 892
+    view = ADAPTER.climate_view(state.status, ViewContext())
+    assert view.hvac_mode == "heat"
+    assert view.target_temperature == 65.0
+    assert view.read_only_reason == KJRH120L2_READ_ONLY
+
+
+def test_paired_capture_zone1_off_while_the_compressor_runs_down() -> None:
+    state = _paired_state(
+        PAIRED_ZONE1_OFF_2010, PAIRED_ZONE1_OFF_2F10, PAIRED_ZONE1_OFF_2F12
+    )
+    page = state.status.kjrh120l2
+    assert page is not None
+    # Zone 1 power went from on (18:10:15) to off; decoded, no controller field.
+    assert page.zone1_power is False
+    assert state.status.mode_name == "Off"
+    assert page.zone1_target == 64.0
+    # Zone 1 off is not "compressor stopped": the compressor still turns.
+    assert state.compressor_frequency == 11
+    assert state.compressor_running is True
+    assert state.high_pressure == 1470
+    assert state.exv_opening == 472
+    assert state.water_outlet_temp == 57.5
+    assert state.outdoor_temp == -3.0
+    # Raw 670 (6.70 A); the shared field is whole amperes.
+    assert state.dc_current == 7
+    assert state.climate_current_temperature == 57.5
+    view = ADAPTER.climate_view(state.status, ViewContext())
+    assert view.hvac_mode == "off"
+    assert view.target_temperature == 64.0
+    assert view.read_only_reason == KJRH120L2_READ_ONLY
