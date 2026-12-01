@@ -454,7 +454,16 @@ def apply_atw_unit_params(
         "comp_running": comp_frq > 0,
         "exv_drg": (body[20] << 8) | body[21],
         "pressure_h": (body[43] << 8) | body[44],
+        # Matched to the wired controller in two paired captures (#341, #366)
+        # and, for [3], [17] and [49], to a Sinum RS-485 reference (#118).
+        # midea-local reads the fan at [4] and the capacity as one byte at
+        # [58]; the hardware shows [3] x 10 and a u16 at [58..59] / 100 kW.
+        "fan_speed_rpm": body[3] * 10,
+        "comp_current": body[17],
+        "comp_target_frq": body[49],
     }
+    capacity = (body[58] << 8) | body[59]
+    status_updates["unit_capacity_kw"] = capacity / 100 if capacity != 0xFFFF else None
     # Sentinel counters (0 / 0xFFFFFFFF) keep the previous value (#232).
     if len(body) >= ATW_UNIT_PARAMS_ENERGY_MIN_LEN:
         total_kwh = int.from_bytes(body[67:71], "big")
@@ -475,6 +484,7 @@ def apply_atw_unit_params(
         "t1_temp": _atw_unit_s8(body[34]),
         "t2_temp": _atw_unit_s8(body[36]),
         "t2b_temp": _atw_unit_s8(body[37]),
+        "suction_temp": _atw_unit_s8(body[47]),
         "dc_current": body[50],
         "dc_voltage": body[51] * 10,
         "tf_temp": _atw_unit_s8(body[52]),
@@ -495,17 +505,32 @@ def apply_atw_unit_params(
 def apply_atw_hmi_params(
     hmi_body: bytes | bytearray,
     status: ITSStatus,
+    *,
+    live: bool = True,
 ) -> ITSStatus:
-    """Overlay verified ATW subtype 0x0A compressor run hours onto status."""
+    """Overlay verified ATW subtype 0x0A compressor run hours onto status.
+
+    ``live`` False (a reused or retained frame) applies only the cumulative
+    run-hours counter and clears the compressor run time in minutes.
+    """
     body = bytes(hmi_body)
     if len(body) < ATW_HMI_PARAMS_MIN_LEN or body[0] != ATW_HMI_PARAMS_SUBTYPE:
         return status
+    updates: dict[str, Any] = {}
     comp_total_run_hours = (body[4] << 8) | body[5]
     # TOTAL_INCREASING sensor: 0 and 0xFFFF are not readings (#234). Keep the
     # previous value, as the 0x10 energy counters do.
-    if not valid_u16_counter(comp_total_run_hours):
-        return status
-    return dataclasses.replace(status, comp_total_run_hours=comp_total_run_hours)
+    if valid_u16_counter(comp_total_run_hours):
+        updates["comp_total_run_hours"] = comp_total_run_hours
+    # COMP. RUN TIME in minutes (#341, #366: 3620 and 3694 MIN on the
+    # controller). A run timer, not a lifetime counter: 0 is a reading, and
+    # when it resets is not known. Unknown on a reused or retained frame (a
+    # push rebuild starts from the cached snapshot) and on 0xFFFF.
+    comp_run_minutes = (body[2] << 8) | body[3]
+    updates["comp_run_minutes"] = (
+        comp_run_minutes if live and comp_run_minutes != 0xFFFF else None
+    )
+    return dataclasses.replace(status, **updates)
 
 
 def apply_atw_silent(
@@ -720,6 +745,15 @@ ATW_PUSH_ENERGY = AtwPushEnergy()
 
 
 _ATW_UNIT_COUNTER_FIELDS = ("total_kwh", "total_thermal_kwh")
+# Live 0x10 values (#366) that a counters-only overlay clears: a push rebuild
+# starts from the cached snapshot, and these must not show the setup poll's
+# value as a current reading (P2).
+_ATW_UNIT_LIVE_STATUS_FIELDS = (
+    "fan_speed_rpm",
+    "comp_current",
+    "comp_target_frq",
+    "unit_capacity_kw",
+)
 
 # Optional subtypes the coordinator probes on ATW units (#120, #139, #188).
 _ATW_UNIT_PARAMS_PROBE = OptionalProbe(
@@ -817,7 +851,8 @@ def apply_atw_overlays(
       EXV), not only the counters.
     - ``reused_subtypes``: a 0x10 frame that the poll reused without asking
       again gives only its counters, never live telemetry (that would hide
-      the fresh 0x02 values). 0x0A carries only the run-hours counter.
+      the fresh 0x02 values). A reused 0x0A gives only its run-hours
+      counter, not the run time in minutes.
     - ``counter_source`` (the latched session source): "poll" means the 0x10
       counters, and the 0x04 frame sets only its flags (and t4 only when the
       0x10 t4 is absent). "push" means the 0x04 counters, and 0x10 sets no
@@ -835,6 +870,10 @@ def apply_atw_overlays(
         before = {field: getattr(status, field) for field in _ATW_UNIT_COUNTER_FIELDS}
         if counters_only:
             status = _apply_atw_unit_counters(unit_body, status)
+            cleared: dict[str, Any] = dict.fromkeys(_ATW_UNIT_LIVE_STATUS_FIELDS)
+            status = dataclasses.replace(status, **cleared)
+            if sensors is not None and sensors.suction_temp is not None:
+                sensors = dataclasses.replace(sensors, suction_temp=None)
         elif sensors is not None:
             status, sensors = apply_atw_unit_params(unit_body, status, sensors)
         else:
@@ -843,7 +882,10 @@ def apply_atw_overlays(
             status = dataclasses.replace(status, **before)
     hmi_body = raw_frames.get(ATW_HMI_PARAMS_SUBTYPE)
     if hmi_body is not None:
-        status = apply_atw_hmi_params(hmi_body, status)
+        hmi_live = ATW_HMI_PARAMS_SUBTYPE not in ctx.reused_subtypes and not (
+            retained_subtypes and not ctx.regular_polling
+        )
+        status = apply_atw_hmi_params(hmi_body, status, live=hmi_live)
     if status.c3_basic is not None:
         silent_body = raw_frames.get(ATW_SILENT_SUBTYPE)
         if silent_body is not None:
