@@ -194,6 +194,51 @@ class HeatPumpState:
         return self.status.exv_drg
 
     @property
+    def heat_pump_capacity_kw(self) -> float | None:
+        """Current heat pump capacity in kW (controller "HEAT PUMP CAPACITY")."""
+        if not self._has_extended_telemetry:
+            return None
+        return self.status.unit_capacity_kw
+
+    @property
+    def compressor_target_frequency(self) -> int | None:
+        """Compressor target frequency in Hz (controller "IDU TARGET FREQUENCY")."""
+        if not self._has_extended_telemetry:
+            return None
+        return self.status.comp_target_frq
+
+    @property
+    def compressor_current(self) -> int | None:
+        """Compressor current in A (controller "COMP. CURRENT")."""
+        if not self._has_extended_telemetry:
+            return None
+        return self.status.comp_current
+
+    @property
+    def fan_speed_rpm(self) -> int | None:
+        """Outdoor fan speed in rpm (controller "FAN SPEED")."""
+        if not self._has_extended_telemetry:
+            return None
+        return self.status.fan_speed_rpm
+
+    @property
+    def compressor_run_minutes(self) -> int | None:
+        """Compressor run time in minutes (controller "COMP. RUN TIME").
+
+        A run timer of unknown reset behaviour, not a lifetime counter.
+        """
+        if not self._has_extended_telemetry:
+            return None
+        return self.status.comp_run_minutes
+
+    @property
+    def suction_temp(self) -> float | None:
+        """Compressor suction (Th) temperature in °C."""
+        if not self._has_extended_telemetry or self.sensors is None:
+            return None
+        return self.sensors.suction_temp
+
+    @property
     def water_flow_m3h(self) -> float | None:
         """Water flow in m³/h, from extended telemetry only."""
         if not self._has_extended_telemetry or self.sensors is None:

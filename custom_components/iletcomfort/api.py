@@ -205,6 +205,12 @@ class ITSStatus:
     total_kwh: float | None = None
     total_thermal_kwh: int | None = None
     comp_total_run_hours: int | None = None
+    # ATW 0x10 / 0x0A live values matched to the wired controller (#341, #366).
+    comp_target_frq: int | None = None
+    comp_current: int | None = None
+    comp_run_minutes: int | None = None
+    fan_speed_rpm: int | None = None
+    unit_capacity_kw: float | None = None
     fan_total_run_hours: int = 0
     # Per-dialect sub-structs (#236). Diagnostics flattens them back to the
     # flat ``kjrh120l_*`` / ``atw_*`` keys (``protocols.flatten_status``).
@@ -345,6 +351,9 @@ class ITSSensors:
     twin_temp: float | None = None
     twout_temp: float | None = None
     t1_temp: float | None = None
+    # Compressor suction (Th, ATW 0x10 body[47], #366). Not th_temp: that
+    # field is the DHW tank in this integration.
+    suction_temp: float | None = None
     odu_current: float | None = None
     odu_voltage: int | None = None
     dc_current: int | None = None
