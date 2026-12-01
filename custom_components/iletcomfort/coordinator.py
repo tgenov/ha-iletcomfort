@@ -1004,14 +1004,3 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             push_enabled=self._push_requested,
         )
         self._apply_transition(transition)
-
-    # Test-only delegates; removed when the tests use the push seam (#358).
-
-    def _apply_push_energy(self, energy_body: bytes, retain: bool = False) -> None:
-        self.push_supervisor.handle_energy(energy_body, retain)
-
-    def _apply_push_status(self, status: ITSStatus) -> None:
-        self.push_supervisor.handle_status(status)
-
-    def _apply_push_connected(self, connected: bool) -> None:
-        self.push_supervisor.on_link(connected)

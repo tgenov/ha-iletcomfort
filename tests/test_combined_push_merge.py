@@ -44,6 +44,7 @@ from custom_components.iletcomfort.protocols import (
 )
 from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
 from tests.snapshot_helpers import make_state
+from tests.push_helpers import push_energy, push_status
 
 ATW_SN8 = "171H120F"
 _CORPUS = {
@@ -406,7 +407,7 @@ async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
         client.query_atw_eco.return_value = b""
 
         async def _push_during_gap(_seconds: float) -> None:
-            coordinator._apply_push_status(
+            push_status(coordinator, 
                 ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01")))
             )
 
@@ -624,7 +625,7 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
         ):
             first = await coordinator._async_update_data()
             coordinator.async_set_updated_data(first)
-            coordinator._apply_push_energy(
+            push_energy(coordinator, 
                 _energy_frame(
                     total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0, outdoor=2
                 )
@@ -1367,7 +1368,7 @@ async def test_coordinator_poll_wins_over_a_push_from_before_the_poll(
     client.query_status.return_value = _status(_frame(HYUNDAI, "0x01"))
     client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
     await _refresh(coordinator)
-    coordinator._apply_push_status(ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))))
+    push_status(coordinator, ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))))
     assert coordinator.data.status.mode_name == "Off"
 
     state = await _refresh(coordinator)
