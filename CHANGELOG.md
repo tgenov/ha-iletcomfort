@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.45.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.44.0...v0.45.0) (2026-12-01)
+
+
+### Features
+
+* **atw:** add a diagnostic Heating Active binary sensor from the 0x04 heating bit ([#367](https://github.com/tgenov/ha-iletcomfort/issues/367)) ([506f186](https://github.com/tgenov/ha-iletcomfort/commit/506f186cf2b202d8615be717e2f1975191154dc1))
+* **atw:** add capacity, suction temp, target frequency, run time, fan and compressor current sensors ([#366](https://github.com/tgenov/ha-iletcomfort/issues/366)) ([#371](https://github.com/tgenov/ha-iletcomfort/issues/371)) ([bc1245d](https://github.com/tgenov/ha-iletcomfort/commit/bc1245d44b624b0dcf9341c893cdd0fa09ee8b83))
+
+
+### Bug Fixes
+
+* **push:** mark the 0x04 flags stale after a long MQTT outage in phone app mode ([#373](https://github.com/tgenov/ha-iletcomfort/issues/373)) ([db11907](https://github.com/tgenov/ha-iletcomfort/commit/db1190797cc04ea00a8779e1f2debfbc47dbc202))
+
 ## [0.44.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.43.0...v0.44.0) (2026-12-01)
 
 
