@@ -20,11 +20,13 @@ import pytest
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
+    REVOLUTIONS_PER_MINUTE,
     EntityCategory,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfEnergy,
     UnitOfFrequency,
+    UnitOfPower,
     UnitOfTemperature,
     UnitOfTime,
     UnitOfVolumeFlowRate,
@@ -227,6 +229,33 @@ _PINNED_SENSORS: dict[str, tuple[Any, Any, Any]] = {
         UnitOfElectricCurrent.AMPERE,
     ),
     "exv_steps": (None, SensorStateClass.MEASUREMENT, None),
+    # ATW 0x10 / 0x0A values matched to the wired controller (#341, #366).
+    "heat_pump_capacity": (
+        SensorDeviceClass.POWER,
+        SensorStateClass.MEASUREMENT,
+        UnitOfPower.KILO_WATT,
+    ),
+    "suction_temp": (
+        SensorDeviceClass.TEMPERATURE,
+        SensorStateClass.MEASUREMENT,
+        UnitOfTemperature.CELSIUS,
+    ),
+    "compressor_target_freq": (
+        SensorDeviceClass.FREQUENCY,
+        SensorStateClass.MEASUREMENT,
+        UnitOfFrequency.HERTZ,
+    ),
+    "comp_run_time": (
+        SensorDeviceClass.DURATION,
+        SensorStateClass.MEASUREMENT,
+        UnitOfTime.MINUTES,
+    ),
+    "fan_speed": (None, SensorStateClass.MEASUREMENT, REVOLUTIONS_PER_MINUTE),
+    "compressor_current": (
+        SensorDeviceClass.CURRENT,
+        SensorStateClass.MEASUREMENT,
+        UnitOfElectricCurrent.AMPERE,
+    ),
     "total_thermal_energy": (
         SensorDeviceClass.ENERGY,
         SensorStateClass.TOTAL_INCREASING,

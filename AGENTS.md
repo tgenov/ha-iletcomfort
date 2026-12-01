@@ -457,6 +457,23 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   counters (`total_kwh`, `total_thermal_kwh`) use the same sentinel filter as `0x04`
   (`atw.valid_energy_counter`: `0`/`0xFFFFFFFF` are never applied; the field keeps the base status
   value, i.e. unknown after a fresh poll/push decode, never `0`; #232).
+- **`0x10` / `0x0A` values matched to the wired controller (#341, #366):** a Kanion S10kW-1N sent
+  two diagnostics files, each within one minute of photos of the nine `OPERATION PARAMETER #00`
+  pages (2026-12-01). Exact in both: Heat Pump Capacity `0x10[58..59]` u16 /100 kW (3.02, 2.20;
+  midea-local reads one byte at `[58]`), compressor suction Th `[47]` s8 (−3, −2; new field
+  `suction_temp`, **not** `th_temp`, which is the DHW tank), target frequency `[49]` (32, 38; also
+  #118), and compressor run time in minutes `0x0A[2..3]` u16 (3620, 3694). Fan speed `[3]`×10 and
+  compressor current `[17]` also match (#118 has four varying Sinum pairs for `[17]`). All six are
+  diagnostic sensors, disabled by default, gated on a live `0x10` frame like EXV. They are live
+  values: a reused or retained `0x10`/`0x0A` gives only its counters and **clears** these six
+  values (`_ATW_UNIT_LIVE_STATUS_FIELDS`, `sensors.suction_temp`, `live=False`), because a phone-app
+  push rebuild starts from the cached snapshot and would otherwise republish the setup-poll value
+  (P2). A transient probe failure reuses the last good frame for one poll, as for `comp_frq`. The run time is a timer of unknown reset behaviour, so it is `MEASUREMENT`, not
+  `TOTAL_INCREASING`. The same captures confirm water flow (0.72/1.48 m³/h) and `total_kwh`
+  (= controller POWER CONSUM 729/730 kWh). Not decodable yet: SV1–3, pumps, backup heaters and gas
+  boiler (identical in both sets; `0x10[28..33]` constant). Without a T1 sensor, `[34]` copies TW_O,
+  so never publish T1 from it. `0x19` (25) is not a "not connected" marker: the controller shows
+  Tw2 `[35]` and Ta `[39]` as `--` but T5 `[38]` as 25 °C with the same byte.
 - **The `0x10` reply holds the unit serial:** the full reply is about 200 bytes. From `body[96]` it
   has string blocks: `-` padding at 96..159 on #118, and the unit serial in ASCII at 160..191 (the
   `sn8` at 169..176). No decoded field is at or after `body[96]` (the last one is the thermal counter
@@ -713,11 +730,25 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - Not mapped: `0x2F10` Tp (discharge, `[17]`), Th (suction, `[43]`), TF (`[46]`), buffer tank (`[137]`),
   fans, pump hours and pump PWM. The integration's `tp_temp`/`tf_temp`/`th_temp` mean plate HX,
   refrigerant and DHW tank, which are different sensors, so they stay `None`. The `0x2F12`
-  instantaneous power and capacity are not mapped. Page `0x2F17` is not read. No error-code location
-  is known, so `error_code` is 0 (KJR-86T3 precedent).
+  instantaneous power and capacity are not mapped. Page `0x2F17` is not read. `0x2010[104..108]`
+  is the controller clock (`YY MM DD HH MM`, local time; about 10 minutes fast on the #272 unit); not
+  published.
 - Evidence limit: one unit, captured 2026-11-30 with the compressor running (plus a 2026-11-29 `0x2010`
-  frame with Zone 1 off). The values were compared with controller photos taken at a different time;
-  that is **not** a paired capture.
+  frame with Zone 1 off), compared with controller photos taken at a different time. **Paired** on
+  2026-12-01 (a log of 8 records, 18:05–18:11 UTC, with controller photos taken in the same
+  seconds; two records are pinned in `tests/test_kjrh120l2.py`): the Zone-1 target (`[14..15]`
+  followed a change 64 → 65 → 64 °C), water outlet (58.1 °C exact), T4 and run mode (Heating).
+  Zone-1 power `[10]` went 1 → 0 in the log, but no controller screen shows Zone-1 power, so it is
+  not paired: the controller's "Operating status" is another field (it read Off at 18:05 while `[10]`
+  was 1). No value was photographed while the compressor ran (frequency, pressure, EXV, currents,
+  `0x2F12` power/capacity), so those are still not paired with a controller reading. Who sent the 2026-12-01 target and Zone-1 changes (app,
+  controller or the reporter's prototype) is not known, so they are no write evidence.
+- `0x2F17[11]` is a candidate for the controller's "Operating status" (from the reporter's prototype
+  only; not mapped). It read 0 at both Off photos and 1 in the one frame with the compressor at
+  24 Hz (no photo). At 18:10:51 it read 0 with the compressor still at 11 Hz, so it is **not**
+  compressor running (P1). Not published until a paired On capture and a P4 candidate exist; reading
+  it would add a fourth page query to every poll. If published: a diagnostic entity that never sets
+  `comp_running` or `hvac_action` (P6).
 - Flags: `periodic_status_push = False`, `accepts_status_push = False` (a pushed `0x01` frame does not
   change the polled state), `polls_extended_telemetry = True` (`HeatPumpState` then publishes EXV, water
   flow, DC bus and thermal energy, which are otherwise ATW `0x10` only). No optional entities; the

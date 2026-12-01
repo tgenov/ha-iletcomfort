@@ -19,7 +19,7 @@ Legend:
 | `0x05` | Silent / Super-Silent (+ `<= 6B` ECO fallback) | **Hardware-Verified (Rotenso & Airwell #139)** | Rotenso `0x05` Silent query/SET verified in opt-in C3Basic control; Airwell `#139` C8 verified 10B Silent (`bit 0` ON/OFF, `bit 1` Timer 1, `bit 3` Super Silent retained even when OFF; Timer 1/2 schedules in `[2..9]`). Some firmwares share `0x05` with ECO (`<= 6` bytes, `midea-local` #300); supported as fallback. |
 | `0x07` | ECO mode + schedule | **Hardware-Verified (Rotenso & Airwell #139)** | Verified on Rotenso Aquami (`07 00 08 00 13 00` → 6-byte SET `07 <on> 08 00 13 00 00`) for opt-in C3Basic ECO control (`build_feature_set`), and Airwell `#139` C8 verified 7B ECO (`bit 0` ON/OFF, `bit 1` Timer enabled; schedules in `[2..6]`). Probed & decoded on `C3Basic` ATW units alongside `0x05`. |
 | `0x09` | Disinfect query | **Dollin-Divergent / Rejected** | Returned `code=1214` on NØRDIS (#120). |
-| `0x0A` | HMI parameters | **Hardware-Verified (`body[4..5]`)** | `body[4..5]` (`comp_total_run_hours`, uint16 BE) verified on NØRDIS #120 (`0x1c8f` = `7311 Hrs`). `body[3]` (`34 min` current run time) is Candidate. Polled only after `0x10` succeeds (`v0.23.0`). |
+| `0x0A` | HMI parameters | **Hardware-Verified (`body[4..5]`)** | `body[4..5]` (`comp_total_run_hours`, uint16 BE) verified on NØRDIS #120 (`0x1c8f` = `7311 Hrs`). `body[2..3]` (`comp_run_minutes`, uint16 BE, controller "COMP. RUN TIME" in minutes) verified on Kanion #341 (`3620` / `3694 MIN`, two paired captures, #366). Polled only after `0x10` succeeds (`v0.23.0`). |
 | `0x10` | Unit parameters | **Hardware-Verified (Selective)** | Live telemetry verified on NØRDIS (#120) and Airwell Wellea Split (#139); rejected (`code=1214`) on Rotenso (#143) & M-Thermal (#142 `@blahavl`). Gated on ATW `0x02` placeholder + single-probe `ApiError` session disable (`capabilities.py`). |
 
 ---
@@ -52,26 +52,30 @@ Signed 8-bit °C values use `0x7F` as disconnected sentinel (`_ATW_UNIT_SENSOR_D
 | Index | Field | Scale / Encoding | Status | Source / Notes |
 |---|---|---|---|---|
 | `1` | `comp_frq` | Hz (`comp_running = frq > 0`) | **Hardware-Verified** | NØRDIS #120, Airwell #139 (`31 Hz`) |
-| `3` | `fan_speed_rpm` | `raw * 10`, RPM | **Hardware-Verified (probe)** | Galmet #118 (`0x35 → 530 RPM` vs. Sinum `530 RPM`); fixed in `scripts/c3_probe.py`. **Dollin-Divergent:** `midea-local` reads `body[4] * 10` (`data_offset + 3`), which gives 20 on the same capture. Do not copy that offset. |
+| `3` | `fan_speed_rpm` | `raw * 10`, RPM | **Hardware-Verified** | Galmet #118 (`0x35 → 530 RPM` vs. Sinum `530 RPM`); Kanion #341 (`530` vs. controller `530 R/MIN`; `520` 34 s after a second poll). Exposed disabled-by-default as "Fan Speed" (#366). **Dollin-Divergent:** `midea-local` reads `body[4] * 10` (`data_offset + 3`), which gives 20 on the same capture. Do not copy that offset. |
 | `7` | `t3_temp` (Condenser / outdoor coil) | int8 °C | **Hardware-Verified** | NØRDIS #120, Airwell #139 |
 | `8` | `t4_temp` (Outdoor ambient) | int8 °C | **Hardware-Verified** | NØRDIS #120, Airwell #139 (`7 °C`) |
 | `9` | `tp_temp` (Plate HX / discharge) | int8 °C | **Hardware-Verified** | NØRDIS #120, Airwell #139 |
 | `10` | `twin_temp` (Water inlet) | int8 °C | **Hardware-Verified** | NØRDIS #120, Airwell #139 (`44 °C`) |
 | `11` | `twout_temp` (Water outlet) | int8 °C | **Hardware-Verified** | NØRDIS #120, Airwell #139 (`48 °C`) |
+| `17` | `comp_current` | uint8, A | **Hardware-Verified** | midea-local `odu_comp_current` (commented out). Galmet #118 (4 of 4 pairs vs. Sinum: 2, 2, 3, 5 A); Kanion #341 (`3 A` in both paired captures). Exposed disabled-by-default as "Compressor Current" (#366); never feeds ODU Current. |
 | `18..19` | `odu_voltage` | uint16 BE, V | **Hardware-Verified** | NØRDIS #120 (`237 V`), Airwell #139 (`221 V`) |
 | `20..21` | `exv_drg` (`exv_steps`) | uint16 BE, steps | **Hardware-Verified** | NØRDIS #120 (`480`); exposed disabled-by-default (#169) |
-| `34` | `t1_temp` (Total outlet water) | int8 °C | **Hardware-Verified** | NØRDIS #120 (`24 °C`) |
+| `34` | `t1_temp` (Total outlet water) | int8 °C | **Hardware-Verified (with a T1 sensor)** | NØRDIS #120 (`24 °C`). Without a T1 sensor the unit copies TW_O here (Kanion #341: 38/38 and 34/34 while the controller shows `--`). Diagnostics only; never an entity from this byte. |
 | `36..37` | `t2_temp`, `t2b_temp` | int8 °C | **Hardware-Verified** | NØRDIS #120 (`24 °C`), Airwell #139 |
 | `38` | `th_temp` fallback (`T5` tank) | int8 °C | **Hardware-Verified** | Used when status `th_temp` is `None` |
 | `43..44` | `pressure_h` | uint16 BE (kPa) | **Hardware-Verified** | NØRDIS #120 (`1220`), Airwell #139 (`2950`); kept unitless for Recorder compat |
+| `47` | `suction_temp` (Th, compressor suction) | int8 °C | **Hardware-Verified** | midea-local `temp_th`; Kanion #341 (`-3` / `-2 °C`, two paired captures). Not `th_temp` (DHW tank). Exposed disabled-by-default (#366). |
+| `49` | `comp_target_frq` | uint8, Hz | **Hardware-Verified** | midea-local `odu_target_fre`; Galmet #118 (`40 Hz` vs. Sinum); Kanion #341 (`32` / `38 Hz` vs. controller "IDU TARGET FREQUENCY"). Exposed disabled-by-default (#366). |
 | `50` | `dc_current` | uint8, A | **Hardware-Verified** | NØRDIS #120 (`0 A`); exposed disabled-by-default (#169) |
 | `51` | `dc_voltage` | `raw * 10`, V | **Hardware-Verified** | NØRDIS #120 (`32 → 320 V`); exposed disabled-by-default (#169) |
 | `52` | `tf_temp` (Module / refrigerant) | int8 °C | **Hardware-Verified** | NØRDIS #120, Airwell #139 |
 | `55..56` | `water_flow` | uint16 BE ÷ 100, m³/h | **Hardware-Verified** | NØRDIS #120 (`61 → 0.61 m³/h`); exposed disabled-by-default (#169) |
-| `67..70` | `total_kwh` | uint32 BE, kWh | **Hardware-Verified** | NØRDIS #120 (`6463`), Airwell #139 (`6549`), Galmet #118 (`1517` vs. Sinum `1517`) |
+| `58..59` | `unit_capacity_kw` | uint16 BE ÷ 100, kW | **Hardware-Verified** | Kanion #341 (`3.02` / `2.20 kW` vs. controller "HEAT PUMP CAPACITY", two paired captures). **Dollin-Divergent:** midea-local `current_unit_capacity` reads one byte (`body[58]`). Exposed disabled-by-default as "Heat Pump Capacity" (#366). |
+| `67..70` | `total_kwh` | uint32 BE, kWh | **Hardware-Verified** | NØRDIS #120 (`6463`), Airwell #139 (`6549`), Galmet #118 (`1517` vs. Sinum `1517`), Kanion #341 (`729` / `730` vs. controller "POWER CONSUM") |
 | `71..74` | `total_thermal_kwh` | uint32 BE, kWh | **Hardware-Verified** | Galmet #118 (`7759` vs. RS-485 Sinum `7760`); exposed disabled-by-default |
-| `45..46` | `pressure_low` | uint16 BE | **Candidate (`midea-local`)** | Left unmapped (`2100` not on #120 display) |
-| `75..86` | `instant_power`, etc. | uint32/uint16 BE | **Candidate (`midea-local`)** | Not yet hardware-validated or exposed |
+| `45..46` | `pressure_low` | uint16 BE | **Candidate (`midea-local`)** | Left unmapped (`2100` on #118, #120 and #341 in every frame; the #341 controller shows only P1) |
+| `75..86` | `instant_power`, etc. | uint32/uint16 BE | **Candidate (`midea-local`)** | Not yet hardware-validated or exposed. All zero on Kanion #341 (the controller capacity is at `58..59`). |
 
 ---
 
@@ -79,7 +83,7 @@ Signed 8-bit °C values use `0x7F` as disconnected sentinel (`_ATW_UNIT_SENSOR_D
 
 - **`0x0A` (`apply_atw_hmi_params`, `protocols/atw.py`):**
   - `body[4..5]` (`comp_total_run_hours`, uint16 BE): **Hardware-Verified (Dollin)** on NØRDIS #120 (`0x1c8f` = `7311 Hrs`) and Airwell #139 (`0x0980` = `2432 Hrs`).
-  - `body[3]` (current compressor run time, min): **Candidate (`#120` capture `0x22` = 34 min vs. service menu)**; not decoded in `scripts/c3_probe.py` or exposed in HA yet.
+  - `body[2..3]` (`comp_run_minutes`, compressor run time in minutes, uint16 BE): **Hardware-Verified** on Kanion #341 (`0x0e24` = `3620 MIN`, `0x0e6e` = `3694 MIN`, two paired captures) and consistent with NØRDIS #120 (`0x0022` = 34 min). It rose 74 in 75 min while the compressor ran; when it resets is not known, so "Compressor Run Time" is `MEASUREMENT`, not `TOTAL_INCREASING`. Live only: a reused or retained `0x0A` gives only the run-hours counter (#366).
 - **`0x05` / `0x07` (`apply_atw_silent`, `apply_atw_eco`, `protocols/atw.py`, #139 / #188):**
   - **Silence (`0x05`, 10B, Hardware-Verified Airwell #139):** `body[1] & 0x01` = Silent ON/OFF, `& 0x02` = Timer 1, `& 0x08` = Super Silent level (retained even when OFF); `body[2..9]` = Timer 1/2 `HH:MM` schedules.
   - **ECO (`0x07`, 7B, Hardware-Verified Airwell #139; or `0x05 <= 6B` fallback per `midea-local` #300):** `body[1] & 0x01` = `eco_on`, `& 0x02` = `eco_timer_on`; `body[2..6]` = schedule bytes.

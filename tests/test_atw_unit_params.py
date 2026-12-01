@@ -253,6 +253,8 @@ def test_apply_atw_hmi_params_decodes_verified_issue120_run_hours():
     status = decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     out_status = apply_atw_hmi_params(NORDIS_HMI_PARAMS_0X0A, status)
     assert out_status.comp_total_run_hours == 7311
+    # body[2..3] = 0x0022: the 34 min run time on the #120 service menu (#366).
+    assert out_status.comp_run_minutes == 34
 
 
 def test_apply_atw_hmi_params_skips_counter_sentinels():
@@ -264,7 +266,7 @@ def test_apply_atw_hmi_params_skips_counter_sentinels():
     assert status.comp_total_run_hours == 7311
     for raw in (b"\x00\x00", b"\xff\xff"):
         body = NORDIS_HMI_PARAMS_0X0A[:4] + raw + NORDIS_HMI_PARAMS_0X0A[6:]
-        assert apply_atw_hmi_params(body, status) is status
+        assert apply_atw_hmi_params(body, status).comp_total_run_hours == 7311
 
 
 def test_apply_atw_hmi_params_ignores_short_or_wrong_subtype():
