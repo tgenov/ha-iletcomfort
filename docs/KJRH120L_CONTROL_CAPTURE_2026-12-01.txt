@@ -1,0 +1,82 @@
+# KJRH-120L app capture, 2026-12-01 (iLetComfort iOS via mitmproxy)
+# Endpoint: POST /midea/open/business/v1/appliance/control/hexadecimal
+# Write form: <grp><field><len><value>ff, chainable. Times are capture-host local.
+# Status diffs come from the app's own ffff<ss><ss><ss>ff queries. Index = offset in the full aa.. frame; body index = offset - 10.
+# Subtype 0x10 is left out (it embeds the serial and changes constantly). sub 01 offset 98 is a counter and is left out.
+# State at the first read (11:01:38), before any write below: weather curve on (sub 0x01 offsets 26 and 90 = 1),
+# curve type 6 (offset 63), Zone 1 target 52 (offset 22, set by the curve), mode heat (offset 21 = 3).
+
+11:01:47 WRITE 00360100ff
+           00/0x36=[0]
+11:01:51 WRITE 00360101ff
+           00/0x36=[1]
+11:01:58 WRITE 002d0101ff
+           00/0x2d=[1]
+11:02:11 WRITE 00360100ff
+           00/0x36=[0]
+11:02:16 WRITE 00360101ff
+           00/0x36=[1]
+11:02:22 WRITE 002d0106ff
+           00/0x2d=[6]
+11:02:37 WRITE 00360100ff
+           00/0x36=[0]
+11:02:43   read sub 0x01 changed (offset, old, new): [(22, 52, 35), (26, 1, 0), (90, 1, 0)]
+11:03:08 WRITE 00030105ff00040123ff
+           00/0x03=[5] + 00/0x04=[35]
+11:03:11   read sub 0x01 changed (offset, old, new): [(21, 3, 5)]
+11:03:18 WRITE 00030103ff00040123ff
+           00/0x03=[3] + 00/0x04=[35]
+11:03:21   read sub 0x01 changed (offset, old, new): [(21, 5, 3)]
+11:03:29 WRITE 000b0101ff
+           00/0x0b=[1]
+11:03:41 WRITE 000b0100ff
+           00/0x0b=[0]
+11:04:00 WRITE 000a0101ff
+           00/0x0a=[1]
+11:04:36 WRITE 023a0101ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff
+           02/0x3a=[1] + 02/0x3b=[0] + 02/0x3c=[0] + 02/0x3d=[12] + 02/0x3e=[0] + 02/0x3f=[15] + 02/0x40=[0] + 02/0x41=[0] + 02/0x42=[22] + 02/0x43=[0] + 02/0x44=[7] + 02/0x45=[0]
+11:04:40   read sub 0x01 changed (offset, old, new): [(31, 0, 1), (41, 0, 1), (67, 191, 192)]
+11:04:51   read sub 0x05 changed (offset, old, new): [(18, 0, 1)]
+11:05:04 WRITE 023a0101ff023b0100ff023c0101ff023d010cff023e0100ff023f010fff02400100ff02410101ff02420116ff02430100ff02440107ff02450100ff
+           02/0x3a=[1] + 02/0x3b=[0] + 02/0x3c=[1] + 02/0x3d=[12] + 02/0x3e=[0] + 02/0x3f=[15] + 02/0x40=[0] + 02/0x41=[1] + 02/0x42=[22] + 02/0x43=[0] + 02/0x44=[7] + 02/0x45=[0]
+11:05:10   read sub 0x05 changed (offset, old, new): [(20, 0, 1), (25, 0, 1)]
+11:05:26 WRITE 023a0101ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff
+           02/0x3a=[1] + 02/0x3b=[0] + 02/0x3c=[0] + 02/0x3d=[12] + 02/0x3e=[0] + 02/0x3f=[15] + 02/0x40=[0] + 02/0x41=[0] + 02/0x42=[22] + 02/0x43=[0] + 02/0x44=[7] + 02/0x45=[0]
+11:05:31   read sub 0x05 changed (offset, old, new): [(20, 1, 0), (25, 1, 0)]
+11:05:44 WRITE 023a0101ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff
+           02/0x3a=[1] + 02/0x3b=[0] + 02/0x3c=[0] + 02/0x3d=[12] + 02/0x3e=[0] + 02/0x3f=[15] + 02/0x40=[0] + 02/0x41=[0] + 02/0x42=[22] + 02/0x43=[0] + 02/0x44=[7] + 02/0x45=[0]
+11:05:59 WRITE 023a0101ff023b0101ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff
+           02/0x3a=[1] + 02/0x3b=[1] + 02/0x3c=[0] + 02/0x3d=[12] + 02/0x3e=[0] + 02/0x3f=[15] + 02/0x40=[0] + 02/0x41=[0] + 02/0x42=[22] + 02/0x43=[0] + 02/0x44=[7] + 02/0x45=[0]
+11:06:04   read sub 0x05 changed (offset, old, new): [(19, 0, 1)]
+11:06:15 WRITE 023a0100ff023b0101ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff
+           02/0x3a=[0] + 02/0x3b=[1] + 02/0x3c=[0] + 02/0x3d=[12] + 02/0x3e=[0] + 02/0x3f=[15] + 02/0x40=[0] + 02/0x41=[0] + 02/0x42=[22] + 02/0x43=[0] + 02/0x44=[7] + 02/0x45=[0]
+11:06:19   read sub 0x01 changed (offset, old, new): [(31, 1, 0), (41, 1, 0)]
+11:06:20   read sub 0x05 changed (offset, old, new): [(18, 1, 0)]
+
+# Second session, same day: Fast DHW and TBH with the DHW target raised above the tank temperature (tank 48, target 55)
+
+11:13:59 WRITE 00070137ff
+           00/0x07=[55]
+11:14:15 WRITE 000b0101ff
+           00/0x0b=[1]
+11:14:52   read sub 0x01 changed (offset, old, new): [(25, 35, 55), (29, 0, 1)]
+11:15:11 WRITE 000b0100ff
+           00/0x0b=[0]
+11:15:50   read sub 0x01 changed (offset, old, new): [(29, 1, 0)]
+11:15:59 WRITE 000a0101ff
+           00/0x0a=[1]
+11:16:14   read sub 0x01 changed (offset, old, new): [(28, 0, 1)]
+11:16:33 WRITE 000a0100ff
+           00/0x0a=[0]
+11:16:43   read sub 0x01 changed (offset, old, new): [(28, 1, 0)]
+11:16:56 WRITE 00070123ff
+           00/0x07=[35]
+
+# Script replay, same day, curve off: curve type read-back (the app made no status query after its own type writes)
+
+WRITE 002d0101ff
+           00/0x2d=[1]
+  read sub 0x01 changed (offset, old, new): [(63, 6, 1)]   fullQuery zone1_curve_type 6 -> 1
+WRITE 002d0106ff
+           00/0x2d=[6]
+  read sub 0x01 changed (offset, old, new): [(63, 1, 6)]   fullQuery zone1_curve_type 1 -> 6
