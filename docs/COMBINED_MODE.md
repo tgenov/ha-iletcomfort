@@ -168,7 +168,7 @@ mode. MQTT state never calls `async_set_update_error` there.
   that fails after the first refresh stops push (`async_setup_entry` calls `async_stop_push` and
   removes the coordinator from `hass.data`), because HA does not call unload for it.
 - **After an outage that outlasted the grace period**, the reconnect calls
-  `health.on_link_restored`: the `0x04` status flags (IBH Running, DHW Active, TBH) read
+  `health.on_link_restored`: the `0x04` status flags (IBH Running, DHW Active, Heating Active, TBH) read
   unknown (`OverlayContext.energy_flags_stale`) until the next **live** `0x04` frame, because they
   may have changed unseen. A retained replay does not end it: it can be hours old (#334). It still
   applies its counters (with the #334 guard) and t4, but the flags stay unknown. The unit sends a
@@ -183,8 +183,8 @@ mode. MQTT state never calls `async_set_update_error` there.
   operation modes.
   `coordinator.entity_capabilities` is cached per data snapshot, `sn8` and view context,
   because every entity's `available` reads it.
-- Only the push-only data follows it: the ATW `push_operation` capability (DHW Active, Last
-  Energy Update) and the new `EntityCapabilities.ibh_running` (ATW only; IBH comes only from
+- Only the push-only data follows it: the ATW `push_operation` capability (DHW Active, Heating
+  Active, Last Energy Update) and the new `EntityCapabilities.ibh_running` (ATW only; IBH comes only from
   `0x04`). Every other dialect keeps `ibh_running` at the default `ALWAYS_AVAILABLE`. Entities
   read it through `support_fn` on their description (`binary_sensor.py`, `sensor.py`), never
   coordinator internals. A link change calls `async_update_listeners` so they re-check.

@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import EntityCategory
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
@@ -31,7 +32,11 @@ from custom_components.iletcomfort.protocols import (
 )
 from custom_components.iletcomfort.protocols.atw import decode_atw_status
 from tests.snapshot_helpers import make_state
-from tests.test_atw_push_faults_and_flags import ENERGY_DHW, STATUS_E8_CLEAR
+from tests.test_atw_push_faults_and_flags import (
+    ENERGY_DHW,
+    ENERGY_HEAT_IBH,
+    STATUS_E8_CLEAR,
+)
 
 ATW_SN8 = "171H120F"
 
@@ -131,6 +136,30 @@ async def test_dhw_active_follows_the_0x04_dhw_bit(hass: HomeAssistant) -> None:
     assert _dhw_active_entity(hass, _atw_state(ENERGY_DHW)).is_on is True
 
 
+# -- Heating Active entity -------------------------------------------------------
+
+
+def _heating_active_entity(hass: HomeAssistant, state) -> ILetComfortBinarySensor:
+    coord = _coordinator(hass, OPERATION_MODE_PHONE_APP)
+    coord.data = state
+    (description,) = (
+        d for d in PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS if d.key == "heating_active"
+    )
+    return ILetComfortBinarySensor(coord, description)
+
+
+async def test_heating_active_is_unknown_until_the_first_0x04(hass: HomeAssistant) -> None:
+    entity = _heating_active_entity(hass, _atw_state())
+    assert entity.is_on is None
+    assert entity.unique_id == "APPL1_heating_active"
+    assert entity.entity_category == EntityCategory.DIAGNOSTIC
+
+
+async def test_heating_active_follows_the_0x04_heating_bit(hass: HomeAssistant) -> None:
+    assert _heating_active_entity(hass, _atw_state(ENERGY_HEAT_IBH)).is_on is True
+    assert _heating_active_entity(hass, _atw_state(ENERGY_DHW)).is_on is False
+
+
 def setup_coordinator(hass: HomeAssistant, mode: str, sn8: str) -> ILetComfortCoordinator:
     """A loaded coordinator in ``mode`` with a snapshot for ``sn8``."""
     coord = _coordinator(hass, mode)
@@ -156,14 +185,17 @@ async def _setup_binary_sensors(hass: HomeAssistant, mode: str, sn8: str) -> lis
 async def test_setup_adds_dhw_active_for_atw_in_phone_app_mode(hass: HomeAssistant) -> None:
     added = await _setup_binary_sensors(hass, OPERATION_MODE_PHONE_APP, ATW_SN8)
     assert "APPL1_dhw_active" in added
+    assert "APPL1_heating_active" in added
     assert "APPL1_ibh_running" in added
 
 
 async def test_setup_skips_dhw_active_in_ha_primary_mode(hass: HomeAssistant) -> None:
     added = await _setup_binary_sensors(hass, OPERATION_MODE_HA_PRIMARY, ATW_SN8)
     assert "APPL1_dhw_active" not in added
+    assert "APPL1_heating_active" not in added
 
 
 async def test_setup_skips_dhw_active_for_standard(hass: HomeAssistant) -> None:
     added = await _setup_binary_sensors(hass, OPERATION_MODE_PHONE_APP, "UNKNOWN8")
     assert "APPL1_dhw_active" not in added
+    assert "APPL1_heating_active" not in added

@@ -68,8 +68,8 @@ when something changes, so for them availability follows the MQTT connection
 alone, and values may go a long time between updates while the unit is idle.
 Use the **Last Status Update** diagnostic sensor to see the age of the DHW tank
 temperature, the setpoints and the fault code. Use **Last Energy Update** for
-the energy counters, **IBH Running** and **DHW Active**. These two binary
-sensors come only from the push frames, so they are unknown until the first
+the energy counters, **IBH Running**, **DHW Active** and **Heating Active**. These
+binary sensors come only from the push frames, so they are unknown until the first
 push frame arrives.
 Live compressor, flow and water temperatures need **HA is the primary client**
 mode. If
@@ -219,7 +219,7 @@ option.
 | Source | Values |
 |---|---|
 | Poll every minute (`0x01` status) | DHW tank temperature, setpoints, fault code, Zone-1 power |
-| Push when a value changes (`0x04` energy frame) | IBH Running, DHW Active, Last Energy Update. On units that reject the `0x10` query, also the Total Energy and Total Thermal Energy counters and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
+| Push when a value changes (`0x04` energy frame) | IBH Running, DHW Active, Heating Active, Last Energy Update. On units that reject the `0x10` query, also the Total Energy and Total Thermal Energy counters and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
 
 **Energy counters.** HA uses one source for the energy counters in each session:
 the polled `0x10` values when the unit answers that query, else the pushed
@@ -247,11 +247,11 @@ reset still shows. A debug log shows each ignored value with `retain=True`.
 **Availability.**
 
 - Polling decides if the device is available, as without push.
-- If the MQTT link is down for more than 60 seconds, only IBH Running, DHW Active
-  and Last Energy Update become unavailable. Reconnects of a few seconds do not
+- If the MQTT link is down for more than 60 seconds, only IBH Running, DHW Active,
+  Heating Active and Last Energy Update become unavailable. Reconnects of a few seconds do not
   affect them. The energy counters and the outdoor temperature keep their last
   value.
-- After an outage of more than 60 seconds, IBH Running and DHW Active show
+- After an outage of more than 60 seconds, IBH Running, DHW Active and Heating Active show
   unknown until the next live frame. The unit sends one only when a flag changes,
   so this can take some hours. This is intentional: an old "on" value can be
   wrong.
@@ -286,7 +286,7 @@ It includes:
 - `live_energy_seen`: a live (not replayed) `0x04` frame arrived.
 - `reused_subtypes`: the frames that the last poll did not ask again, for
   example `0x10`.
-- `energy_flags_stale`: IBH Running and DHW Active are unknown after an outage
+- `energy_flags_stale`: IBH Running, DHW Active and Heating Active are unknown after an outage
   of more than 60 seconds. During the outage these push-only entities are
   unavailable and this value is `false`. It becomes `true` only after the
   reconnect, and stays `true` until the next live `0x04` frame.

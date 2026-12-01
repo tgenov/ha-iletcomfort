@@ -143,6 +143,7 @@ phone app connected** mode, and in **HA is the primary client** mode when
 |---|---|
 | **IBH Running** (binary sensor) | The backup heater is on. Unknown until the first energy frame arrives. In HA primary mode without push it stays unknown, because only the push frame carries it. |
 | **DHW Active** (binary sensor) | The unit heats the hot water tank now (for example during disinfection). This is the operation, not the DHW on/off setting. Unknown until the first energy frame arrives. Exists only when push is on. |
+| **Heating Active** (diagnostic binary sensor) | The unit is in heating operation now. On one unit (#129) it came on a few minutes after Zone-1 power, together with the rise in power use, and went off with Zone-1 power. It is not proven to be the compressor, so it does not change **Compressor Running** or the climate entity. Unknown until the first energy frame arrives. Exists only when push is on. |
 | **Last Energy Update** (diagnostic) | When the last energy frame arrived. Exists only when push is on. |
 
 **Fault codes.** **Error Code** and **Error** show the fault code from the
@@ -174,7 +175,7 @@ Control does not change.
 | Source | What it gives |
 |---|---|
 | Poll, every minute (`0x01`) | DHW tank temperature, setpoints, fault code (**Error Code**, **Error**), Zone-1 power |
-| Push, when a value changes (`0x04`) | **IBH Running**, **DHW Active**, **Last Energy Update**. On units that do not answer the `0x10` query ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)), also **Total Energy**, **Total Thermal Energy** and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
+| Push, when a value changes (`0x04`) | **IBH Running**, **DHW Active**, **Heating Active**, **Last Energy Update**. On units that do not answer the `0x10` query ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)), also **Total Energy**, **Total Thermal Energy** and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
 
 - **One source for the energy counters.** For each session, HA uses one source
   for **Total Energy** and **Total Thermal Energy**: the polled `0x10` values if
@@ -194,10 +195,10 @@ Control does not change.
   keeps the current value. A live frame always applies, so a real meter reset
   still shows.
 - **Availability.** Polling decides if the device is available. If the MQTT
-  link is down for more than 60 seconds, only **IBH Running**, **DHW Active**
-  and **Last Energy Update** become unavailable. Short reconnects do not affect
+  link is down for more than 60 seconds, only **IBH Running**, **DHW Active**,
+  **Heating Active** and **Last Energy Update** become unavailable. Short reconnects do not affect
   them. The energy counters and the outdoor temperature keep their last value.
-- **After a long MQTT outage**, **IBH Running** and **DHW Active** show unknown
+- **After a long MQTT outage**, **IBH Running**, **DHW Active** and **Heating Active** show unknown
   until the next live frame. The unit sends a frame only when a flag changes,
   so this can take some hours. This is intentional: an old "on" can be wrong.
 - **Login war.** If HA and the official app use the same account, the app

@@ -6,6 +6,55 @@ made** so they aren't repeated.
 
 ---
 
+## Principles: what we publish to the user
+
+The integration does what the iLetComfort app does, for users who build automations and long-term
+statistics on its entities. Use these rules when you decide whether to publish a decoded value, how
+to name it and where to use it. The detailed rules in §3–§4 apply them.
+
+**P1. An entity makes a claim, and it claims no more than the evidence shows.** Name an entity for
+what the evidence supports, not for what the value probably means. If a bit is set at the same time
+as power draw, the evidence supports "heating active", not "compressor running". `comp_running` is
+`None` on every ATW `0x01` layout for this reason.
+
+**P2. Unknown shows as unknown.** Never publish a default, a placeholder or a guess as a reading.
+A telemetry field is `None` until a decoder that carries it sets it. In HA statistics an unknown
+energy counter that reads 0 is a meter reset. Template frames are suppressed, not decoded. A dialect
+with no mapped fault field reports `error_code = None`, not `0`.
+
+**P3. Do not hide what the evidence supports.** If a value has good evidence, publish it; at a
+minimum, publish it as a diagnostic entity. If HA hides a value that the vendor layout names and
+hardware confirms, the user knows less than the app shows them.
+
+**P4. The evidence bar: a candidate meaning plus a Dollin hardware observation.** A candidate
+comes from `midea-local`, the vendor bundle or an app capture. The observation is a paired capture or
+log that matches the app, the controller, or an independent meter (for example a power meter).
+A candidate alone is not enough, and a correlation in one log with no candidate meaning is not enough.
+Record the limit of the evidence (units, cycles, conditions) next to the decode. A model with no
+evidence keeps the default behaviour; it is never given a guessed decode.
+
+**P5. Names and unique IDs are permanent.** A unique ID cannot change without breaking user
+automations and history (`tests/test_hardware_corpus.py`). When the meaning is still uncertain,
+choose the name that stays true if a stronger meaning is confirmed later. "Heating active" stays
+true if the bit turns out to be the compressor, because the compressor runs during heating.
+"Compressor running" would be false if the bit turns out to be the heating mode.
+
+**P6. A weak signal stays out of primary state.** A value that rests on one unit or on an
+inference is published as its own diagnostic entity. It does not feed derived or primary state:
+`comp_running`, the climate `hvac_action` or mode, availability, or another entity's value. It
+goes there only after it is confirmed on more than one unit or by a direct signal. In the same way,
+a push-only value does not make a polled entity depend on MQTT health.
+
+**Example (#129, `0x04` `body[1] & 0x01`):** `midea-local` names the bit "heating" (P4 candidate).
+On one Hyundai HPSI-Split, over four cycles on 2026-12-01, the bit came on 2.7–5.3 min after Zone-1
+power, at the same time as the power meter rise. It went off together with Zone-1 power (P4
+observation). This shows that the bit is not Zone-1 power and not the thermostat demand. It does not
+separate compressor operation from the heating mode. The result (2026-12-01): a diagnostic "Heating Active"
+binary sensor (P1, P3, P5). It is push-only and gated like "DHW Active". It is unknown until a `0x04`
+frame arrives (P2). It never sets `comp_running` or `hvac_action` (P6).
+
+---
+
 ## 1. What this integration is (scope)
 
 A Home Assistant integration for **iLetComfort (ITS / BTRI) heat pumps** via the **Midea Dollin cloud**.
@@ -86,6 +135,12 @@ user to do hard work — re-read the whole thread and check the new signal again
   When that read still fails, the write fails with "Heat pump command failed" and no SET is sent.
   The re-auth INFO line includes the vendor code (`AuthError.code`), e.g.
   `Auth error during poll (code=14005), re-authenticating`.
+  Result on #129 (v0.43.0, 2026-12-01): 448 of 449 polls got a fresh status (before: about 76 %),
+  with 113 retries. The retry line logs only `ConnectionError`, not the inner `RemoteDisconnected`.
+- **`code=9999` ("System error") on a status query:** seen once on #129 (2026-12-01) between good
+  polls. `send_hex_command` raises a plain `ApiError` (not repeated, no re-auth). The poll uses
+  the cached status, logged at DEBUG, and the next poll works. It counts toward the offline Repair
+  only like any other failed query. No handling is needed for a single event.
 - **`code=14005`**: token rejected / **single active session**. The cloud allows **one active login per
   account** — logging in from the app invalidates HA's token and vice versa (the "login war"). The
   integration auto-re-auths on `14005`/`12001`. Workaround for users: give HA its own account and share
@@ -113,12 +168,26 @@ user to do hard work — re-read the whole thread and check the new signal again
   `0x02` cooling, `0x04` DHW, `0x08` TBH, `0x10` IBH. A #129 debug log (Hyundai HPSI-Split,
   29–30 Nov 2026, 55 frames) has `0x00`, `0x01`, `0x11` (at −6 to −15 °C outdoor, with 3 kW steps
   on the reporter's power meter), `0x04` and `0x14` (in the DHW disinfection window). A frame
-  arrives when this byte changes. `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
+  arrives when this byte changes, and also without a change: in a 7 h 51 min #129 log
+  (2026-12-01, combined mode, 16 frames, all `retain=False`) five frames had the same `body[1]`
+  as the frame before. All five arrived between xx:00 and xx:02, but not every hour (no frame at
+  09:00, 12:00 or 15:00). A counter increase or a t4 change did not cause a frame. The longest gap
+  between frames was 62.5 min. Two frames 3 s apart (14:01:05 and 14:01:08) had the same counters,
+  t4 and flags, but are not duplicates: they differ at `body[156]`. That byte is not decoded. It
+  changes in almost every frame (232–240 on #129); mains voltage is a guess, not confirmed.
+  `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
+  `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
   `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
-  (never seen set). The `0x01`/`0x02` bits are **not** decoded: it is not known if `0x01` shows
-  heating demand or compressor operation, so never map it to `comp_running`. On ATW,
+  (never seen set). `0x01` is published as the diagnostic "Heating Active" binary sensor
+  (`HeatPumpState.heating_active`, `atw.atw_heating_active`, from `operation_flags`, so it is
+  unknown until a `0x04` frame and after stale flags); `0x02` is not decoded. Evidence for `0x01` (#129,
+  one unit, four cycles on 2026-12-01): at each heating start the bit came on 2.7–5.3 min after
+  the polled Zone-1 power bit (`0x01` status `body[1] & 0x01`), at the same time as the rise on the
+  reporter's power meter; at each stop both went off within one poll. So it is neither Zone-1
+  power nor thermostat demand, but nothing separates compressor operation from the heating mode.
+  Never map it to `comp_running` or the climate `hvac_action` (see "Principles", P1 and P6). On ATW,
   `ibh_running` is `None` until a `0x04` frame arrives (only the push carries it), so it stays
-  unknown in HA primary mode without push. "DHW Active" and "Last Energy Update" exist only where
+  unknown in HA primary mode without push. "DHW Active", "Heating Active" and "Last Energy Update" exist only where
   `0x04` can arrive: the ATW `push_operation` capability, gated on `ViewContext.receives_push`
   (phone app mode, or HA-primary mode with "Also receive MQTT push"; see the next bullet).
   In the same log the only two `0x01` pushes in about 30 hours were the fault set (`body[23]=0x45`,
@@ -736,12 +805,12 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   allowed: always in phone app mode, and in HA-primary mode with "Also receive MQTT push" on (and
   the kill switch on). It means "requested", not "running", so the entities stay possible while
   `sn8` settles. The ATW dialect sets `EntityCapabilities.push_operation` from it
-  ("DHW Active" binary sensor, "Last Energy Update" sensor); other dialects leave it unsupported.
+  ("DHW Active" and "Heating Active" binary sensors, "Last Energy Update" sensor); other dialects leave it unsupported.
   It depends on the operation mode and the push option, so it is not in `REMOVABLE_CAPABILITIES`:
   after a change to a mode or option without push the entities are not created again and their
   registry entries stay (unavailable).
 - **Availability, push health and merge state in combined mode (#315, #316, #345):** polling
-  alone drives overall availability. Only the push-only data (DHW Active, Last Energy Update,
+  alone drives overall availability. Only the push-only data (DHW Active, Heating Active, Last Energy Update,
   ATW IBH Running) goes unavailable, after an MQTT outage longer than
   `PUSH_OUTAGE_GRACE_SECONDS` (60). After such an outage the `0x04` flags read unknown until the
   next live `0x04` frame. The energy counters and t4 keep their last value. The diagnostics
