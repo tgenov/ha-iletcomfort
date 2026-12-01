@@ -430,7 +430,7 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
     sentinel = MagicMock()
     coord.data = sentinel
     coord.capabilities.atw_unit_params.mark_unsupported("earlier")
-    coord._last_atw_subtypes[0x10] = b"\x10stale"
+    coord.probe_runner.last_frames[0x10] = b"\x10stale"
 
     async def _fetch_meta() -> None:
         coord.appliance_meta = {"applianceCode": "APPL1", "sn8": after}
@@ -448,37 +448,50 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
 
     if invalidated:
         assert seen["data_at_query"] is None
-        assert coord._last_atw_subtypes.get(0x10) != b"\x10stale"
+        assert coord.probe_runner.last_frames.get(0x10) != b"\x10stale"
         assert coord.capabilities.atw_unit_params.error != "earlier"
     else:
         assert seen["data_at_query"] is sentinel
-        assert coord._last_atw_subtypes[0x10] == b"\x10stale"
+        assert coord.probe_runner.last_frames[0x10] == b"\x10stale"
         assert coord.capabilities.atw_unit_params.supported is False
 
 
-async def test_every_optional_probe_subtype_has_a_coordinator_target(
-    hass: HomeAssistant,
-) -> None:
-    """Guard the coordinator's subtype → (ProbeState, fetcher) map (#110 review).
+def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None:
+    """Guard the probe keys the coordinator resolves (#110 review, #348).
 
-    A dialect decides *which* optional subtypes to probe; the coordinator owns
-    the ProbeState and client fetcher per subtype. An unmapped subtype would
-    raise KeyError in ``_poll`` and fail every poll, so every subtype any
-    registered adapter can return for any corpus capture must be mapped, and
-    every ``requires`` must name a probe returned earlier in the same tuple.
+    A dialect decides *which* optional subtypes to probe and names the client
+    method (``fetcher``) and the ``DeviceCapabilities`` field (``capability``)
+    for each. A wrong name would raise AttributeError in ``_poll`` and fail
+    every poll, so every probe any registered adapter can return for any
+    corpus capture must name a real client method and a ``ProbeState``, must
+    be in the dialect's ``probe_catalogue``, and every ``requires`` must name
+    a probe returned earlier in the same tuple. Every reusable subtype is in
+    the catalogue too.
     """
+    from custom_components.iletcomfort.api import ILetComfortClient
+    from custom_components.iletcomfort.capabilities import (
+        DeviceCapabilities,
+        ProbeState,
+    )
     from custom_components.iletcomfort.protocols import _ADAPTERS
 
-    coord, _, _ = _make_coordinator(hass, CASES[0])
+    capabilities = DeviceCapabilities()
     seen: set[int] = set()
     for adapter in _ADAPTERS.values():
+        catalogue = set(adapter.probe_catalogue)
+        catalogued = {spec.subtype for spec in catalogue}
+        for regular in (False, True):
+            assert set(adapter.reusable_subtypes(regular_polling=regular)) <= catalogued
+        for spec in catalogue:
+            assert callable(getattr(ILetComfortClient, spec.fetcher))
+            assert isinstance(getattr(capabilities, spec.capability), ProbeState)
         for case in CASES:
             frames = _frames(case)
             status = adapter.decode_status(decode_its_status(bytearray(frames[0x01])))
             probes = adapter.optional_probes(status, frames)
             earlier: set[int] = set()
             for spec in probes:
-                coord._probe_target(spec.subtype)  # raises KeyError if unmapped
+                assert spec in catalogue
                 if spec.requires is not None:
                     assert spec.requires in earlier, (
                         f"{adapter.profile}: 0x{spec.subtype:02x} requires "

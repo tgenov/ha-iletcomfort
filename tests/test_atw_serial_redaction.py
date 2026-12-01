@@ -247,7 +247,7 @@ async def test_coordinator_stores_only_the_masked_0x10_frame(
     stored = data.raw_frames[0x10]
     assert len(stored) == 200
     assert FAKE_ATW_SERIAL not in stored
-    assert FAKE_ATW_SERIAL not in coord._last_atw_subtypes[0x10]
+    assert FAKE_ATW_SERIAL not in coord.probe_runner.last_frames[0x10]
     assert isinstance(data.sensors, ITSSensors)
     assert FAKE_ATW_SERIAL not in bytes(data.sensors.raw_body)
     assert data.sensors.t4_temp == 14.0

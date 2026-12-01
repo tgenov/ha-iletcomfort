@@ -18,19 +18,15 @@ import dataclasses
 from typing import Any
 
 from ..api import ITSSensors, ITSStatus
+# The ATW 0x04 merge and guard live in the dialect (#348); re-exported here.
 from .atw import (
-    ATW_ENERGY_NOTIFY_MIN_LEN,
-    ATW_ENERGY_NOTIFY_SUBTYPE,
     AtwFeatureStatus,
-    _atw_unit_s8,
-    valid_energy_counter,
+    guard_retained_energy_counters as guard_retained_energy_counters,
+    merge_atw_energy_notify as merge_atw_energy_notify,
 )
 from .base import HeatPumpState, ProtocolAdapter
 from .kjrh120l import Kjrh120lStatus
 from .probes import OverlayContext
-
-_ENERGY_COUNTER_SLICES = (slice(2, 6), slice(6, 10))
-_ENERGY_OUTDOOR_INDEX = 10
 
 # ITSStatus per-dialect sub-structs flattened to ``<member>_<field>`` keys.
 _FLATTENED_STATUS_MEMBERS: dict[str, type[Any]] = {
@@ -131,95 +127,3 @@ def build_snapshot(
         sensors=sensors,
         raw_frames=dict(raw_frames),
     )
-
-
-def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
-    """Return ``new`` with invalid fields carried over from ``previous`` (#129, #225).
-
-    A 0x04 push can carry sentinels (0xFFFFFFFF / 0 counters, 0x7F outdoor)
-    for individual fields. ``apply_atw_energy_notify`` skips those, so keeping
-    only the latest literal frame would lose the last valid value once the
-    snapshot is re-derived. The coordinator keeps this merged frame (the
-    latest valid value of each field; a counter that
-    ``guard_retained_energy_counters`` blocked keeps the earlier value, or
-    stays the invalid sentinel when there was none) separately and passes it to
-    ``build_snapshot(energy_notify=...)``; ``raw_frames[0x04]`` stays the
-    literal last frame for diagnostics.
-    """
-    if (
-        previous is None
-        or len(previous) < ATW_ENERGY_NOTIFY_MIN_LEN
-        or previous[0] != ATW_ENERGY_NOTIFY_SUBTYPE
-        or len(new) < ATW_ENERGY_NOTIFY_MIN_LEN
-        or new[0] != ATW_ENERGY_NOTIFY_SUBTYPE
-    ):
-        return bytes(new)
-    merged = bytearray(new)
-    for counter in _ENERGY_COUNTER_SLICES:
-        if not valid_energy_counter(int.from_bytes(new[counter], "big")):
-            merged[counter] = previous[counter]
-    if _atw_unit_s8(new[_ENERGY_OUTDOOR_INDEX]) is None:
-        merged[_ENERGY_OUTDOOR_INDEX] = previous[_ENERGY_OUTDOOR_INDEX]
-    return bytes(merged)
-
-
-# The ATW 0x04 counters, by ITSStatus field (#334).
-_ENERGY_COUNTERS = (("total_kwh", slice(2, 6)), ("total_thermal_kwh", slice(6, 10)))
-_INVALID_COUNTER = b"\xff\xff\xff\xff"
-
-
-def guard_retained_energy_counters(
-    frame: bytes,
-    *,
-    total_kwh: float | None,
-    total_thermal_kwh: float | None,
-    merged: bytes | None = None,
-) -> tuple[bytes, tuple[tuple[str, int, float], ...]]:
-    """Keep the counters in use when a retained 0x04 frame is lower (#334).
-
-    Call this only for a *retained* frame (an MQTT broker replay). Each
-    counter that is valid but lower than the counter in use is replaced by
-    the invalid sentinel ``0xFFFFFFFF``. ``merge_atw_energy_notify`` then
-    keeps the previous valid value, and ``apply_atw_energy_notify`` skips it,
-    so the counter in use stays through every later snapshot rebuild. The
-    status flags and t4 are not changed.
-
-    A live frame is never guarded, so a real meter reset (a replaced or reset
-    controller) shows on its first live frame. If a reconnect replays the
-    retained post-reset frame first, the old higher value stays until that
-    next live frame.
-
-    ``merged`` is the merged 0x04 state (``merge_atw_energy_notify``). The
-    counter in use is the higher of the published counter and its valid
-    merged value (#344): while the counter source is not latched, the 0x04
-    counters are not published, but a replay must still not lower the
-    latest live value that a later "push" latch publishes.
-
-    Returns the guarded frame and ``(field, ignored value, value in use)``
-    for each ignored counter.
-    """
-    if len(frame) < ATW_ENERGY_NOTIFY_MIN_LEN or frame[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
-        return bytes(frame), ()
-    in_use: dict[str, float | None] = {
-        "total_kwh": total_kwh,
-        "total_thermal_kwh": total_thermal_kwh,
-    }
-    if (
-        merged is not None
-        and len(merged) >= ATW_ENERGY_NOTIFY_MIN_LEN
-        and merged[0] == ATW_ENERGY_NOTIFY_SUBTYPE
-    ):
-        for name, part in _ENERGY_COUNTERS:
-            kept = int.from_bytes(merged[part], "big")
-            current = in_use[name]
-            if valid_energy_counter(kept) and (current is None or kept > current):
-                in_use[name] = kept
-    guarded = bytearray(frame)
-    ignored: list[tuple[str, int, float]] = []
-    for name, part in _ENERGY_COUNTERS:
-        value = int.from_bytes(frame[part], "big")
-        current = in_use[name]
-        if current is not None and valid_energy_counter(value) and value < current:
-            guarded[part] = _INVALID_COUNTER
-            ignored.append((name, value, current))
-    return bytes(guarded), tuple(ignored)

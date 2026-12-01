@@ -131,8 +131,8 @@ user to do hard work — re-read the whole thread and check the new signal again
   **Retained `0x04` counter guard (#334):** on #129 both counters went back from 14154 / 32267 to
   14151 / 32260 kWh. A **retained** `0x04` frame (MQTT `retain=True`, a broker replay) whose
   `total_kwh` or `total_thermal_kwh` is lower than the counter in use keeps the counter in use,
-  each counter on its own (`snapshot.guard_retained_energy_counters`, called from
-  `health.on_push_energy(retained=True)`). Its flags and t4 still apply, and a retained higher value
+  each counter on its own (`atw.guard_retained_energy_counters`, through `atw.AtwPushEnergy` and
+  `push_energy.EnergyLedger.record`, from `health.on_push_energy(retained=True)`). Its flags and t4 still apply, and a retained higher value
   applies. The guarded counter is written as the invalid sentinel into the merged `0x04` state, so
   `merge_atw_energy_notify` keeps the previous value and no later poll or push rebuild brings the
   lower value back. This covers phone app mode and HA-primary mode with the latched `push` source.
@@ -151,107 +151,16 @@ user to do hard work — re-read the whole thread and check the new signal again
   general guard would freeze a sensor after a real reset and hide the evidence. A live late duplicate
   from the cloud is not confirmed and is not covered; add a rule only after a log shows it.
   This is documented in `README.md` / `docs/TROUBLESHOOTING.md`. `14xxx` codes are the auth range.
-- **HA-primary mode with MQTT push ("combined mode", epic #312, #313–#317, #334):**
-  - **Gate:** the options-flow toggle `CONF_HA_PRIMARY_PUSH` ("Also receive MQTT push", default
-    off) is offered only when the dialect has `ProtocolAdapter.supports_primary_push` (ATW only).
-    `const.PRIMARY_PUSH_AVAILABLE` is a kill switch (True since #317; False hides the option and
-    treats a stored True as off). The coordinator starts push only when `_push_wanted()` (toggle
-    on, dialect allows it, not inside the hourly retry after a failed start); while `sn8` is unknown
-    the STANDARD default does not allow it, and `schedule_push_sync()` after each poll starts or
-    stops push when the dialect settles or changes. Polling continues (`update_interval = None`
-    only in phone app mode). The login war is unchanged: with one shared account the app loses its
-    session at HA's next poll.
-  - **Merge rules (#314):** the health machine keys them on `_combined` (#347): HA-primary mode
-    **and** push requested (`primary_push`, from `_primary_push_requested`, passed at construction).
-    "Requested", not "running", so an outage or the hourly retry after a failed start never
-    changes the rules. Plain HA-primary mode gets `OverlayContext(regular_polling=True,
-    counter_source="undecided", reused_subtypes=…)`: it decides, latches and stores no counter
-    source (diagnostics `counter_source` is null), never takes `0x04` counters, and keeps the
-    counters-only reuse of a confirmed `0x10`/`0x0A` on a skipped probe (#331; the coordinator's
-    reuse gate stays on `allows_background_polling`). In combined mode the machine passes one
-    `OverlayContext`
-    (`regular_polling`, `counter_source`, `reused_subtypes`, `energy_flags_stale`) through
-    `build_snapshot` to `apply_overlays`. The `0x04` state (merged frame and literal
-    `raw_frames[0x04]`) is kept across polls. A push `0x01` between polls re-applies the whole
-    retained `0x10` frame (at most one poll old). **Order (#314 decision, #347):** `_poll` records
-    the poll start on the monotonic clock (`time.monotonic()`, just before the status query) and
-    passes it as `on_poll_complete(poll_started_at=…)`; a pushed `0x01` whose monotonic receive
-    time (`on_push_status(now=…)`) is at or after that start (a tie counts as after), or that arrives
-    during a cache-fallback poll, wins over the poll's status, because the reply can show the state
-    from before the push. A push before the poll start loses. The wall clock is not compared, so an
-    NTP jump cannot change the order. When the push wins, the status time stays at the push time
-    and the polled `0x05` is reconciled with its Silent bit.
-  - **Counter source, one per unit and session:** `counter_source_candidate(probe_outcomes)` (ATW:
-    `atw_counter_source_candidate`, from this poll's `0x10` `ProbeOutcome`) proposes, and the
-    health machine latches until a dialect change (and keeps it across restarts, see "Persisted
-    counter source" below). The session state is one sealed,
-    immutable value (#347): `health.Undecided(candidate, polls, live_seen)` or
-    `health.Latched(source, final, polls, live_seen)`; the pure `health.resolve_counter_source`
-    (after a poll) and `health.observe_live_energy` (after a live `0x04`) are the only transitions:
-
-    | `0x10` probe after this poll | candidate | latched |
-    |---|---|---|
-    | confirmed (`supported` True) | `poll` | at once |
-    | rejected (`supported` False) | `push` | at once (#344; the probe is off for the session) |
-    | asked this poll, undecided | `undecided` | no; after 3 undecided polls with live `0x04` → `push` |
-    | not asked this poll, undecided | `push` | once a *live* `0x04` arrived |
-
-    `poll`: `0x04` sets only its flags, and t4 only when the `0x10` frame has no t4. `push`: `0x10`
-    sets no counters. `undecided`: no `0x04` counters. Only a latched source reaches the overlay
-    (#344): until the source latches, the overlay sees `undecided`, so a retained `0x04` replay
-    never publishes counters that a later confirmed `0x10` could lower. A rejected `0x10` is final
-    (`ProtocolAdapter.counter_source_final`), so on such a unit (#129) the retained replay on
-    subscribe publishes at once. Phone app mode passes no
-    context and keeps the rule before #314 (the newest `0x04` counters win). An invalid or short optional reply
-    before any valid one disables that probe for the session, like an `ApiError`.
-  - **Persisted counter source (#347):** in combined mode the coordinator stores the latched source
-    per appliance in `entry.data[CONF_COUNTER_SOURCE]` (`{"source", "final", "dialect"}`, the
-    dialect is `protocols.dialect_label(sn8)`), written only on a change (the update listener does
-    not reload on a data-only change, as for `CONF_KJRH120L_ZONE1_CAPABLE`). Each poll, after
-    `on_profile_check`, `_restore_counter_source` passes it to
-    `health.on_counter_source_restored` (applied once per dialect). **Rule (maintainer
-    decision): across restarts the source changes at most once, `poll` → `push`, and only when
-    `poll` cannot deliver:**
-    - `push` (final or not) → `Latched("push", final as stored)`. A `0x10` confirmed later (also
-      on the first poll after the restart, before push starts) never switches it. The retained
-      `0x04` replay on subscribe publishes at once; the #334 guard applies within the session.
-      **Accepted risk:** if the broker replays a frame *older* than the last value before the
-      restart, the total can dip once (a small drop, under 10 %, that HA statistics do not count
-      as a reset); the next live frame corrects it. Same trade-off as #334/#344. Pinned by
-      `test_an_older_replay_after_a_restart_can_dip_the_total_once`.
-      **Push not running:** with a stored `push`, if MQTT push cannot run in a session (the start
-      fails, the broker is unreachable), Total Energy and Total Thermal Energy stay unknown until
-      push runs, also when the unit answers `0x10`. The Repair "MQTT push is not running; polling
-      continues" shows the cause. The integration does not switch to `poll` then: that would break
-      "never `push` → `poll`" across restarts. Pinned by
-      `test_a_stored_push_shows_no_counters_while_push_cannot_run`.
-    - `poll` → `Undecided(prefer_poll=True)`: `poll` latches as soon as `0x10` is confirmed; no
-      `0x04` counters apply while it waits (a non-final `push` candidate counts as undecided and a
-      live frame does not latch). A rejected `0x10`, or `UNDECIDED_POLLS_BEFORE_PUSH` (3) polls
-      without a confirmed `0x10` while live `0x04` frames arrive, fall back to `push` with one INFO
-      line ("The stored counter source poll cannot deliver this session; using push") and the
-      record is updated; later restarts keep that `push` (rule above). The stored record never
-      leaves the counters unknown for a whole run. This one fallback changes the meter (`0x10` to
-      `0x04`), so the total can step up or down once at that point; it happens at most once per
-      unit.
-
-    While `sn8` is unknown (STANDARD default) nothing is restored
-    or cleared; a known `sn8` of another dialect, or a record that is not valid, clears it. Setup
-    clears it when the entry is not in combined mode (phone app mode, push option off, kill
-    switch), so turning the push option off and on (each reloads) or changing the operation mode
-    resets it; that is the user's reset. Phone app mode and plain HA-primary mode never store it.
-    Pinned by `tests/test_counter_source_persistence.py` and the random-restart property tests in
-    `tests/test_combined_push_merge.py`: within each session never lower, one source, counters
-    appear; across sessions at most one `poll` → `push` change, and only after a session that saw
-    a rejected `0x10` or 3 undecided polls with live frames; with a realistic broker (a
-    retained replay is the latest frame) each source never drops across restarts either.
-  - **Reused frames:** when `0x10` is confirmed and a poll does not ask for it (its `0x02` was not a
-    template), the coordinator reuses the last (serial-masked) `0x10` and `0x0A` frames as
-    `reused_subtypes`, in HA-primary mode only (with or without push): counters (and run hours) only, never live
-    telemetry or `sensors.raw_body`.
-  - **Retained replay guard (#334):** "Retained `0x04` counter guard" above. **Availability (#315)
-    and Repair/diagnostics (#316):** §4 "Availability in HA-primary mode with push" and "HA-primary
-    push health" below.
+- **HA-primary mode with MQTT push ("combined mode", epic #312, #313–#317, #334):** the
+  options-flow toggle `CONF_HA_PRIMARY_PUSH` ("Also receive MQTT push") runs the MQTT push
+  client next to polling, only on a dialect with `ProtocolAdapter.supports_primary_push` (ATW).
+  Polling continues. The health machine merges poll and push data: a pushed `0x01` that arrives
+  after the poll start wins over the poll's status, and one energy counter source (`poll` = `0x10`,
+  `push` = `0x04`) is latched per unit and session and kept across restarts
+  (`entry.data[CONF_COUNTER_SOURCE]`). Only a latched source reaches the overlay (#344). The
+  gate, the merge rules, the counter-source table, the persisted source and the reused frames
+  are in [`docs/COMBINED_MODE.md`](docs/COMBINED_MODE.md). Read it before you change
+  `health.py`, `push_supervisor.py`, `probe_runner.py` or `protocols/push_energy.py`.
 - **Energy-statistics service (#275, #277):** the app reads its energy history from a separate
   vendor service, `POST /api/apps-oem/...` on `https://us.ibuildinghvac.com` (`us`) or
   `https://eu.ibuildinghvac.com`, then `https://hbtapp-prod.mideaibp.com` (`eu`). It uses the Dollin
@@ -314,8 +223,11 @@ diagnostics file exists. Never log the serial itself.
 - **Callers never branch on `ModelProfile` (#110).** Outside `protocols/`, code asks the adapter: reads
   (`decode_status`/`decode_sensors`, `build_snapshot` → `apply_overlays`), writes (`plan_write`),
   entity projections (`entity_capabilities`, `climate_view`), which optional subtypes to query
-  (`optional_probes` → `OptionalProbe` specs; the coordinator keeps `ProbeState`, session-disable and
-  transient fallback), and capability flags (`accepts_energy_notify`, `offers_c3_basic_control`,
+  (`optional_probes` → `OptionalProbe` specs that name their client `fetcher` and their
+  `DeviceCapabilities` `capability`; `probe_catalogue` lists every probe for the probe outcomes;
+  `reusable_subtypes` names what a poll may reuse; `OptionalProbeRunner` keeps `ProbeState`,
+  session-disable and transient fallback, #348), the push energy frame (`push_energy` rules, set
+  exactly when `accepts_energy_notify` is True), and capability flags (`accepts_energy_notify`, `offers_c3_basic_control`,
   `latches_zone1_capability` + `observed_zone1`, `periodic_status_push`, `accepts_status_push`,
   `polls_extended_telemetry`, `sensors_placeholder`).
   Only `diagnostics.py` and `protocols.dialect_label` (for the INFO model log) read `adapter.profile.value`, as an output label. Need a new model-specific
@@ -747,85 +659,13 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   It depends on the operation mode and the push option, so it is not in `REMOVABLE_CAPABILITIES`:
   after a change to a mode or option without push the entities are not created again and their
   registry entries stay (unavailable).
-- **Availability in HA-primary mode with push (#315):** polling alone drives overall availability
-  (cache fallback, the offline Repair after 5 degraded polls, `UpdateFailed`), as in plain HA-primary
-  mode. MQTT state never calls `async_set_update_error` there.
-  - `ViewContext.push_live` (`coordinator._push_data_live`) is False only after requested push
-    data could not arrive for longer than `PUSH_OUTAGE_GRACE_SECONDS` (60): the client is not
-    running (failed start, retry pending) or the MQTT link is down. `coordinator._track_push_link`
-    (after each poll, link change, start failure and client stop) runs an `async_call_later`
-    grace timer and cancels it on reconnect or unload, so the about 2 s `rc=7` reconnects of #129
-    never flap the entities. The coordinator owns only that timer (#347): the health machine owns
-    the outage state and the stale flags, through the events `on_link_outage_exceeded` (the grace
-    ended with the link down), `on_link_restored` (link up) and `on_link_outage_cleared` (push no
-    longer applies: no stale flags). `health.push_outage_exceeded` / `push_data_live` hold the
-    result; the pure rules are tested in `tests/test_push_outage_machine.py`. The outage is armed only while push applies to the current dialect
-    (`_primary_push_applies`: requested and allowed), so an unknown `sn8` or a non-push dialect is
-    never an outage; it is not `_push_wanted`, which is also False during the hourly retry after a
-    failed start. It is True in phone app mode and when HA-primary push is not requested. A setup
-    that fails after the first refresh stops push (`async_setup_entry` calls `async_stop_push` and
-    removes the coordinator from `hass.data`), because HA does not call unload for it.
-  - **After an outage that outlasted the grace period**, the reconnect calls
-    `health.on_link_restored`: the `0x04` status flags (IBH Running, DHW Active, TBH) read
-    unknown (`OverlayContext.energy_flags_stale`) until the next **live** `0x04` frame, because they
-    may have changed unseen. A retained replay does not end it: it can be hours old (#334). It still
-    applies its counters (with the #334 guard) and t4, but the flags stay unknown. The unit sends a
-    live frame only when a flag changes, so **the flags can read unknown for hours after a long
-    outage, by design**: a stale "on" would be a wrong current state. A poll in between keeps them
-    unknown.
-  - Status, energy and link events carry a token of the client that sent them; an event from a
-    stopped client is dropped (#346). A frame that paho queued before a stop (unload, reload,
-    dialect change, client restart) can run on the loop after it, so `_apply_push_status` /
-    `_apply_push_energy` also drop every frame after `async_stop_push`, in both operation modes.
-    `coordinator.entity_capabilities` is cached per data snapshot, `sn8` and view context,
-    because every entity's `available` reads it.
-  - Only the push-only data follows it: the ATW `push_operation` capability (DHW Active, Last
-    Energy Update) and the new `EntityCapabilities.ibh_running` (ATW only; IBH comes only from
-    `0x04`). Every other dialect keeps `ibh_running` at the default `ALWAYS_AVAILABLE`. Entities
-    read it through `support_fn` on their description (`binary_sensor.py`, `sensor.py`), never
-    coordinator internals. A link change calls `async_update_listeners` so they re-check.
-  - **Decision: the energy counters and t4 stay available with their last value** during an MQTT
-    outage, also on the latched `push` source. A cumulative counter's last value is still a correct
-    reading (it only grows), and HA statistics handle a flat line; t4 from `0x04` comes only on a
-    change, so its age is unknown even while connected, and Last Energy Update shows it. A status
-    flag (IBH, DHW Active) is different: a stale "on" is a wrong current state, so it goes
-    unavailable. Short reconnects (about 2 s with `rc=7` on #129) therefore do not cut gaps into
-    the energy statistics.
-  - Pushes publish through `coordinator._publish_without_poll_success` (`self.data = state` and
-    `async_update_listeners`), not `async_set_updated_data`. That call sets
-    `last_update_success=True`, which would hide a failed poll, and it reschedules the next poll,
-    so pushes less than one interval apart would stop polling (pinned with frozen time in
-    `tests/test_combined_availability.py`). After a failed poll the entities stay unavailable and the
-    pushed data is kept for when the poll recovers. Phone app mode still uses
-    `async_set_updated_data`: push is its only source.
-- **HA-primary push health (#316):** the diagnostics `coordinator.push` block shows `requested`,
-  `wanted`, `running`, the MQTT link flags, `seconds_since_last_push` (live frames only; a retained
-  `0x04` broker replay does not count), the certificate expiry, the last start failure with
-  `next_start_retry_at` / `retry_due` (None and False when no retry is pending, e.g. after a
-  dialect change), and the last renewal failure (`last_renewal_error`, `last_renewal_failed_at`,
-  cleared by a successful renewal). Errors are `mqtt_credentials.error_summary`: the error class and
-  the vendor code (kept only when `int` or `str`), never the message, which can carry a token.
-  The `push_start_failed_<entry_id>` Repair issue (once per failure streak; polling continues) is
-  raised in HA-primary mode when a push start fails, or when a renewal fails while the certificate
-  has expired (renewal failure or link drop). Push running again (start or reconnect), the toggle
-  off, a dialect without `supports_primary_push`, or an unload removes it. Phone app mode never
-  creates it; a renewal failure there is diagnostics only.
-- **HA-primary merge state (#345):** the diagnostics `coordinator.merge` block explains the
-  combined-mode merge. It includes `counter_source` (the session candidate: `poll`, `push`,
-  `undecided`, or null before the first decision and always in phone app mode),
-  `counter_source_latched` (only a latched source reaches the overlay, #344; null/False in plain
-  HA-primary mode since #347),
-  `counter_source_final` (the dialect said the polled source cannot be confirmed later, or it is
-  confirmed), `undecided_polls`, `live_energy_seen` (a live, not retained, `0x04` frame arrived),
-  `reused_subtypes` (the optional subtypes the last poll reused without asking again, as
-  `raw_frames` keys such as `"0x10"`), `energy_flags_stale` (the `0x04` flags are unknown after an
-  outage longer than the grace), `push_live` and `push_outage_exceeded`. The first seven come from
-  the immutable `health.MergeSnapshot` (`AcquisitionHealthStateMachine.merge_snapshot`, read as
-  `coordinator.merge_snapshot`); the last two are coordinator properties that read the health
-  machine (`push_live` also checks that the MQTT link is up). During an outage longer
-  than the grace, `push_outage_exceeded` is True and `push_live` False; after the reconnect both
-  go back and `energy_flags_stale` is True until the next live `0x04` frame. Values only, no
-  identifier.
+- **Availability, push health and merge state in combined mode (#315, #316, #345):** polling
+  alone drives overall availability. Only the push-only data (DHW Active, Last Energy Update,
+  ATW IBH Running) goes unavailable, after an MQTT outage longer than
+  `PUSH_OUTAGE_GRACE_SECONDS` (60). After such an outage the `0x04` flags read unknown until the
+  next live `0x04` frame. The energy counters and t4 keep their last value. The diagnostics
+  `coordinator.push` and `coordinator.merge` blocks show the push health and the merge state. The
+  details are in [`docs/COMBINED_MODE.md`](docs/COMBINED_MODE.md).
 - **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no write was ever captured for them
   (they sent DHW-OFF before #229 and refuse since). Because they used to be created for every model,
   `entity.async_remove_unsupported` removes exactly the `<code>_boost` / `<code>_mute` registry entries
@@ -989,21 +829,24 @@ live late duplicate.
 | `scripts/c3_probe.py` | **Dev tool, not shipped, read-only** — sends C3 queries for `171H120F` units and decodes them (midea-local C3 layouts); reads only `ILET_EMAIL`/`ILET_PASSWORD`/`ILET_REGION` from `.env`. Cannot send SET frames. Masks the `0x10` unit serial before it prints or stores a reply. |
 | `protocols/__init__.py` / `protocols/profile.py` | Dialect selection: `ModelProfile` enum, `_SN8_PROFILES` table, `resolve_profile`, and the adapter registry `get_adapter(sn8)`. |
 | `protocols/{standard,aquapura,atw,kjrh120l,kjr86t3,kjrh120l2}.py` | One `ProtocolAdapter` per dialect (`kjr86t3`: table reads/writes, #126; `kjrh120l2`: read-only page reads, #272): query encoding, status/sensors decode, optional probes and overlays, write planning, entity projections and capability flags. **Add new model support here** (see §4 "Adding a dialect"). |
-| `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`, `sanitize`): what a dialect asks the coordinator to probe. `sanitize` maps the reply body to the stored form (ATW `0x10`: serial masked). |
+| `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`, `sanitize`, `fetcher`, `capability`): what a dialect asks the coordinator to probe. `sanitize` maps the reply body to the stored form (ATW `0x10`: serial masked). `fetcher` names the `ILetComfortClient` method, `capability` the `DeviceCapabilities` field (#348). |
+| `protocols/push_energy.py` | **Pure** (#348): `PushEnergyRules` (what a dialect's push energy frame means: subtype, merge, retained guard; `ProtocolAdapter.push_energy`, ATW: `atw.AtwPushEnergy`) and `EnergyLedger` (the merged frame, the literal last frame, the retained guard record and the counter-source state `Undecided`/`Latched` with `resolve_counter_source` / `observe_live_energy`). The health machine owns one ledger. See `docs/COMBINED_MODE.md`. |
 | `protocols/redact.py` | `redact_frame_for_log` / `redact_frame_hex_for_log`: mask the KJR-86T3 table 1000 serial and the ATW `0x10` serial in a frame for log text. Use it for every frame hex in a log line. |
-| `protocols/snapshot.py` | `build_snapshot(adapter, status, sensors, raw_frames, *, retained_subtypes=False, energy_notify=None)` — the **one** pure step that applies the profile sensors decode and every ATW overlay (0x10 → 0x0A → 0x05/0x07 when C3 basic → 0x04 last). `_poll`, `_apply_push_status` and `_apply_push_energy` and the corpus contract all use it (#225); never re-implement the overlay chain elsewhere. Pushes pass `retained_subtypes=True` (0x10 counters only, 0x05 reconciled with the 0x01 Silent bit) and the coordinator's sentinel-filtered 0x04 state as `energy_notify`; `raw_frames[0x04]` stays literal. The overlay chain itself is the dialect's `apply_overlays` (ATW: `atw.apply_atw_overlays`; no-op elsewhere). What to probe is the dialect's `optional_probes`; running the probes stays in the coordinator. |
+| `protocols/snapshot.py` | `build_snapshot(adapter, status, sensors, raw_frames, *, retained_subtypes=False, energy_notify=None)` — the **one** pure step that applies the profile sensors decode and every ATW overlay (0x10 → 0x0A → 0x05/0x07 when C3 basic → 0x04 last). `_poll`, `_apply_push_status` and `_apply_push_energy` and the corpus contract all use it (#225); never re-implement the overlay chain elsewhere. Pushes pass `retained_subtypes=True` (0x10 counters only, 0x05 reconciled with the 0x01 Silent bit) and the coordinator's sentinel-filtered 0x04 state as `energy_notify`; `raw_frames[0x04]` stays literal. The overlay chain itself is the dialect's `apply_overlays` (ATW: `atw.apply_atw_overlays`; no-op elsewhere). What to probe is the dialect's `optional_probes`; `OptionalProbeRunner` runs the probes. It also re-exports the ATW `merge_atw_energy_notify` / `guard_retained_energy_counters` (now in `atw.py`, #348). |
 | `c3_basic.py` | Standard Midea C3 basic status decode (`decode_c3_basic`, `C3BasicStatus`) and validated SET builders (`apply_basic_changes`, `build_basic_set`, `build_feature_set`) for `171H120F`; used by the ATW dialect's `plan_write`. |
 | `c3_frame.py` | Low-level C3 framing (`build_c3_frame`, `build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`, `_temp_offset`). |
 | `energy_history.py` | **Pure, stdlib only** (#276): `parse_hourly(data, window, rule)` / `parse_daily(data, first_day, last_day, rule)` convert the `data` object of the vendor energy-statistics responses into sorted `EnergyPoint(start_utc, metric, category, kwh: Decimal)` plus typed `ParseIssue`s (never raises; no labels or values in issue text or `repr`). `RequestWindow` (the request day) is separate from `TimeRule` (the label zone/position); `TimeRule` has no default: `TimeRule.local_start/local_end(tz)`, `UTC_START`, `UTC_END` (`candidate_rules`) until #281 decides. `null`/`""` → no point; sentinels, non-kWh units and values above 100 kWh/h (2400 kWh/day) are dropped; unknown category types are dropped with an issue; the three thermal fields are three `Metric`s (only `allEnergyProduce`, the total, is imported). `merge_results` joins days. DST rules: `docs/ENERGY_HISTORY_DESIGN.md`. |
 | `energy_statistics.py` | **Pure planner** (#276): `statistic_id` (`iletcomfort:<code>_<metric token>_<category token>` from the permanent `METRIC_ID_TOKENS`/`CATEGORY_ID_TOKENS` tables, same pattern as HA `VALID_STATISTIC_ID`; the thermal total `allEnergyProduce` has the token `thermal`; its two parts `energyProduce`/`energyReProduce` are PROVISIONAL, not imported, and refused without `allow_provisional=True`), `plan_rows` (hourly `RowPlan` with a continuous Decimal `sum` from a `Baseline`), `plan_reimport` (every row to write for a mid-history re-import; stored hours without a new point keep their state; `delta`/`adjust_from` for `Recorder.async_adjust_statistics`), `build_metadata`. HA is imported only in `detect_metadata_form` / `_version_dependent_fields` (the one place for `has_mean` vs `mean_type`/`unit_class`) and under `TYPE_CHECKING`. |
 | `energy_sync.py` | **Energy-history import** (#278): orchestration of `energy_cloud` → `energy_history` → `energy_statistics` → recorder external statistics. `EnergyHistorySync` (one per entry, `coordinator.energy_sync`, None when the option `CONF_ENERGY_HISTORY` is off): backfill from `getStartDateForSn` (accepts a leading `YYYY-MM-DD` only), one `getHourInfoList` day per request, oldest first, at least `REQUEST_DELAY_SECONDS` (2 s) between two requests, progress in `entry.data[CONF_ENERGY_BACKFILL_DAY]` after the recorder commit; then each run (hourly in HA primary mode) reads today and the 2 days before (`LOOKBACK_DAYS = 3`) in date order and joins them with `merge_results`. Only `IMPORTED_STATISTICS` (electricity × 7 categories, thermal total `allEnergyProduce` × 4) and complete hours are written. Every write is `plan_reimport` over the range, then `Recorder.async_adjust_statistics` for the later rows when `adjust_from` is set (never also `rows_after`). `RecorderStatisticsStore` reads with `get_last_statistics` / `statistics_during_period` in the recorder executor (baseline = first stored row at or after the range start, `sum − state`) and waits for the commit. `LABEL_TIME_RULE` (no default, TODO #281) gates the option, the sync and the service `iletcomfort.import_energy_history` (`config_entry_id`, `start`, `end`; end before today, ≤ 366 days, not before the start date; refused in phone app mode; runs as an entry background task). Repair issues `energy_signature_rejected` / `energy_region_rejected`. The store reads the last written row back after the commit (and gives up after 300 s) before progress is saved. Only the first enabled entry of an appliance code imports (`is_import_owner`); turning the option off clears the progress keys. `async_stop` cancels and waits for the sync tasks before it closes the client, and `async_unload_entry` calls it before the coordinator leaves `hass.data`. `diagnostics_block` gives counts, codes, dates and the host only. Session rules: §3. `sync_state(status)` gives one of `SYNC_STATES` (`idle`, `running`, `backfilling`, `error`, `stopped`, `not_running`; in this order of precedence: stopped, backfilling/running, not_running for a reason that prevents a run, error, idle); `diagnostics_block["state"]` and the status sensor use it. Since #275 the diagnostics `state` values changed: a duplicate entry, `no_serial` and `recorder_not_loaded` give `not_running` (before: `idle`), a failed run gives `error` and a backfill gives `backfilling`. The sync pushes each status change to listeners (`async_add_listener`, removed on entity removal): run start and end, backfill start and end, a reason change, saved progress and a permanent stop. `async_build_entry_sync` builds the sync before the platforms (so `sensor.py` can add its sensors) and `__init__.async_setup_entry` starts it after them; if the platform setup fails or is cancelled, the sync is stopped and its client is closed. `EnergyHistorySync.started` is True only after `async_start` passed the recorder check; until then the service refuses with `energy_history_not_started`. |
 | `water_heater.py` | DHW entity for ATW units whose status matches the C3 basic layout. |
-| `coordinator.py` | `ILetComfortCoordinator` (`DataUpdateCoordinator[HeatPumpState]`): polling, re-auth, cache-fallback, offline Repair card. `coordinator.data` is the typed `HeatPumpState` returned by `build_snapshot` (`status`, `sensors`, `raw_frames`); there is no dict snapshot (#111). Caches `appliance_meta` (best-effort, never fatal) and exposes `sn8`; selects the adapter via `get_adapter(sn8)` (resetting caches and probes when the adapter changes after the metadata fetch) and runs its `optional_probes` with the session `ProbeState`s. |
+| `coordinator.py` | `ILetComfortCoordinator` (`DataUpdateCoordinator[HeatPumpState]`): polling, re-auth, cache-fallback, offline Repair card. `coordinator.data` is the typed `HeatPumpState` returned by `build_snapshot` (`status`, `sensors`, `raw_frames`); there is no dict snapshot (#111). Caches `appliance_meta` (best-effort, never fatal) and exposes `sn8`; selects the adapter via `get_adapter(sn8)` (resetting caches and probes when the adapter changes after the metadata fetch) and runs its `optional_probes` through `probe_runner`. Handles push frames (`_apply_push_status` / `_apply_push_energy`) and the phone-app status watchdog; the push client lifecycle is `push_supervisor` (#348). Never names a dialect subtype (`tests/test_architecture.py`). |
+| `probe_runner.py` | `OptionalProbeRunner` (#348): runs the dialect's optional subtype probes for one poll (session `ProbeState` in `DeviceCapabilities`, session disable on a first `ApiError` or invalid reply, transient fallback, the last valid reply per subtype, the reuse step from `reusable_subtypes`) and returns `ProbeRound(raw_frames, outcomes, reused)`. No Home Assistant import (`run_blocking`). |
+| `push_supervisor.py` | `PrimaryPushSupervisor` (#348): the MQTT push client in both operation modes: start/stop/sync, the hourly retry after a failed HA-primary start, the `push_start_failed` Repair, the outage grace timer, the link token (drops events and frames from a stopped client), the renewal-failed hook and `diagnostics()` (`coordinator.push_diagnostics`). See `docs/COMBINED_MODE.md`. |
 | `diagnostics.py` | Redacted snapshot: raw frames, decoded status/sensors, `sensors_temperature_scan` (per-byte `_temp_offset` map — use it to find a model's misplaced temp byte), and the `appliance` metadata block. `APPLIANCE_TO_REDACT = {owner, sn, name}` (keeps `applianceType`/`modelNumber`/`sn8`). The `coordinator` block also includes `push` (MQTT push health, #316), `merge` (counter source and push merge state, #345, `merge_diagnostics`) and `energy_counter_guarded` (#334). The `energy_history` block (`energy_sync.diagnostics_block`) has no energy value, serial or token. |
 | `climate.py` / `number.py` / `sensor.py` / `binary_sensor.py` / `switch.py` / `select.py` / `water_heater.py` | HA entities; they read domain-named `HeatPumpState` properties and the dialect projections (`coordinator.entity_capabilities`, `coordinator.climate_view`) only. `climate.py` is a thin `ClimateView` mapping. See §4 entity routing. `sensor.py` also has two diagnostic energy-history sensors (#275), created only when `coordinator.energy_sync` is not None and the entry is the import owner (label rule set, option on, region with energy hosts, `energy_sync.is_import_owner`; also in phone app mode). A duplicate-appliance entry gets no energy-history sensors: its unique IDs are the same as those of the owner, and Home Assistant sets up entries concurrently, so a duplicate could take the IDs and show "Not running" while the owner imports. The sensors: "Energy history status" (`<code>_energy_history_status`, ENUM of `energy_sync.SYNC_STATES`, attributes from `energy_sync.sensor_attributes`: `last_backfill_day`, `skipped_days`, `last_error_kind`, `last_error_code`, `reason`, `host`, `schedule` `hourly`/`setup_only`; never an energy value, the serial or the token; all these attributes are in `_unrecorded_attributes`, because the backfill saves progress once per day and each save updates them; the state is recorded) and "Energy history last success" (`<code>_energy_history_last_success`, TIMESTAMP, unknown until the first good run after each start, because the time is not stored). They are not `CoordinatorEntity`s: `should_poll` is False and the sync pushes the state. When the option is turned off, they are not created again and their registry entries stay (unavailable); do not remove them, because they are option-dependent (§4, `async_remove_unsupported`). Their unique IDs are pinned in `tests/test_hardware_corpus.py`. |
 | `protocols/base.py` | `HeatPumpState` (`coordinator.data`, domain-named read properties, unknown = `None`) and the `ProtocolAdapter` contract. |
 | `protocols/views.py` | Pure, dialect-owned entity projections (#192): `ViewContext` (C3 opt-in, latched KJRH Zone 1), `EntityCapabilities` / `EntitySupport` (which optional entities exist, may appear, are available and writable), and `ClimateView` (+ `legacy_climate_view`, `NO_ZONE2_VIEW`, the climate refusal messages). |
-| `entity.py` | `build_device_info`; `async_add_when_capable` / `async_add_supported` (add from the capability projection, keep listening while `possible`); `async_remove_unsupported` (remove stale registry entries the dialect never exposes); `target_command` (build a target command from an unclamped service value). |
+| `entity.py` | `build_device_info`; `CapabilityGatedEntity` (the `available` rule of sensors and binary sensors: coordinator and the description's `support_fn` capability, #348); `async_add_when_capable` / `async_add_supported` (add from the capability projection, keep listening while `possible`); `async_remove_unsupported` (remove stale registry entries the dialect never exposes); `target_command` (build a target command from an unclamped service value). |
 | `config_flow.py` / `__init__.py` / `const.py` | Setup, entry, constants. |
 | `strings.json` / `translations/en.json` | UI text for the config/options flows, selectors, entity names and states (`entity.sensor.*`) and Repair issues. Home Assistant loads only `translations/<language>.json` for a custom integration, never `strings.json`. Edit `strings.json`, then copy it to `translations/en.json`; `tests/test_translations.py` fails when they differ, or when the config flow uses an error, step, field, selector option, abort reason or placeholder (or the coordinator a Repair issue key) that has no text, or when `energy_sync.py` uses a Repair issue, a service refusal (`exceptions`) or `services.yaml` a service or field that has no text. The checks read the code with regular expressions, so keep keys as literals or `const.py` constants. Do not use `[%key:…%]` references (only HA core tooling resolves them). |
 | `tests/` | pytest suite; real captured frames are pinned as fixtures (e.g. issue-#11 frames for STANDARD regression). Build a test `coordinator.data` with `tests/snapshot_helpers.py::make_state(status, sensors, raw_frames, sn8=...)`, which runs the production `build_snapshot`. |
@@ -1059,5 +902,6 @@ live late duplicate.
   mitmproxy).
 - Out-of-scope (Midea MSmartHome) devices: <https://github.com/georgezhao2010/midea_ac_lan>,
   <https://github.com/midea-lan/midea-local>.
+- `docs/COMBINED_MODE.md` (HA-primary mode with MQTT push: merge rules, counter source, availability, push health).
 - `docs/C3_PROTOCOL_MATRIX.md` (Hardware-Verified Dollin vs. `midea-local` candidate matrix across `0x01`/`0x02`/`0x05`/`0x0A`/`0x10` and write dialects).
 - `README.md` (scope, install, login-war note) and `docs/TROUBLESHOOTING.md`, `CONTRIBUTING.md`.

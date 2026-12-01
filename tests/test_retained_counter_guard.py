@@ -308,24 +308,46 @@ def test_poll_source_skips_the_guard_and_its_log() -> None:
 
 
 async def test_coordinator_passes_the_retain_flag(hass: HomeAssistant) -> None:
-    from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
+    """The client's retain flag reaches the health machine (push-client seam)."""
+    from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-    coordinator = ILetComfortCoordinator.__new__(ILetComfortCoordinator)
-    coordinator.hass = hass
-    coordinator.data = None  # type: ignore[assignment]
+    from custom_components.iletcomfort.const import (
+        CONF_APPLIANCE_CODE,
+        CONF_OPERATION_MODE,
+        CONF_REGION,
+        DOMAIN,
+        REGION_US,
+    )
+    from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
+    from tests.push_helpers import start_fake_push
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="HP",
+        unique_id="user@example.com:APPL1:retain-flag",
+        data={
+            CONF_EMAIL: "user@example.com",
+            CONF_PASSWORD: "secret",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        options={CONF_OPERATION_MODE: OPERATION_MODE_PHONE_APP},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    coordinator = ILetComfortCoordinator(hass, entry)
     coordinator.appliance_meta = {"sn8": ATW_SN8}
-    coordinator._push_closed = False  # no __init__: push is not stopped
-    coordinator._phone_app = True  # no __init__: phone app mode stores no source
-    coordinator._primary_push_requested = False
+    callbacks = await start_fake_push(coordinator)
     with (
         patch.object(
             AcquisitionHealthStateMachine, "on_push_energy", autospec=True
         ) as on_push,
         patch.object(ILetComfortCoordinator, "_apply_transition"),
     ):
-        coordinator.health_machine = _phone_app()
-        coordinator._apply_push_energy(_energy(1, 1), retain=True)
-        coordinator._apply_push_energy(_energy(2, 2), retain=False)
+        callbacks["on_energy"](_energy(1, 1), True)
+        callbacks["on_energy"](_energy(2, 2), False)
+        await hass.async_block_till_done()
     assert [call.kwargs["retained"] for call in on_push.call_args_list] == [True, False]
 
 

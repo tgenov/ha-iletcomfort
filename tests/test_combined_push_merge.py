@@ -652,7 +652,7 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
 # -- final review round (#314) ------------------------------------------------------
 
 
-def _make_coordinator(hass: HomeAssistant, mode: str, uid: str):
+def _make_coordinator(hass: HomeAssistant, mode: str, uid: str, *, push: bool = True):
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="HP",
@@ -663,7 +663,7 @@ def _make_coordinator(hass: HomeAssistant, mode: str, uid: str):
             CONF_APPLIANCE_CODE: "APPL1",
             CONF_REGION: REGION_US,
         },
-        options={CONF_OPERATION_MODE: mode, CONF_HA_PRIMARY_PUSH: True},
+        options={CONF_OPERATION_MODE: mode, CONF_HA_PRIMARY_PUSH: push},
         version=2,
     )
     entry.add_to_hass(hass)
@@ -1209,10 +1209,8 @@ async def test_plain_ha_primary_keeps_the_0x10_counters_on_a_skipped_probe(
     hass: HomeAssistant,
 ) -> None:
     """#331 must not regress: without push the confirmed 0x10 is still reused."""
-    coordinator, client = _make_coordinator(hass, OPERATION_MODE_HA_PRIMARY, "plain-reuse")
-    coordinator._primary_push_requested = False
-    coordinator.health_machine = AcquisitionHealthStateMachine(
-        operation_mode=OPERATION_MODE_HA_PRIMARY, primary_push=False
+    coordinator, client = _make_coordinator(
+        hass, OPERATION_MODE_HA_PRIMARY, "plain-reuse", push=False
     )
     first = await _refresh(coordinator)
     client.query_sensors.return_value = ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
