@@ -122,6 +122,35 @@ def test_no_model_profile_branching_outside_protocols() -> None:
     )
 
 
+def test_runtime_modules_do_not_import_a_dialect_module() -> None:
+    """Coordinator-side code asks the adapter, never names a dialect subtype (#348).
+
+    The optional subtype probes, their reuse and their outcomes come from
+    ``ProtocolAdapter`` (``optional_probes``, ``probe_catalogue``,
+    ``reusable_subtypes``), so the coordinator and its collaborators never
+    import ``protocols.atw`` (or another dialect module) for a subtype number.
+    """
+    dialect_modules = {
+        f"protocols.{name}"
+        for name in ("atw", "aquapura", "kjrh120l", "kjrh120l2", "kjr86t3", "standard")
+    }
+    runtime_files = [
+        PACKAGE_ROOT / name
+        for name in ("coordinator.py", "probe_runner.py", "push_supervisor.py", "health.py")
+        if (PACKAGE_ROOT / name).exists()
+    ]
+    violations: list[str] = []
+    for path in runtime_files:
+        modules, _ = _imported_roots_and_names(_parse(path))
+        bad = sorted(modules & dialect_modules)
+        if bad:
+            violations.append(f"{path.name}: imports {bad}")
+    assert not violations, (
+        "Ask the ProtocolAdapter instead of importing a dialect module:\n"
+        + "\n".join(violations)
+    )
+
+
 def test_entity_platforms_use_semantic_commands_only() -> None:
     """Entity platforms must route writes through HeatPumpCommand, never build raw hex (#113)."""
     forbidden_modules = {"c3_frame"}

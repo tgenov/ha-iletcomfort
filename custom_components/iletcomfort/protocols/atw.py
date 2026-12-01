@@ -608,19 +608,53 @@ _ATW_UNIT_PARAMS_PROBE = OptionalProbe(
     label="unit parameters",
     min_len=ATW_UNIT_PARAMS_MIN_LEN,
     sanitize=mask_atw_unit_params_serial,
+    fetcher="query_atw_unit_params",
+    capability="atw_unit_params",
 )
 _ATW_HMI_PARAMS_PROBE = OptionalProbe(
     subtype=ATW_HMI_PARAMS_SUBTYPE,
     label="HMI parameters",
     min_len=ATW_HMI_PARAMS_MIN_LEN,
     requires=ATW_UNIT_PARAMS_SUBTYPE,
+    fetcher="query_atw_hmi_params",
+    capability="atw_hmi_params",
 )
 _ATW_SILENT_PROBE = OptionalProbe(
-    subtype=ATW_SILENT_SUBTYPE, label="silent", min_len=ATW_SILENT_MIN_LEN
+    subtype=ATW_SILENT_SUBTYPE,
+    label="silent",
+    min_len=ATW_SILENT_MIN_LEN,
+    fetcher="query_atw_silent",
+    capability="atw_silent",
 )
 _ATW_ECO_PROBE = OptionalProbe(
-    subtype=ATW_ECO_SUBTYPE, label="eco", min_len=ATW_ECO_MIN_LEN
+    subtype=ATW_ECO_SUBTYPE,
+    label="eco",
+    min_len=ATW_ECO_MIN_LEN,
+    fetcher="query_atw_eco",
+    capability="atw_eco",
 )
+# Every optional subtype the ATW dialect can ask for (#348): the coordinator
+# reports a session probe outcome for each one after every poll.
+ATW_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (
+    _ATW_UNIT_PARAMS_PROBE,
+    _ATW_HMI_PARAMS_PROBE,
+    _ATW_SILENT_PROBE,
+    _ATW_ECO_PROBE,
+)
+# A confirmed 0x10 (and its 0x0A run hours) that a poll did not ask for is
+# reused from the last poll in HA-primary mode (#314); the overlay then
+# applies only its cumulative counters (``OverlayContext.reused_subtypes``).
+_ATW_REUSABLE_SUBTYPES = (ATW_UNIT_PARAMS_SUBTYPE, ATW_HMI_PARAMS_SUBTYPE)
+
+
+def atw_reusable_subtypes(*, regular_polling: bool) -> tuple[int, ...]:
+    """Return the ATW subtypes a poll may reuse without asking again (#314, #348).
+
+    Only in HA-primary mode (``regular_polling``): there the reused frame is
+    at most one poll interval old and gives only its counters. Phone app
+    mode keeps the rule before #314 (no reuse).
+    """
+    return _ATW_REUSABLE_SUBTYPES if regular_polling else ()
 
 
 def atw_optional_probes(
@@ -1079,6 +1113,7 @@ class AtwAdapter:
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True
     supports_primary_push = True
+    probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
     latches_zone1_capability = False
     polls_extended_telemetry = False
 
@@ -1117,6 +1152,9 @@ class AtwAdapter:
         self, status: ITSStatus, raw_frames: Mapping[int, bytes]
     ) -> tuple[OptionalProbe, ...]:
         return atw_optional_probes(status, raw_frames)
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
+        return atw_reusable_subtypes(regular_polling=regular_polling)
 
     def apply_overlays(
         self,

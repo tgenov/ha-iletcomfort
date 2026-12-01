@@ -425,6 +425,7 @@ class Kjrh120lAdapter:
     accepts_energy_notify = False
     offers_c3_basic_control = False
     supports_primary_push = False
+    probe_catalogue: tuple[OptionalProbe, ...] = ()
     latches_zone1_capability = True
     polls_extended_telemetry = False
 
@@ -456,6 +457,9 @@ class Kjrh120lAdapter:
     def optional_probes(
         self, status: ITSStatus, raw_frames: Mapping[int, bytes]
     ) -> tuple[OptionalProbe, ...]:
+        return ()
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
         return ()
 
     def apply_overlays(

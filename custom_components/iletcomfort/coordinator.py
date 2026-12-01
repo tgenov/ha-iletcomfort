@@ -66,18 +66,13 @@ from .health import (
 )
 from .mqtt import ILetComfortPushClient
 from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
-from .protocols.atw import (
-    ATW_ECO_SUBTYPE,
-    ATW_HMI_PARAMS_SUBTYPE,
-    ATW_SILENT_SUBTYPE,
-    ATW_UNIT_PARAMS_SUBTYPE,
-)
 from .protocols import (
     ClimateView,
     OptionalProbe,
     ProbeOutcome,
     EntityCapabilities,
     HeatPumpState,
+    ProtocolAdapter,
     ViewContext,
     get_adapter,
     project_climate_view,
@@ -837,11 +832,11 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # mode keeps the rule before #314.
         reused_subtypes: set[int] = set()
         regular_polling = self.health_machine.policy.allows_background_polling
-        for subtype in (ATW_UNIT_PARAMS_SUBTYPE, ATW_HMI_PARAMS_SUBTYPE):
-            probe, _ = self._probe_target(subtype)
+        catalogue = {spec.subtype: spec for spec in adapter.probe_catalogue}
+        for subtype in adapter.reusable_subtypes(regular_polling=regular_polling):
+            probe, _ = self._probe_target(catalogue[subtype])
             if (
-                regular_polling
-                and probe.supported is True
+                probe.supported is True
                 and subtype not in raw_frames
                 and subtype in self._last_atw_subtypes
             ):
@@ -856,7 +851,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             sensors=sensors,
             raw_frames=raw_frames,
             status_received_at=status_received_at,
-            probe_outcomes=self._probe_outcomes(),
+            probe_outcomes=self._probe_outcomes(adapter),
             reused_subtypes=frozenset(reused_subtypes),
             poll_started_at=poll_started_at,
         )
@@ -870,51 +865,30 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._track_push_link()
         return transition.state
 
-    def _probe_outcomes(self) -> dict[int, ProbeOutcome]:
-        """Return the session outcome of each optional subtype probe (#314)."""
+    def _probe_outcomes(self, adapter: ProtocolAdapter) -> dict[int, ProbeOutcome]:
+        """Return the session outcome of each probe the dialect can ask (#314, #348)."""
         return {
-            subtype: ProbeOutcome(
-                supported=self._probe_target(subtype)[0].supported,
-                requested=subtype in self._requested_subtypes,
+            spec.subtype: ProbeOutcome(
+                supported=self._probe_target(spec)[0].supported,
+                requested=spec.subtype in self._requested_subtypes,
             )
-            for subtype in (
-                ATW_UNIT_PARAMS_SUBTYPE,
-                ATW_HMI_PARAMS_SUBTYPE,
-                ATW_SILENT_SUBTYPE,
-                ATW_ECO_SUBTYPE,
-            )
+            for spec in adapter.probe_catalogue
         }
 
     def _probe_target(
-        self, subtype: int
+        self, spec: OptionalProbe
     ) -> tuple[ProbeState, Callable[[str], bytes]]:
-        """Return the session probe state and client fetcher for ``subtype``."""
-        targets: dict[int, tuple[ProbeState, Callable[[str], bytes]]] = {
-            ATW_UNIT_PARAMS_SUBTYPE: (
-                self.capabilities.atw_unit_params,
-                self.client.query_atw_unit_params,
-            ),
-            ATW_HMI_PARAMS_SUBTYPE: (
-                self.capabilities.atw_hmi_params,
-                self.client.query_atw_hmi_params,
-            ),
-            ATW_SILENT_SUBTYPE: (
-                self.capabilities.atw_silent,
-                self.client.query_atw_silent,
-            ),
-            ATW_ECO_SUBTYPE: (
-                self.capabilities.atw_eco,
-                self.client.query_atw_eco,
-            ),
-        }
-        return targets[subtype]
+        """Return the session probe state and client fetcher that ``spec`` names."""
+        probe: ProbeState = getattr(self.capabilities, spec.capability)
+        fetcher: Callable[[str], bytes] = getattr(self.client, spec.fetcher)
+        return probe, fetcher
 
     async def _async_probe_optional_subtype(
         self, spec: OptionalProbe, raw_frames: dict[int, bytes]
     ) -> bytes | None:
         """Probe one optional C3 subtype, disabling for the session on ApiError."""
         subtype, label, min_len = spec.subtype, spec.label, spec.min_len
-        probe, fetcher = self._probe_target(subtype)
+        probe, fetcher = self._probe_target(spec)
         if not probe.should_probe:
             return None
         try:
