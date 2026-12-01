@@ -13,6 +13,7 @@ the pure ``AcquisitionHealthStateMachine`` with real ``171H120F`` frames:
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import functools
 import random
 import json
 from pathlib import Path
@@ -1498,6 +1499,22 @@ def _restart_sessions(
     return sessions
 
 
+@functools.cache
+def _cached_restart_sessions(
+    seed: int, realistic_broker: bool
+) -> tuple[list[list[tuple[str, float | None, float | None]]], list[bool]]:
+    """``_restart_sessions`` with its fallback evidence, computed once per input.
+
+    The run is deterministic for a seed, and three property tests read the same
+    sessions, so they share one run. Callers must not change the result.
+    """
+    evidence: list[bool] = []
+    sessions = _restart_sessions(
+        seed, realistic_broker=realistic_broker, fallback_evidence=evidence
+    )
+    return sessions, evidence
+
+
 def _counters_appear(published: list[tuple[str, float | None, float | None]]) -> bool:
     """True when a stored record never hides the counters for a whole session.
 
@@ -1554,7 +1571,7 @@ def test_restored_sources_never_lower_or_switch_counters_within_a_session() -> N
         for broker in (False, True)
         if not all(
             _monotonic(session) and _one_source(session) and _counters_appear(session)
-            for session in _restart_sessions(seed, realistic_broker=broker)
+            for session in _cached_restart_sessions(seed, broker)[0]
         )
     ]
     assert failing == []
@@ -1588,10 +1605,7 @@ def test_the_source_changes_at_most_once_across_restarts_poll_to_push() -> None:
     failing = []
     for seed in range(300):
         for broker in (False, True):
-            evidence: list[bool] = []
-            sessions = _restart_sessions(
-                seed, realistic_broker=broker, fallback_evidence=evidence
-            )
+            sessions, evidence = _cached_restart_sessions(seed, broker)
             if not _poll_to_push_only_with_evidence(sessions, evidence):
                 failing.append((seed, broker))
     assert failing == []
@@ -1609,7 +1623,7 @@ def test_a_realistic_broker_never_lowers_a_counter_across_restarts() -> None:
         if not _per_source_never_lower(
             [
                 step
-                for session in _restart_sessions(seed, realistic_broker=True)
+                for session in _cached_restart_sessions(seed, True)[0]
                 for step in session
             ]
         )
