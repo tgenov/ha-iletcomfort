@@ -1384,7 +1384,10 @@ async def test_coordinator_poll_wins_over_a_push_from_before_the_poll(
 
 
 def _restart_sessions(
-    seed: int, *, realistic_broker: bool = False
+    seed: int,
+    *,
+    realistic_broker: bool = False,
+    fallback_evidence: list[bool] | None = None,
 ) -> list[list[tuple[str, float | None, float | None]]]:
     """Drive several sessions of one unit; each restarts from the stored record.
 
@@ -1396,6 +1399,11 @@ def _restart_sessions(
     subscribe. With ``realistic_broker`` a retained replay is the latest
     frame the unit sent; otherwise it is any earlier frame. Returns the
     published counters of each session.
+
+    ``fallback_evidence`` (optional) receives one value per session: True
+    when the session saw what allows a stored "poll" to fall back to
+    "push": a rejected 0x10, or ``UNDECIDED_POLLS_BEFORE_PUSH`` polls without
+    a confirmed 0x10, the last of them after a live 0x04 frame.
     """
     from custom_components.iletcomfort.health import Latched
 
@@ -1415,6 +1423,10 @@ def _restart_sessions(
         probe: bool | None = None
         template_rate = rng.choice((0.0, 0.3, 0.7, 1.0))
         published: list[tuple[str, float | None, float | None]] = []
+        rejected = False
+        unconfirmed_polls = 0
+        live_seen = False
+        evidence = False
 
         def remember() -> None:
             nonlocal stored
@@ -1423,7 +1435,7 @@ def _restart_sessions(
                 stored = (state.source, state.final)
 
         def poll() -> HeatPumpState:
-            nonlocal probe
+            nonlocal probe, rejected, unconfirmed_polls, evidence
             if stored is not None:
                 sm.on_counter_source_restored(
                     "poll" if stored[0] == "poll" else "push", final=stored[1]
@@ -1432,6 +1444,11 @@ def _restart_sessions(
             if requested and probe is None and rng.random() < 0.6:
                 probe = supports_0x10
             reused = probe is True and not requested
+            rejected = rejected or probe is False
+            unconfirmed_polls = unconfirmed_polls + 1 if probe is None else 0
+            evidence = evidence or rejected or (
+                unconfirmed_polls >= UNDECIDED_POLLS_BEFORE_PUSH and live_seen
+            )
             return _poll(
                 sm, NORDIS, received_at=None if rng.random() < 0.2 else at,
                 with_0x10=probe is True,
@@ -1460,6 +1477,7 @@ def _restart_sessions(
                 live_kwh += rng.randrange(0, 3)
                 live_thermal += rng.randrange(0, 5)
                 history.append((live_kwh, live_thermal))
+                live_seen = True
                 state = _push_energy(
                     sm, state,
                     _energy_frame(
@@ -1478,6 +1496,8 @@ def _restart_sessions(
             remember()
             published.append((action, *_counters(state)))
         sessions.append(published)
+        if fallback_evidence is not None:
+            fallback_evidence.append(evidence)
     return sessions
 
 
@@ -1543,22 +1563,40 @@ def test_restored_sources_never_lower_or_switch_counters_within_a_session() -> N
     assert failing == []
 
 
+def _poll_to_push_only_with_evidence(
+    sessions: list[list[tuple[str, float | None, float | None]]], evidence: list[bool]
+) -> bool:
+    """True when the source changes at most once, poll -> push, with evidence.
+
+    The change is allowed only when a session after the last session that
+    published poll counters (up to and including the first session that
+    publishes push counters) saw a rejected 0x10 or the undecided polls with
+    live frames, so a stored "poll" fell back for a reason.
+    """
+    sources = _sources([step for session in sessions for step in session])
+    if not _at_most_one_poll_to_push_change(sources):
+        return False
+    last_poll: int | None = None
+    for index, session in enumerate(sessions):
+        tags = set(_sources(session))
+        if "push" in tags and last_poll is not None:
+            return any(evidence[last_poll + 1 : index + 1])
+        if "poll" in tags:
+            last_poll = index
+    return True
+
+
 def test_the_source_changes_at_most_once_across_restarts_poll_to_push() -> None:
-    """Across sessions only the single poll->push fallback may change the source."""
-    failing = [
-        seed
-        for seed in range(300)
-        for broker in (False, True)
-        if not _at_most_one_poll_to_push_change(
-            _sources(
-                [
-                    step
-                    for session in _restart_sessions(seed, realistic_broker=broker)
-                    for step in session
-                ]
+    """Across sessions only a poll->push fallback with evidence may change the source."""
+    failing = []
+    for seed in range(300):
+        for broker in (False, True):
+            evidence: list[bool] = []
+            sessions = _restart_sessions(
+                seed, realistic_broker=broker, fallback_evidence=evidence
             )
-        )
-    ]
+            if not _poll_to_push_only_with_evidence(sessions, evidence):
+                failing.append((seed, broker))
     assert failing == []
 
 

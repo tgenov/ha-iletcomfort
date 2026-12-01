@@ -219,6 +219,12 @@ user to do hard work — re-read the whole thread and check the new signal again
       restart, the total can dip once (a small drop, under 10 %, that HA statistics do not count
       as a reset); the next live frame corrects it. Same trade-off as #334/#344. Pinned by
       `test_an_older_replay_after_a_restart_can_dip_the_total_once`.
+      **Push not running:** with a stored `push`, if MQTT push cannot run in a session (the start
+      fails, the broker is unreachable), Total Energy and Total Thermal Energy stay unknown until
+      push runs, also when the unit answers `0x10`. The Repair "MQTT push is not running; polling
+      continues" shows the cause. The integration does not switch to `poll` then: that would break
+      "never `push` → `poll`" across restarts. Pinned by
+      `test_a_stored_push_shows_no_counters_while_push_cannot_run`.
     - `poll` → `Undecided(prefer_poll=True)`: `poll` latches as soon as `0x10` is confirmed; no
       `0x04` counters apply while it waits (a non-final `push` candidate counts as undecided and a
       live frame does not latch). A rejected `0x10`, or `UNDECIDED_POLLS_BEFORE_PUSH` (3) polls
@@ -236,7 +242,8 @@ user to do hard work — re-read the whole thread and check the new signal again
     resets it; that is the user's reset. Phone app mode and plain HA-primary mode never store it.
     Pinned by `tests/test_counter_source_persistence.py` and the random-restart property tests in
     `tests/test_combined_push_merge.py`: within each session never lower, one source, counters
-    appear; across sessions at most one `poll` → `push` change; with a realistic broker (a
+    appear; across sessions at most one `poll` → `push` change, and only after a session that saw
+    a rejected `0x10` or 3 undecided polls with live frames; with a realistic broker (a
     retained replay is the latest frame) each source never drops across restarts either.
   - **Reused frames:** when `0x10` is confirmed and a poll does not ask for it (its `0x02` was not a
     template), the coordinator reuses the last (serial-masked) `0x10` and `0x0A` frames as

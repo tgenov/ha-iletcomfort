@@ -229,8 +229,13 @@ and the source changes at most once, from `poll` to `push`. A remembered `push`
 source is always used again, also when `0x10` answers; the replayed frame on
 subscribe shows the counters at once. If the broker replays a frame older than
 the last value before the restart, the total can drop a little one time (HA
-statistics do not count it as a meter reset); the next live frame corrects it. A
-remembered `poll` source waits for the `0x10` answer; if `0x10` is now rejected,
+statistics do not count it as a meter reset); the next live frame corrects it. If
+push cannot run in a session with a remembered `push` source (push does not
+start, or the MQTT broker cannot be reached), Total Energy and Total Thermal
+Energy show unknown until push runs, also when the unit answers `0x10`. The
+Repair card **MQTT push is not running; polling continues** shows this. HA does
+not change to `0x10` then, because the source must never change from `push` to
+`poll`. A remembered `poll` source waits for the `0x10` answer; if `0x10` is now rejected,
 or is not asked for three polls while live frames arrive, HA uses `push` (and
 keeps it on later restarts) and logs one INFO line ("The stored counter source
 poll cannot deliver this session; using push"). The `0x10` and `0x04` counters

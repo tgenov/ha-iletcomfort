@@ -390,3 +390,25 @@ async def test_storing_the_source_does_not_reload_the_entry(hass: HomeAssistant)
 
     assert entry.data[CONF_COUNTER_SOURCE] == _record("push", True)
     reload.assert_not_called()
+
+
+async def test_a_stored_push_shows_no_counters_while_push_cannot_run(
+    hass: HomeAssistant,
+) -> None:
+    """A stored "push" never switches to 0x10, also while MQTT push is not running.
+
+    The unit answers 0x10, but the push client did not start (or the broker
+    is unreachable): Total Energy and Total Thermal Energy stay unknown
+    until push runs. The "MQTT push is not running" Repair shows why.
+    """
+    coordinator, _, _ = _coordinator(hass, NORDIS, stored=_record("push", True))
+    assert coordinator._push_client is None  # push is not running
+    seen = [_counters(await _refresh(coordinator)) for _ in range(3)]
+    assert seen == [(None, None)] * 3
+
+    # Push runs: the link connects and the replay on subscribe arrives.
+    coordinator._push_client = MagicMock()
+    coordinator._apply_push_connected(True)
+    _retained(coordinator, 7000, 30000)
+    assert _counters(coordinator.data) == (7000, 30000)
+    assert _counters(await _refresh(coordinator)) == (7000, 30000)

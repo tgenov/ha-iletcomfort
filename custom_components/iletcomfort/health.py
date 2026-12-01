@@ -427,16 +427,6 @@ class AcquisitionHealthStateMachine:
         else:
             self._counter_source = replace(state, prefer_poll=True)
         return AcquisitionTransition(health=self._health)
-        self._counter_source_restored = True
-        if source == "push" and final:
-            self._counter_source = Latched(
-                source="push", final=True, polls=state.polls, live_seen=state.live_seen
-            )
-        elif source == "push":
-            self._counter_source = replace(state, candidate="push")
-        else:
-            self._counter_source = replace(state, prefer_poll=True)
-        return AcquisitionTransition(health=self._health)
 
     @property
     def counter_source_state(self) -> CounterSourceState:
