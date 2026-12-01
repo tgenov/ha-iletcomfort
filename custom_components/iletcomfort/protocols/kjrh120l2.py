@@ -45,6 +45,7 @@ from ..c3_frame import build_c3_frame, build_c3_query, extract_c3_body, parse_he
 from ..cloud import ApiError
 from ..commands import HeatPumpCommand
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import (
@@ -411,8 +412,10 @@ class Kjrh120l2Adapter:
     # cannot be decoded; the polled page state stays.
     accepts_status_push = False
     accepts_energy_notify = False
+    push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
     supports_primary_push = False
+    probe_catalogue: tuple[OptionalProbe, ...] = ()
     latches_zone1_capability = False
     # Each poll reads page 0x2F10 (EXV, flow, DC bus) and 0x2F12 (thermal energy).
     polls_extended_telemetry = True
@@ -464,6 +467,9 @@ class Kjrh120l2Adapter:
     def optional_probes(
         self, status: ITSStatus, raw_frames: Mapping[int, bytes]
     ) -> tuple[OptionalProbe, ...]:
+        return ()
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
         return ()
 
     def apply_overlays(

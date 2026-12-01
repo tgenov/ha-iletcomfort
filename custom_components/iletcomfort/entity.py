@@ -12,6 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
@@ -19,6 +20,28 @@ from .protocols import REMOVABLE_CAPABILITIES, EntityCapabilities, EntitySupport
 
 SupportSelector = Callable[[EntityCapabilities], EntitySupport]
 _CommandT = TypeVar("_CommandT")
+
+
+class CapabilityGatedEntity(CoordinatorEntity[ILetComfortCoordinator]):
+    """Coordinator entity that is available only while its capability is (#192, #315).
+
+    The entity description may set ``support_fn`` (a ``SupportSelector``).
+    Then the entity is available when the coordinator is and the selected
+    ``EntitySupport`` of ``coordinator.entity_capabilities`` is available
+    (for example the push-only entities during an HA-primary MQTT outage).
+    Without ``support_fn`` the coordinator alone decides. Put this class
+    before the platform entity class in the bases.
+    """
+
+    @property
+    def available(self) -> bool:
+        support_fn: SupportSelector | None = getattr(
+            self.entity_description, "support_fn", None
+        )
+        return super().available and (
+            support_fn is None
+            or support_fn(self.coordinator.entity_capabilities).available
+        )
 
 
 def target_command(factory: Callable[[float], _CommandT], value: float) -> _CommandT:

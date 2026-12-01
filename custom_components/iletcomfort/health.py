@@ -16,7 +16,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Literal, TypeAlias
+from typing import Literal
 
 from .api import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
 from .const import DEFAULT_OPERATION_MODE, MQTT_STATUS_STALE_AFTER
@@ -28,19 +28,23 @@ from .protocols import (
     ProtocolAdapter,
     build_snapshot,
     get_adapter,
-    guard_retained_energy_counters,
-    merge_atw_energy_notify,
+)
+from .protocols.push_energy import (
+    UNDECIDED_POLLS_BEFORE_PUSH as UNDECIDED_POLLS_BEFORE_PUSH,
+    CounterGuard,
+    CounterSourceState,
+    EnergyLedger,
+    Latched,
+    LatchedSource,
+    Undecided,
+    observe_live_energy,
+    resolve_counter_source,
 )
 from .session import SessionPolicy
 
 # Number of consecutive polls in which both status and sensors fall back to
 # cache before surfacing a "device appears offline" Repair card (~5 min at 60s).
 OFFLINE_REPAIR_THRESHOLD = 5
-
-# HA-primary mode with push (#314): undecided polls in a row (the polled
-# counter source keeps failing transiently) before live push energy frames
-# become the session counter source.
-UNDECIDED_POLLS_BEFORE_PUSH = 3
 
 # Number of consecutive polls a single query (status or sensors) must fall back
 # to cache before escalating from DEBUG to a single WARNING (issue #44).
@@ -106,114 +110,6 @@ class MergeSnapshot:
     energy_flags_stale: bool = False
 
 
-# A latched session counter source (#314): the polled subtype or the push.
-LatchedSource = Literal["poll", "push"]
-
-
-@dataclass(frozen=True)
-class Undecided:
-    """The session counter source is not latched yet (#314, #347).
-
-    - ``candidate``: the dialect's last proposal (``"poll"`` never stays
-      here, it latches at once): ``"push"`` (waits for a live 0x04 frame),
-      ``"undecided"``, or None before the first decision (and always in
-      phone app mode, and on dialects without a counter source).
-    - ``polls``: undecided polls in a row.
-    - ``live_seen``: a live (not retained) push energy frame arrived.
-    - ``prefer_poll``: an earlier run stored "poll" (#347). The stored
-      source is a preference: "poll" latches as soon as the polled source is
-      confirmed, and a "push" candidate that is not final waits like
-      "undecided" (no 0x04 counters meanwhile). A rejected polled source, or
-      ``UNDECIDED_POLLS_BEFORE_PUSH`` such polls with live push frames, fall
-      back to "push", so the stored record never hides the counters for a
-      whole run.
-    """
-
-    candidate: CounterSource | None = None
-    polls: int = 0
-    live_seen: bool = False
-    prefer_poll: bool = False
-
-
-@dataclass(frozen=True)
-class Latched:
-    """The session counter source is latched (#314, #344, #347).
-
-    Only a latched source reaches the overlay. ``final`` is True when the
-    dialect said the polled-source probe is decided (ATW: a confirmed 0x10
-    gives "poll", a rejected 0x10 gives "push"). ``polls`` keeps the
-    undecided-poll count at the latch; ``live_seen`` still follows live
-    push energy frames.
-    """
-
-    source: LatchedSource
-    final: bool = False
-    polls: int = 0
-    live_seen: bool = False
-
-
-# One sealed state for the session counter source (#347): replaces four
-# independent fields, so an impossible combination (for example a latched
-# "undecided", or "final" without a latch) cannot be represented.
-CounterSourceState: TypeAlias = Undecided | Latched
-
-
-def resolve_counter_source(
-    state: CounterSourceState,
-    candidate: CounterSource | None,
-    *,
-    final: bool,
-) -> CounterSourceState:
-    """Return the counter-source state after a poll decision (#314). Pure.
-
-    - Latched: keep it until a dialect change or a reload.
-    - "poll" (a confirmed polled source): latch.
-    - A final "push" (the polled source was rejected and can never be
-      confirmed this session): latch at once, so a retained broker replay on
-      subscribe publishes (#344).
-    - Any other "push" (the polled source was not asked): latch only once a
-      *live* push energy frame arrived this session
-      (:func:`observe_live_energy`). A retained broker replay does not count.
-    - "undecided": keep deciding on the next poll. After
-      ``UNDECIDED_POLLS_BEFORE_PUSH`` undecided polls in a row while live
-      push energy frames arrive, take "push" and latch it.
-
-    ``final`` is the dialect's ``counter_source_final`` for this poll; it is
-    used only for a non-None candidate.
-    """
-    if isinstance(state, Latched):
-        return state
-    polls = state.polls
-    if state.prefer_poll and candidate == "push" and not final:
-        # A stored "poll" waits for the polled source (#347).
-        candidate = "undecided"
-    if candidate == "undecided":
-        polls += 1
-        if polls >= UNDECIDED_POLLS_BEFORE_PUSH and state.live_seen:
-            candidate = "push"
-    else:
-        polls = 0
-    final = candidate is not None and final
-    if candidate == "poll" or (candidate == "push" and (final or state.live_seen)):
-        return Latched(
-            source=candidate, final=final, polls=polls, live_seen=state.live_seen
-        )
-    return replace(state, candidate=candidate, polls=polls)
-
-
-def observe_live_energy(state: CounterSourceState) -> CounterSourceState:
-    """Return the state after a live push energy frame (#314). Pure.
-
-    A pending "push" candidate latches (not final: the polled source was not
-    rejected). A retained broker replay must not call this.
-    """
-    if isinstance(state, Latched):
-        return replace(state, live_seen=True)
-    if state.candidate == "push" and not state.prefer_poll:
-        return Latched(source="push", final=False, polls=state.polls, live_seen=True)
-    return replace(state, live_seen=True)
-
-
 @dataclass(frozen=True)
 class AcquisitionTransition:
     """Immutable transition returned by :class:`AcquisitionHealthStateMachine`.
@@ -254,30 +150,24 @@ class AcquisitionHealthStateMachine:
         self._health = HealthSnapshot(operation_mode=operation_mode)
         self._last_adapter: ProtocolAdapter = get_adapter(initial_sn8)
         self._last_on_state: tuple[int, int] | None = None
-        self._atw_energy_notify: bytes | None = None
+        # The push energy frames (ATW 0x04): the merged state the overlay
+        # applies, the literal last frame and the retained-frame guard. The
+        # dialect of each event gives their meaning (#348).
+        self._energy = EnergyLedger()
         # Receive times of the last 0x01 / 0x04 frames (#129), stamped on
         # every snapshot so entities can show the data age.
         self._status_received_at: datetime | None = None
         self._status_source: str | None = None
         self._energy_received_at: datetime | None = None
-        # HA-primary mode with push (#314): the literal last 0x04 frame, kept
-        # across polls for raw_frames, and the newest pushed 0x01 status that
-        # the next poll must not overwrite with an older status answer.
-        self._last_energy_frame: bytes | None = None
+        # HA-primary mode with push (#314): the newest pushed 0x01 status
+        # that the next poll must not overwrite with an older status answer.
         # (status, wall-clock receive time, monotonic receive time): the
         # monotonic time decides the order against the poll start (#347).
         self._pending_push_status: tuple[ITSStatus, datetime, float] | None = None
-        # HA-primary mode (#314): the session energy counter source, latched
-        # so it never alternates (one sealed state, #347), and the optional
-        # subtypes the last poll reused without asking again (counters only).
-        self._counter_source: CounterSourceState = Undecided()
-        # A stored counter source was restored for the current dialect (#347).
-        self._counter_source_restored = False
+        # HA-primary mode (#314): the optional subtypes the last poll reused
+        # without asking again (counters only). The session energy counter
+        # source is in the energy ledger (#348).
         self._reused_subtypes: frozenset[int] = frozenset()
-        # The last retained-frame counter guard (#334): field names and when.
-        self._energy_counter_guard: (
-            tuple[tuple[str, ...], datetime | None] | None
-        ) = None
         # HA-primary mode with push (#315, #347): the MQTT outage outlasted
         # the grace period (the coordinator owns only the timer), and after
         # the reconnect the 0x04 status flags are unknown until the next live
@@ -308,7 +198,7 @@ class AcquisitionHealthStateMachine:
                 counter_source="undecided",
                 reused_subtypes=self._reused_subtypes,
             )
-        state = self._counter_source
+        state = self._energy.counter_source
         source: CounterSource = (
             state.source if isinstance(state, Latched) else "undecided"
         )
@@ -328,26 +218,14 @@ class AcquisitionHealthStateMachine:
         coordinator stores the latched source and restores it after a restart
         (:meth:`on_counter_source_restored`, #347).
         """
-        before = self._counter_source
-        if isinstance(before, Latched):
+        if isinstance(self._energy.counter_source, Latched):
             return ()
         candidate = adapter.counter_source_candidate(probe_outcomes)
-        after = resolve_counter_source(
-            before,
+        return self._energy.decide_counter_source(
             candidate,
             final=candidate is not None
             and adapter.counter_source_final(probe_outcomes),
         )
-        self._counter_source = after
-        if before.prefer_poll and isinstance(after, Latched) and after.source == "push":
-            return (
-                (
-                    logging.INFO,
-                    "The stored counter source poll cannot deliver this "
-                    "session; using push",
-                ),
-            )
-        return ()
 
     @property
     def _regular_polling(self) -> bool:
@@ -412,31 +290,19 @@ class AcquisitionHealthStateMachine:
         Once per dialect (a dialect change allows it again). HA-primary mode
         with push only; a source that is already latched stays.
         """
-        state = self._counter_source
-        if (
-            not self._combined
-            or self._counter_source_restored
-            or isinstance(state, Latched)
-        ):
-            return AcquisitionTransition(health=self._health)
-        self._counter_source_restored = True
-        if source == "push":
-            self._counter_source = Latched(
-                source="push", final=final, polls=state.polls, live_seen=state.live_seen
-            )
-        else:
-            self._counter_source = replace(state, prefer_poll=True)
+        if self._combined:
+            self._energy.restore_counter_source(source, final=final)
         return AcquisitionTransition(health=self._health)
 
     @property
     def counter_source_state(self) -> CounterSourceState:
         """The session counter-source state (#347)."""
-        return self._counter_source
+        return self._energy.counter_source
 
     @property
     def merge_snapshot(self) -> MergeSnapshot:
         """Current immutable poll/push merge projection (#345)."""
-        state = self._counter_source
+        state = self._energy.counter_source
         latched = isinstance(state, Latched)
         return MergeSnapshot(
             counter_source=state.source if isinstance(state, Latched) else state.candidate,
@@ -471,17 +337,18 @@ class AcquisitionHealthStateMachine:
         self._last_on_state = value
 
     @property
-    def energy_counter_guard(self) -> tuple[tuple[str, ...], datetime | None] | None:
+    def energy_counter_guard(self) -> CounterGuard | None:
         """The last retained 0x04 counter guard (#334): field names and time."""
-        return self._energy_counter_guard
+        return self._energy.guard
 
     @property
     def atw_energy_notify(self) -> bytes | None:
-        return self._atw_energy_notify
+        """The merged push energy frame (``EnergyLedger.merged``)."""
+        return self._energy.merged
 
     @atw_energy_notify.setter
     def atw_energy_notify(self, value: bytes | None) -> None:
-        self._atw_energy_notify = value
+        self._energy.merged = value
 
     def on_profile_check(
         self, current_sn8: str | None, *, previous_sn8: str | None | object = _UNSET
@@ -497,13 +364,9 @@ class AcquisitionHealthStateMachine:
         if adapter is previous_adapter:
             return AcquisitionTransition(health=self._health)
         self._last_on_state = None
-        self._atw_energy_notify = None
-        self._last_energy_frame = None
+        self._energy.reset()
         self._pending_push_status = None
-        self._counter_source = Undecided()
-        self._counter_source_restored = False
         self._reused_subtypes = frozenset()
-        self._energy_counter_guard = None
         self._energy_flags_stale = False
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
@@ -622,17 +485,16 @@ class AcquisitionHealthStateMachine:
         repair_action = self._advance_offline_repair()
 
         if regular:
-            # HA-primary mode with push (#314): the 0x04 state (IBH/DHW flags,
-            # and the counters on a unit without 0x10) is not re-queried by a
-            # poll, so it stays. The dialect picks one counter source per unit.
-            if self._last_energy_frame is not None and 0x04 not in raw_frames:
-                raw_frames = {**raw_frames, 0x04: self._last_energy_frame}
+            # HA-primary mode with push (#314): the push energy state (ATW
+            # 0x04: IBH/DHW flags, and the counters on a unit without 0x10) is
+            # not re-queried by a poll, so it stays. The dialect picks one
+            # counter source per unit.
+            raw_frames = self._energy.with_last_frame(raw_frames)
         else:
-            # Phone app mode: the setup poll's freshly queried 0x10 counters
-            # supersede any pushed 0x04 energy state (raw_frames is rebuilt
-            # without 0x04 too).
-            self._atw_energy_notify = None
-            self._last_energy_frame = None
+            # Phone app mode: the setup poll's freshly queried counters
+            # supersede any pushed energy state (raw_frames is rebuilt
+            # without the push frame too).
+            self._energy.forget_frames()
         adapter = get_adapter(sn8)
         self._last_adapter = adapter
         state = self._stamp(
@@ -642,7 +504,7 @@ class AcquisitionHealthStateMachine:
                 sensors,
                 raw_frames,
                 retained_subtypes=pushed_status_won,
-                energy_notify=self._atw_energy_notify,
+                energy_notify=self._energy.merged,
                 context=self._overlay_context(),
             )
         )
@@ -810,7 +672,7 @@ class AcquisitionHealthStateMachine:
                 cached_state.sensors,
                 raw_frames,
                 retained_subtypes=True,
-                energy_notify=self._atw_energy_notify,
+                energy_notify=self._energy.merged,
                 context=self._overlay_context(),
             )
         )
@@ -857,14 +719,14 @@ class AcquisitionHealthStateMachine:
             mqtt_status_fresh=True,
         )
         watchdog: WatchdogAction = self._watchdog_action(adapter)
-        if cached_state is None or not adapter.accepts_energy_notify:
+        rules = adapter.push_energy
+        if cached_state is None or not adapter.accepts_energy_notify or rules is None:
             return AcquisitionTransition(health=self._health, watchdog_action=watchdog)
         if received_at is not None:
             self._energy_received_at = received_at
 
         raw_frames = dict(cached_state.raw_frames)
-        raw_frames[0x04] = bytes(energy_body)
-        self._last_energy_frame = bytes(energy_body)
+        raw_frames[rules.subtype] = bytes(energy_body)
         if received_at is not None:
             # Only a live frame ends the post-outage "flags unknown" state
             # (#315). A retained replay can be hours old (#334), so while
@@ -876,33 +738,16 @@ class AcquisitionHealthStateMachine:
         if received_at is not None:
             # A live frame (not a retained broker replay): the push source
             # delivers, so a pending "push" latches (#314).
-            self._counter_source = observe_live_energy(self._counter_source)
-        merge_body = bytes(energy_body)
-        log_events: tuple[tuple[int, str], ...] = ()
-        source_state = self._counter_source
+            self._energy.observe_live()
+        source_state = self._energy.counter_source
         latched_poll = isinstance(source_state, Latched) and source_state.source == "poll"
-        if retained and not latched_poll:
-            merge_body, ignored = guard_retained_energy_counters(
-                merge_body,
-                total_kwh=cached_state.status.total_kwh,
-                total_thermal_kwh=cached_state.status.total_thermal_kwh,
-                merged=self._atw_energy_notify,
-            )
-            log_events = tuple(
-                (
-                    logging.DEBUG,
-                    f"MQTT 0x04 frame retain=True: ignored lower {name} {value}, "
-                    f"kept {current}",
-                )
-                for name, value, current in ignored
-            )
-            if ignored:
-                self._energy_counter_guard = (
-                    tuple(name for name, _, _ in ignored),
-                    observed_at,
-                )
-        self._atw_energy_notify = merge_atw_energy_notify(
-            self._atw_energy_notify, merge_body
+        log_events = self._energy.record(
+            rules,
+            energy_body,
+            guard_with=(
+                cached_state.status if retained and not latched_poll else None
+            ),
+            observed_at=observed_at,
         )
         state = self._stamp(
             build_snapshot(
@@ -911,7 +756,7 @@ class AcquisitionHealthStateMachine:
                 cached_state.sensors,
                 raw_frames,
                 retained_subtypes=True,
-                energy_notify=self._atw_energy_notify,
+                energy_notify=self._energy.merged,
                 context=self._overlay_context(),
             )
         )
@@ -972,7 +817,7 @@ class AcquisitionHealthStateMachine:
                 cached_state.sensors,
                 dict(cached_state.raw_frames),
                 retained_subtypes=True,
-                energy_notify=self._atw_energy_notify,
+                energy_notify=self._energy.merged,
                 context=self._overlay_context(),
             )
         )
@@ -1018,6 +863,7 @@ __all__ = [
     "QueryKind",
     "RepairAction",
     "SUSTAINED_FAILURE_THRESHOLD",
+    "UNDECIDED_POLLS_BEFORE_PUSH",
     "Undecided",
     "WatchdogAction",
     "observe_live_energy",

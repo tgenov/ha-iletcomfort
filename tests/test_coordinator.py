@@ -758,7 +758,7 @@ async def test_push_disabled_by_default_no_client_no_interval_change(hass: HomeA
     coordinator = ILetComfortCoordinator(hass, entry)
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         await coordinator.async_start_push()
 
@@ -772,7 +772,7 @@ async def test_push_enabled_starts_client(hass: HomeAssistant):
     coordinator = ILetComfortCoordinator(hass, entry)
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         instance = push_cls.return_value
         instance.async_start = AsyncMock()
@@ -793,7 +793,7 @@ async def test_phone_app_mode_starts_push_client(hass: HomeAssistant):
     coordinator = ILetComfortCoordinator(hass, entry)
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         push_cls.return_value.async_start = AsyncMock()
         await coordinator.async_start_push()
@@ -815,7 +815,7 @@ async def test_phone_app_mode_push_start_failure_does_not_fall_back_to_polling(
     )
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         push_cls.return_value.async_start = AsyncMock(
             side_effect=RuntimeError("broker unavailable")
@@ -1090,7 +1090,7 @@ async def test_async_stop_push_stops_client(hass: HomeAssistant):
     coordinator = ILetComfortCoordinator(hass, entry)
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         instance = push_cls.return_value
         instance.async_start = AsyncMock()

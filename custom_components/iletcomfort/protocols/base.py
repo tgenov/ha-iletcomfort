@@ -18,6 +18,7 @@ from .kjrh120l import (
     kjrh120l_zone1_range,
 )
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import ClimateView, EntityCapabilities, ViewContext, status_active_setpoint
@@ -463,6 +464,11 @@ class ProtocolAdapter(Protocol):
     # Whether an unsolicited MQTT 0x04 energy notification carries values this
     # dialect overlays (``apply_overlays(energy_notify=...)``).
     accepts_energy_notify: bool
+    # What an unsolicited MQTT energy frame means for this dialect (#348):
+    # its subtype, the merge and the retained-frame counter guard. Set
+    # exactly when ``accepts_energy_notify`` is True; the health machine keeps
+    # the frames in an ``EnergyLedger``.
+    push_energy: PushEnergyRules | None
     # Whether an MQTT 0x01 status push is decoded and published. False keeps
     # the polled state when the dialect does not use the 0x01 layout.
     accepts_status_push: bool
@@ -477,6 +483,11 @@ class ProtocolAdapter(Protocol):
     # Whether a Zone-1 observation is latched in the config entry (once seen,
     # kept across Zone-1-off frames and restarts) and honoured afterwards.
     latches_zone1_capability: bool
+    # Every optional subtype probe this dialect can return from
+    # ``optional_probes`` (#348). The coordinator reports the session outcome
+    # of each one after every poll (``counter_source_candidate``), also when
+    # this poll did not ask for it. Empty when the dialect has no probes.
+    probe_catalogue: tuple[OptionalProbe, ...]
 
     def build_query(self, subtype: int) -> str:
         """Build the wire hex query command for ``subtype``."""
@@ -511,6 +522,17 @@ class ProtocolAdapter(Protocol):
 
         ``status`` is this poll's dialect-decoded status and ``raw_frames``
         the 0x01/0x02 frames collected so far.
+        """
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
+        """Subtypes a poll may reuse from the last poll without asking (#314, #348).
+
+        A subtype from ``probe_catalogue`` whose probe is confirmed for the
+        session, that this poll did not fetch, is re-added from the last
+        valid reply and reported in ``OverlayContext.reused_subtypes`` (the
+        overlay then applies only its cumulative counters). In the order
+        returned. ``regular_polling`` is True in HA-primary mode. Empty when
+        the dialect reuses nothing.
         """
 
     def apply_overlays(
