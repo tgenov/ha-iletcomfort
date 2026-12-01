@@ -8,17 +8,32 @@ Where the code is (#348):
 
 - `push_supervisor.PrimaryPushSupervisor`: the push client in both operation modes: start,
   stop and sync, the hourly retry, the push Repair issue, the outage grace timer, the link
-  token and the push diagnostics. The coordinator keeps thin delegates
-  (`push_live`, `push_diagnostics`, `async_sync_push`, `schedule_push_sync`,
-  `async_start_push`, `async_stop_push`) and the frame handlers.
+  token and the push diagnostics. It does not know the coordinator (#358): it reads and asks
+  its owner only through the `PushSupervisorHost` protocol (`sn8`, `data`,
+  `last_update_success`, `appliance_code`, `client`, `async_update_listeners`,
+  `disable_polling`, all read at call time) and gets `hass`, the config entry, the health
+  machine and the frame handlers at construction. `schedule_sync` starts `async_sync()` itself.
+  Its entry points for the events of the client are `handle_status`, `handle_energy` and
+  `on_link`; each drops an event from a stopped client and then calls the coordinator's frame
+  handler (`_on_push_status` / `_on_push_energy`) or the health machine. The coordinator keeps
+  the delegates that production code uses (`push_live`, `push_diagnostics`, `async_sync_push`,
+  `schedule_push_sync`, `async_stop_push`) and the frame handlers.
+  `tests/test_architecture.py` keeps `push_supervisor.py` from importing the coordinator.
 - `probe_runner.OptionalProbeRunner`: the optional subtype probes of a poll, their session
   state, the transient fallback and the reuse step. It returns a
   `ProbeRound(raw_frames, outcomes, reused)`.
 - `health.AcquisitionHealthStateMachine`: the merge rules, the pending pushed status, the
   outage state and the stale flags.
 - `protocols/push_energy.EnergyLedger`: the push energy frames (merged frame, literal last
-  frame, retained guard record) and the counter-source state. The dialect gives the meaning
-  of a push energy frame (`ProtocolAdapter.push_energy`; ATW: `atw.AtwPushEnergy`).
+  frame, retained guard record). The dialect gives the meaning of a push energy frame
+  (`ProtocolAdapter.push_energy`; ATW: `atw.AtwPushEnergy`: subtype, `min_len`, merge and
+  retained guard). `protocols.is_push_energy_frame` asks the rules of every dialect, so the
+  MQTT client routes an energy frame without naming a subtype (#358).
+- `counter_source.py` (#358): the counter-source policy, which is session policy and not
+  dialect logic: `Undecided` / `Latched`, `resolve_counter_source`, `observe_live_energy`,
+  `UNDECIDED_POLLS_BEFORE_PUSH`, `CounterSourceTracker` (the session state that the health
+  machine owns next to the ledger) and the `entry.data` record helpers
+  (`counter_source_record`, `stored_counter_source`). `protocols/` must not import it.
 
 ## Gate, merge rules and counter source
 
@@ -27,7 +42,7 @@ Where the code is (#348):
   `const.PRIMARY_PUSH_AVAILABLE` is a kill switch (True since #317; False hides the option and
   treats a stored True as off). The push supervisor starts push only when `wanted()` (toggle
   on, dialect allows it, not inside the hourly retry after a failed start); while `sn8` is unknown
-  the STANDARD default does not allow it, and `schedule_push_sync()` (`schedule_sync`) after each poll starts or
+  the STANDARD default does not allow it, and `schedule_push_sync()` (`PrimaryPushSupervisor.schedule_sync`, which starts `async_sync()` as an entry background task) after each poll starts or
   stops push when the dialect settles or changes. Polling continues (`update_interval = None`
   only in phone app mode). The login war is unchanged: with one shared account the app loses its
   session at HA's next poll.
@@ -55,9 +70,9 @@ Where the code is (#348):
   `atw_counter_source_candidate`, from this poll's `0x10` `ProbeOutcome`) proposes, and the
   health machine latches until a dialect change (and keeps it across restarts, see "Persisted
   counter source" below). The session state is one sealed,
-  immutable value (#347), kept in the `EnergyLedger` (#348): `Undecided(candidate, polls,
-  live_seen, prefer_poll)` or `Latched(source, final, polls, live_seen)` (`protocols/push_energy.py`,
-  re-exported from `health`); the pure `resolve_counter_source` (after a poll) and
+  immutable value (#347), kept in the health machine's `CounterSourceTracker` (#358):
+  `Undecided(candidate, polls, live_seen, prefer_poll)` or `Latched(source, final, polls,
+  live_seen)` (`counter_source.py`); the pure `resolve_counter_source` (after a poll) and
   `observe_live_energy` (after a live `0x04`) are the only transitions:
 
   | `0x10` probe after this poll | candidate | latched |
@@ -80,7 +95,9 @@ Where the code is (#348):
   dialect is `protocols.dialect_label(sn8)`), written only on a change (the update listener does
   not reload on a data-only change, as for `CONF_KJRH120L_ZONE1_CAPABLE`). Each poll, after
   `on_profile_check`, `_restore_counter_source` passes it to
-  `health.on_counter_source_restored` (applied once per dialect). **Rule (maintainer
+  `health.on_counter_source_restored` (applied once per dialect). The record format and its
+  validation are `counter_source.counter_source_record` / `stored_counter_source`; the
+  coordinator keeps only the `entry.data` read and write (#358). **Rule (maintainer
   decision): across restarts the source changes at most once, `poll` → `push`, and only when
   `poll` cannot deliver:**
   - `push` (final or not) → `Latched("push", final as stored)`. A `0x10` confirmed later (also
@@ -157,8 +174,9 @@ mode. MQTT state never calls `async_set_update_error` there.
 - Status, energy and link events carry a token of the client that sent them; an event from a
   stopped client is dropped (#346). A frame that paho queued before a stop (unload, reload,
   dialect change, client restart) can run on the loop after it, so
-  `PrimaryPushSupervisor.accept_frame` (called by `_apply_push_status` / `_apply_push_energy`)
-  also drops every frame after `async_stop_push`, in both operation modes.
+  `PrimaryPushSupervisor.accept_frame` (called by `handle_status` / `handle_energy` before the
+  coordinator's frame handlers) also drops every frame after `async_stop_push`, in both
+  operation modes.
   `coordinator.entity_capabilities` is cached per data snapshot, `sn8` and view context,
   because every entity's `available` reads it.
 - Only the push-only data follows it: the ATW `push_operation` capability (DHW Active, Last
@@ -214,3 +232,11 @@ machine (`push_live`, from the push supervisor, also checks that the MQTT link i
 than the grace, `push_outage_exceeded` is True and `push_live` False; after the reconnect both
 go back and `energy_flags_stale` is True until the next live `0x04` frame. Values only, no
 identifier.
+
+## Tests (#358)
+
+Tests drive push behaviour through the push-client seam in `tests/push_helpers.py`, never
+through coordinator frame handlers: `start_push_callbacks` gives the real `on_status`,
+`on_energy` and `on_connected_change` callbacks of a started fake client (with the thread hop
+and the client token), and `push_status` / `push_energy` / `push_link` call the loop side of
+those callbacks (`handle_status`, `handle_energy`, `on_link`), also where push is not running.

@@ -12,7 +12,8 @@ diagnostics decide from the resolved dialect, so moving those decisions behind
 - the diagnostics ``atw_0x02_placeholder`` flag;
 - whether an MQTT 0x04 energy push changes the snapshot.
 
-The tests drive only public entry points (``_poll``, ``_apply_push_energy``,
+The tests drive only public entry points (``_poll``, the push energy seam
+``push_helpers.push_energy``,
 the options flow helper and diagnostics), never the adapter API under test.
 """
 
@@ -47,6 +48,7 @@ from custom_components.iletcomfort.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.iletcomfort.protocols import get_adapter
+from tests.push_helpers import push_energy
 
 CORPUS_DIR = Path(__file__).parent / "corpus"
 CASES: list[dict[str, Any]] = [
@@ -413,7 +415,7 @@ async def test_energy_push_only_overlays_on_energy_notify_dialects(
     coord.data = await _poll(coord)
     before = coord.data
 
-    coord._apply_push_energy(ENERGY_0X04)
+    push_energy(coord, ENERGY_0X04)
 
     accepts = case["sn8"] == "171H120F"
     assert coord._last_push_status_at is not None

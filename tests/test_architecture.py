@@ -19,6 +19,7 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "c3_frame.py",
     PACKAGE_ROOT / "capabilities.py",
     PACKAGE_ROOT / "commands.py",
+    PACKAGE_ROOT / "counter_source.py",
     PACKAGE_ROOT / "energy_history.py",
     PACKAGE_ROOT / "health.py",
     PACKAGE_ROOT / "mqtt_credentials.py",
@@ -86,8 +87,17 @@ def test_protocols_do_not_import_runtime_adapters() -> None:
         "diagnostics",
         "config_flow",
         "entity",
+        # The counter-source policy is session policy outside protocols/ (#358).
+        "counter_source",
+        "push_supervisor",
     }
-    forbidden_symbols = {"DollinCloudClient", "ILetComfortClient", "ILetComfortCoordinator"}
+    forbidden_symbols = {
+        "DollinCloudClient",
+        "ILetComfortClient",
+        "ILetComfortCoordinator",
+        "counter_source",
+        "CounterSourceTracker",
+    }
     violations: list[str] = []
     for path in sorted(PROTOCOLS_DIR.glob("*.py")):
         modules, names = _imported_roots_and_names(_parse(path))
@@ -149,28 +159,59 @@ def _dialect_imports(tree: ast.Module, dialects: set[str]) -> set[str]:
     return found
 
 
-def test_runtime_modules_do_not_import_a_dialect_module() -> None:
-    """Coordinator-side code asks the adapter, never names a dialect subtype (#348).
+DIALECT_MODULES = {"atw", "aquapura", "kjrh120l", "kjrh120l2", "kjr86t3", "standard"}
+
+# Shared modules that still import a dialect module, with the exact modules
+# allowed (#358). Each entry needs a reason; a new import fails the test.
+DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {
+    # The dialect status sub-structs on ITSStatus (typing only) and the ATW
+    # subtype fetchers that ``OptionalProbe.fetcher`` names (query_atw_*).
+    "api.py": {"protocols.atw", "protocols.kjrh120l", "protocols.kjrh120l2"},
+    # The KJRH-120L Zone-1 / DHW number and the run mode select use the
+    # dialect's ranges and run-mode codes (#149).
+    "number.py": {"protocols.kjrh120l"},
+    "select.py": {"protocols.kjrh120l"},
+}
+
+
+def test_shared_modules_do_not_import_a_dialect_module() -> None:
+    """Code outside protocols/ asks the adapter, never names a dialect module (#348, #358).
 
     The optional subtype probes, their reuse and their outcomes come from
     ``ProtocolAdapter`` (``optional_probes``, ``probe_catalogue``,
-    ``reusable_subtypes``), so the coordinator and its collaborators never
-    import ``protocols.atw`` (or another dialect module) for a subtype number.
+    ``reusable_subtypes``), and the MQTT client routes an energy frame with
+    ``protocols.is_push_energy_frame``. So the coordinator, its
+    collaborators and the push client never import ``protocols.atw`` (or
+    another dialect module) for a subtype number. The few remaining
+    imports are pinned in ``DIALECT_IMPORT_ALLOWLIST``.
     """
-    dialects = {"atw", "aquapura", "kjrh120l", "kjrh120l2", "kjr86t3", "standard"}
-    runtime_files = [
-        PACKAGE_ROOT / name
-        for name in ("coordinator.py", "probe_runner.py", "push_supervisor.py", "health.py")
-    ]
     violations: list[str] = []
-    for path in runtime_files:
-        bad = sorted(_dialect_imports(_parse(path), dialects))
+    for path in sorted(PACKAGE_ROOT.glob("*.py")):
+        found = _dialect_imports(_parse(path), DIALECT_MODULES)
+        bad = sorted(found - DIALECT_IMPORT_ALLOWLIST.get(path.name, set()))
         if bad:
             violations.append(f"{path.name}: imports {bad}")
     assert not violations, (
         "Ask the ProtocolAdapter instead of importing a dialect module:\n"
         + "\n".join(violations)
     )
+
+
+def test_the_dialect_import_allowlist_has_no_stale_entry() -> None:
+    """Remove an allowlist entry when its module stops importing the dialect."""
+    for name, allowed in DIALECT_IMPORT_ALLOWLIST.items():
+        found = _dialect_imports(_parse(PACKAGE_ROOT / name), DIALECT_MODULES)
+        assert allowed <= found, f"{name}: stale entries {sorted(allowed - found)}"
+
+
+def test_push_supervisor_does_not_import_the_coordinator() -> None:
+    """The push supervisor sees its owner only as a ``PushSupervisorHost`` (#358).
+
+    Also an import under ``TYPE_CHECKING`` counts: ``ast.walk`` visits it.
+    """
+    modules, names = _imported_roots_and_names(_parse(PACKAGE_ROOT / "push_supervisor.py"))
+    bad = sorted((modules | names) & {"coordinator", "ILetComfortCoordinator"})
+    assert not bad, f"push_supervisor.py imports {bad}; use PushSupervisorHost"
 
 
 def test_entity_platforms_use_semantic_commands_only() -> None:

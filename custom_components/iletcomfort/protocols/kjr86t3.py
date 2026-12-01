@@ -336,7 +336,6 @@ class Kjr86t3Adapter:
     # A pushed 0x01 frame does not use the table layout: the acquisition
     # state machine keeps the polled table status (#308).
     accepts_status_push = False
-    accepts_energy_notify = False
     push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
     supports_primary_push = False

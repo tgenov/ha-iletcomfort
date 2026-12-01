@@ -41,7 +41,7 @@ from .api import (
     mask_identifier,
     parse_hex_response,
 )
-from .protocols.atw import ATW_ENERGY_NOTIFY_MIN_LEN, ATW_ENERGY_NOTIFY_SUBTYPE
+from .protocols import is_push_energy_frame
 from .protocols.redact import redact_frame_for_log, redact_frame_hex_for_log
 from .mqtt_credentials import (
     CERT_RENEW_BEFORE,
@@ -163,12 +163,17 @@ def decode_push_payload(payload: str) -> ITSStatus | None:
 
 
 def decode_push_energy_payload(payload: str) -> bytes | None:
-    """Extract a C3 subtype-0x04 (C3EnergyBody) push body, or None (#129)."""
+    """Extract a push energy frame body, or None (#129).
+
+    Which subtype is an energy frame is dialect knowledge
+    (``ProtocolAdapter.push_energy``; ATW: 0x04 ``C3EnergyBody``), asked
+    through ``protocols.is_push_energy_frame`` (#358).
+    """
     extracted = _extract_push_frame(payload)
     if extracted is None:
         return None
     subtype, body = extracted
-    if subtype != ATW_ENERGY_NOTIFY_SUBTYPE or len(body) < ATW_ENERGY_NOTIFY_MIN_LEN:
+    if not is_push_energy_frame(subtype, body):
         return None
     return bytes(body)
 

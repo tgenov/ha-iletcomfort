@@ -756,7 +756,6 @@ class Kjrh120lAdapter:
     profile = ModelProfile.KJRH120L
     periodic_status_push = True
     accepts_status_push = True
-    accepts_energy_notify = False
     push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
     supports_primary_push = False

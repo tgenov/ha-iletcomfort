@@ -45,6 +45,7 @@ from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B
 from tests.snapshot_helpers import make_state
 from tests.test_atw_unit_params import NORDIS_UNIT_PARAMS_0X10
 from tests.test_dialect_profiles import ATW_PLACEHOLDER_SENSORS_BODY, NORDIS_ATW_STATUS_FRAMES
+from tests.push_helpers import push_status
 
 
 def test_get_adapter_resolves_all_profiles_and_sn8() -> None:
@@ -165,7 +166,7 @@ async def test_async_execute_command_propagates_reauth_failure(
     coord.async_request_refresh.assert_not_awaited()
 
 
-def test_apply_push_status_preserves_raw_frames_and_updates_state(
+def test_push_status_preserves_raw_frames_and_updates_state(
     hass: HomeAssistant,
 ) -> None:
     coord = _coordinator(hass)
@@ -177,7 +178,7 @@ def test_apply_push_status_preserves_raw_frames_and_updates_state(
     )
     pushed = MagicMock(raw_body=NORDIS_ATW_STATUS_FRAMES["issue132"])
 
-    coord._apply_push_status(pushed)
+    push_status(coord, pushed)
 
     state = coord.data
     assert isinstance(state, HeatPumpState)
@@ -322,7 +323,7 @@ def test_dialect_selection_hooks_per_adapter() -> None:
     placeholder = {0x02: ATW_PLACEHOLDER_SENSORS_BODY}
     flags = {
         sn8: (
-            get_adapter(sn8).accepts_energy_notify,
+            get_adapter(sn8).push_energy is not None,
             get_adapter(sn8).offers_c3_basic_control,
             get_adapter(sn8).latches_zone1_capability,
             get_adapter(sn8).accepts_status_push,

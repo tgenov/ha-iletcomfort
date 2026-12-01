@@ -35,10 +35,8 @@ from custom_components.iletcomfort.const import (
     REGION_US,
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
-from custom_components.iletcomfort.health import (
-    UNDECIDED_POLLS_BEFORE_PUSH,
-    AcquisitionHealthStateMachine,
-)
+from custom_components.iletcomfort.counter_source import UNDECIDED_POLLS_BEFORE_PUSH
+from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
 from custom_components.iletcomfort.protocols import (
     HeatPumpState,
     ProbeOutcome,
@@ -46,6 +44,7 @@ from custom_components.iletcomfort.protocols import (
 )
 from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
 from tests.snapshot_helpers import make_state
+from tests.push_helpers import push_energy, push_status
 
 ATW_SN8 = "171H120F"
 _CORPUS = {
@@ -408,7 +407,7 @@ async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
         client.query_atw_eco.return_value = b""
 
         async def _push_during_gap(_seconds: float) -> None:
-            coordinator._apply_push_status(
+            push_status(coordinator,
                 ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01")))
             )
 
@@ -626,7 +625,7 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
         ):
             first = await coordinator._async_update_data()
             coordinator.async_set_updated_data(first)
-            coordinator._apply_push_energy(
+            push_energy(coordinator,
                 _energy_frame(
                     total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0, outdoor=2
                 )
@@ -1369,7 +1368,7 @@ async def test_coordinator_poll_wins_over_a_push_from_before_the_poll(
     client.query_status.return_value = _status(_frame(HYUNDAI, "0x01"))
     client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
     await _refresh(coordinator)
-    coordinator._apply_push_status(ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))))
+    push_status(coordinator, ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))))
     assert coordinator.data.status.mode_name == "Off"
 
     state = await _refresh(coordinator)
@@ -1403,7 +1402,7 @@ def _restart_sessions(
     "push": a rejected 0x10, or ``UNDECIDED_POLLS_BEFORE_PUSH`` polls without
     a confirmed 0x10, the last of them after a live 0x04 frame.
     """
-    from custom_components.iletcomfort.health import Latched
+    from custom_components.iletcomfort.counter_source import Latched
 
     rng = random.Random(seed)
     supports_0x10 = rng.random() < 0.5
@@ -1620,7 +1619,7 @@ def test_a_realistic_broker_never_lowers_a_counter_across_restarts() -> None:
 
 def test_the_restart_sessions_exercise_every_stored_record() -> None:
     """The property test above restores each kind of stored record."""
-    from custom_components.iletcomfort.health import Latched
+    from custom_components.iletcomfort.counter_source import Latched
 
     kinds: set[tuple[str, bool]] = set()
     original = AcquisitionHealthStateMachine.on_counter_source_restored

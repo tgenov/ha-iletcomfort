@@ -13,6 +13,12 @@ timer of an HA-primary outage (#315), the link token that drops events and
 frames from a stopped client (#315, #346), the certificate renewal-failed
 hook and the push diagnostics. The frame handling (the health machine
 transitions of a 0x01 / 0x04 frame) stays in the coordinator.
+
+The supervisor does not know the coordinator (#358). It reads and asks its
+owner only through the narrow :class:`PushSupervisorHost` protocol, and gets
+the Home Assistant objects, the health machine and the frame handlers at
+construction. ``tests/test_architecture.py`` keeps it from importing the
+coordinator.
 """
 
 from __future__ import annotations
@@ -23,21 +29,20 @@ from datetime import datetime, timedelta
 from functools import partial
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
-from homeassistant.core import HassJob, HassJobType, callback
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HassJob, HassJobType, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
-from .api import AppCert, ITSStatus, mask_identifier
+from .api import AppCert, ILetComfortClient, ITSStatus, mask_identifier
 from .const import DOMAIN
+from .health import AcquisitionHealthStateMachine
 from .mqtt import ILetComfortPushClient
 from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
-from .protocols import ProtocolAdapter, get_adapter
-
-if TYPE_CHECKING:
-    from .coordinator import ILetComfortCoordinator
+from .protocols import HeatPumpState, ProtocolAdapter, get_adapter
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,8 +58,45 @@ PUSH_OUTAGE_GRACE_SECONDS = 60
 PUSH_START_REPAIR_ID = "push_start_failed_{entry_id}"
 
 ApplyTransition = Callable[..., None]
-StatusHandler = Callable[[ITSStatus, "object | None"], None]
-EnergyHandler = Callable[[bytes, bool, "object | None"], None]
+# The owner's frame handlers. The supervisor calls them only for a frame it
+# accepts (``accept_frame``); they get no client token.
+StatusHandler = Callable[[ITSStatus], None]
+EnergyHandler = Callable[[bytes, bool], None]
+
+
+class PushSupervisorHost(Protocol):
+    """What the push supervisor reads from and asks of its owner (#358).
+
+    Every member is read when it is used, never cached: ``sn8``, ``data``
+    and ``last_update_success`` change on each poll, ``appliance_code`` can
+    be set by the first login, and tests replace ``client``.
+    """
+
+    @property
+    def sn8(self) -> str | None:
+        """The model code that selects the dialect, or None while unknown."""
+
+    @property
+    def data(self) -> HeatPumpState | None:
+        """The published snapshot, or None before the first one."""
+
+    @property
+    def last_update_success(self) -> bool:
+        """Whether the last poll succeeded."""
+
+    @property
+    def appliance_code(self) -> str:
+        """The appliance code of the push topic."""
+
+    @property
+    def client(self) -> ILetComfortClient:
+        """The cloud client that mints the push certificate."""
+
+    def async_update_listeners(self) -> None:
+        """Let the entities re-check their state and availability."""
+
+    def disable_polling(self) -> None:
+        """Stop account polling (phone app mode, before push connects)."""
 
 
 class PrimaryPushSupervisor:
@@ -62,8 +104,11 @@ class PrimaryPushSupervisor:
 
     def __init__(
         self,
-        coordinator: ILetComfortCoordinator,
+        host: PushSupervisorHost,
         *,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        health_machine: AcquisitionHealthStateMachine,
         phone_app: bool,
         primary_push_requested: bool,
         region: str,
@@ -72,7 +117,10 @@ class PrimaryPushSupervisor:
         on_energy: EnergyHandler,
         get_certificate: Callable[[], Awaitable[AppCert]],
     ) -> None:
-        self._host = coordinator
+        self._host = host
+        self._hass = hass
+        self._entry = entry
+        self._machine = health_machine
         self._phone_app = phone_app
         self._primary_push_requested = primary_push_requested
         self._region = region
@@ -137,14 +185,14 @@ class PrimaryPushSupervisor:
         """
         if self._phone_app or not self._primary_push_requested:
             return True
-        return self._link_up or self._host.health_machine.push_data_live
+        return self._link_up or self._machine.push_data_live
 
     @property
     def _link_up(self) -> bool:
         """The push client runs and its MQTT link is connected."""
         return (
             self._client is not None
-            and self._host.health_snapshot.mqtt_transport_connected is True
+            and self._machine.health.mqtt_transport_connected is True
         )
 
     def _adapter(self) -> ProtocolAdapter:
@@ -196,6 +244,29 @@ class PrimaryPushSupervisor:
             self._last_live_push_at = time.monotonic()
         return True
 
+    def handle_status(self, status: ITSStatus, token: object | None = None) -> None:
+        """Apply a pushed 0x01 status on the event loop, unless dropped (#346).
+
+        The push client's ``on_status`` callback runs this on the loop.
+        ``token`` identifies the client that sent the frame (None: callers
+        that are not a push client).
+        """
+        if not self.accept_frame(token, "status", live=True):
+            return
+        self._on_status(status)
+
+    def handle_energy(
+        self, energy_body: bytes, retain: bool = False, token: object | None = None
+    ) -> None:
+        """Apply a push energy frame on the event loop, unless dropped (#346).
+
+        ``retain`` is the MQTT retain flag: a retained frame is a broker
+        replay and does not set the time of the last live push.
+        """
+        if not self.accept_frame(token, "energy", live=not retain):
+            return
+        self._on_energy(energy_body, retain)
+
     def on_link(self, connected: bool, token: object | None = None) -> None:
         """Expose transport and device-status freshness without account polling.
 
@@ -207,7 +278,7 @@ class PrimaryPushSupervisor:
             _LOGGER.debug("Ignoring an MQTT link event from a stopped push client")
             return
         host = self._host
-        transition = host.health_machine.on_push_connected(
+        transition = self._machine.on_push_connected(
             connected,
             sn8=host.sn8,
             cached_state=host.data,
@@ -232,18 +303,18 @@ class PrimaryPushSupervisor:
 
     def _status_threadsafe(self, status: ITSStatus, token: object | None = None) -> None:
         """Marshal a status push from paho's thread onto the event loop."""
-        self._host.hass.loop.call_soon_threadsafe(self._on_status, status, token)
+        self._hass.loop.call_soon_threadsafe(self.handle_status, status, token)
 
     def _energy_threadsafe(
         self, energy_body: bytes, retain: bool = False, token: object | None = None
     ) -> None:
         """Marshal a subtype-0x04 energy push from paho's thread onto the event loop."""
-        self._host.hass.loop.call_soon_threadsafe(
-            self._on_energy, energy_body, retain, token
+        self._hass.loop.call_soon_threadsafe(
+            self.handle_energy, energy_body, retain, token
         )
 
     def _connected_threadsafe(self, connected: bool, token: object | None = None) -> None:
-        self._host.hass.loop.call_soon_threadsafe(self.on_link, connected, token)
+        self._hass.loop.call_soon_threadsafe(self.on_link, connected, token)
 
     # -- outage grace (HA-primary) -------------------------------------------
 
@@ -261,7 +332,7 @@ class PrimaryPushSupervisor:
         outage and the stale flags (#347): ``on_link_outage_exceeded``,
         ``on_link_restored`` and ``on_link_outage_cleared``.
         """
-        machine = self._host.health_machine
+        machine = self._machine
         if self._phone_app or self._closed or not self._primary_push_applies():
             # Arm the outage only where push is wanted for the current dialect
             # (``_primary_push_applies``: requested and allowed). Not
@@ -279,7 +350,7 @@ class PrimaryPushSupervisor:
         if machine.push_outage_exceeded or self._outage_timer is not None:
             return
         self._outage_timer = async_call_later(
-            self._host.hass,
+            self._hass,
             PUSH_OUTAGE_GRACE_SECONDS,
             HassJob(
                 self._on_outage_grace_ended,
@@ -300,7 +371,7 @@ class PrimaryPushSupervisor:
         self._outage_timer = None
         if self._link_up or self._closed:
             return
-        self._apply_transition(self._host.health_machine.on_link_outage_exceeded())
+        self._apply_transition(self._machine.on_link_outage_exceeded())
         self._host.async_update_listeners()
 
     # -- Repair and diagnostics ----------------------------------------------
@@ -311,9 +382,9 @@ class PrimaryPushSupervisor:
             return
         self._repair_active = True
         ir.async_create_issue(
-            self._host.hass,
+            self._hass,
             DOMAIN,
-            PUSH_START_REPAIR_ID.format(entry_id=self._host.entry.entry_id),
+            PUSH_START_REPAIR_ID.format(entry_id=self._entry.entry_id),
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key="push_start_failed",
@@ -347,14 +418,14 @@ class PrimaryPushSupervisor:
         self._retry_wall = None
         self._repair_active = False
         ir.async_delete_issue(
-            self._host.hass,
+            self._hass,
             DOMAIN,
-            PUSH_START_REPAIR_ID.format(entry_id=self._host.entry.entry_id),
+            PUSH_START_REPAIR_ID.format(entry_id=self._entry.entry_id),
         )
 
     def diagnostics(self) -> dict[str, Any]:
         """MQTT push health for diagnostics (#316). No token, key or serial."""
-        health = self._host.health_machine.health
+        health = self._machine.health
         last_push = self._last_live_push_at
         client = self._client
         expires = getattr(client, "certificate_expires_at", None) if client else None
@@ -438,8 +509,8 @@ class PrimaryPushSupervisor:
             return
         if self._sync_task is not None and not self._sync_task.done():
             return
-        self._sync_task = self._host.entry.async_create_background_task(
-            self._host.hass, self._host.async_sync_push(), "iletcomfort MQTT push sync"
+        self._sync_task = self._entry.async_create_background_task(
+            self._hass, self.async_sync(), "iletcomfort MQTT push sync"
         )
 
     @property
@@ -461,11 +532,11 @@ class PrimaryPushSupervisor:
             return
         host = self._host
         if self._phone_app:
-            host.update_interval = None
+            host.disable_polling()
         token = object()
         self._link_token = token
         self._client = ILetComfortPushClient(
-            host.hass,
+            self._hass,
             host.client,
             region=self._region,
             appliance_code=host.appliance_code,
@@ -489,7 +560,7 @@ class PrimaryPushSupervisor:
                 self._record_primary_failure(err)
             self._client = None
             self._link_token = None
-            self._apply_transition(host.health_machine.on_push_start_failed())
+            self._apply_transition(self._machine.on_push_start_failed())
             self.track_link()
         else:
             self._failed_adapter = None
@@ -531,9 +602,7 @@ class PrimaryPushSupervisor:
 
     async def async_stop_client(self) -> None:
         """Stop the MQTT push listener, if running."""
-        self._apply_transition(
-            self._host.health_machine.on_push_stopped(), publish=False
-        )
+        self._apply_transition(self._machine.on_push_stopped(), publish=False)
         if self._client is None:
             return
         self._link_token = None
@@ -549,4 +618,5 @@ __all__ = [
     "PUSH_OUTAGE_GRACE_SECONDS",
     "PUSH_START_REPAIR_ID",
     "PrimaryPushSupervisor",
+    "PushSupervisorHost",
 ]

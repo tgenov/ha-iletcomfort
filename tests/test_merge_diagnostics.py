@@ -51,7 +51,7 @@ from custom_components.iletcomfort.health import (
 )
 from custom_components.iletcomfort.protocols import ProbeOutcome, get_adapter
 from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
-from tests.push_helpers import start_fake_push
+from tests.push_helpers import push_energy, push_link, start_fake_push
 
 ATW_SN8 = "171H120F"
 APPLIANCE_CODE = "153931629126443"
@@ -191,7 +191,7 @@ async def _set_link(coordinator: ILetComfortCoordinator, *, connected: bool) -> 
     """Run a fake push client, with the MQTT link up or down."""
     if not coordinator.push_supervisor.running:
         await start_fake_push(coordinator)
-    coordinator._apply_push_connected(connected)
+    push_link(coordinator, connected)
 
 
 async def test_rejected_0x10_latches_push_and_a_long_outage_marks_the_flags_stale(
@@ -201,7 +201,7 @@ async def test_rejected_0x10_latches_push_and_a_long_outage_marks_the_flags_stal
     coordinator, _client, entry = _coordinator(hass, HYUNDAI)
     await _refresh(coordinator)
     await _set_link(coordinator, connected=True)
-    coordinator._apply_push_energy(_frame(HYUNDAI, "0x04"))  # live
+    push_energy(coordinator, _frame(HYUNDAI, "0x04"))  # live
 
     merge, dumped = await _merge(hass, entry)
     assert merge == {
@@ -218,7 +218,7 @@ async def test_rejected_0x10_latches_push_and_a_long_outage_marks_the_flags_stal
     _assert_redacted(dumped)
 
     # The link goes down for longer than the grace period.
-    coordinator._apply_push_connected(False)
+    push_link(coordinator, False)
     await _tick(hass, freezer, PUSH_OUTAGE_GRACE_SECONDS + 30)
     merge, dumped = await _merge(hass, entry)
     assert merge["push_live"] is False
@@ -227,7 +227,7 @@ async def test_rejected_0x10_latches_push_and_a_long_outage_marks_the_flags_stal
     _assert_redacted(dumped)
 
     # The link is up again: the flags stay unknown until the next live 0x04.
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
     merge, dumped = await _merge(hass, entry)
     assert merge == {
         "counter_source": "push",
@@ -242,7 +242,7 @@ async def test_rejected_0x10_latches_push_and_a_long_outage_marks_the_flags_stal
     }
     _assert_redacted(dumped)
 
-    coordinator._apply_push_energy(_frame(HYUNDAI, "0x04"))  # the next live frame
+    push_energy(coordinator, _frame(HYUNDAI, "0x04"))  # the next live frame
     merge, _ = await _merge(hass, entry)
     assert merge["energy_flags_stale"] is False
 
@@ -355,7 +355,7 @@ async def test_a_push_candidate_latches_from_a_live_0x04_and_is_not_final(
     _assert_block(merge, _block(counter_source="push"))
     _assert_redacted(dumped)
 
-    coordinator._apply_push_energy(_frame(HYUNDAI, "0x04"))  # live
+    push_energy(coordinator, _frame(HYUNDAI, "0x04"))  # live
     merge, dumped = await _merge(hass, entry)
     _assert_block(
         merge,
@@ -375,7 +375,7 @@ async def test_undecided_polls_count_up_then_push_latches_after_the_third(
     merge, _ = await _merge(hass, entry)
     _assert_block(merge, _block(counter_source="undecided", undecided_polls=1))
 
-    coordinator._apply_push_energy(_frame(HYUNDAI, "0x04"))  # live
+    push_energy(coordinator, _frame(HYUNDAI, "0x04"))  # live
     merge, _ = await _merge(hass, entry)
     _assert_block(
         merge,

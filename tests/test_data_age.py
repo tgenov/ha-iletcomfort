@@ -28,6 +28,7 @@ from tests.test_atw_push_faults_and_flags import (
     _decode,
 )
 from tests.test_push_operation_entities import _coordinator, setup_coordinator
+from tests.push_helpers import push_energy
 
 T_POLL = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 T_ENERGY = datetime(2026, 11, 30, 13, 5, 25, tzinfo=UTC)
@@ -250,7 +251,7 @@ async def test_retained_energy_push_applies_values_without_a_new_time(
         "custom_components.iletcomfort.coordinator.dt_util.utcnow",
         return_value=T_ENERGY,
     ):
-        coord._apply_push_energy(ENERGY_IDLE, retain=False)
+        push_energy(coord, ENERGY_IDLE, retain=False)
     assert coord.data.last_energy_update == T_ENERGY
 
     replay = bytearray(ENERGY_IDLE)
@@ -259,7 +260,7 @@ async def test_retained_energy_push_applies_values_without_a_new_time(
         "custom_components.iletcomfort.coordinator.dt_util.utcnow",
         return_value=T_PUSH,
     ):
-        coord._apply_push_energy(bytes(replay), retain=True)
+        push_energy(coord, bytes(replay), retain=True)
     # The broker replay is applied, but it is not a new frame from the unit.
     assert coord.data.ibh_running is True
     assert coord.data.dhw_active is True
