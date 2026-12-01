@@ -296,8 +296,9 @@ def test_push_energy_with_another_subtype_is_not_applied_with_the_selected_rules
     assert [level for level, _ in t_foreign.log_events] == [logging.DEBUG]
     assert "0x09" in t_foreign.log_events[0][1]
 
-    # An ATW 0x04 frame still applies as before. A retained replay keeps the
-    # Last Energy Update time, which the foreign frame did not set.
+    # An ATW 0x04 frame still applies as before. This call gives no
+    # received_at, so energy_received_at stays None: the foreign frame
+    # did not set it.
     energy_body = bytes([0x04] + [0] * 14)
     t_atw = sm.on_push_energy(
         energy_body, sn8="171H120F", now=300.0, cached_state=initial
