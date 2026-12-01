@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.45.0...v0.46.0) (2026-12-01)
+
+
+### Features
+
+* **scripts:** add a read-only page-query command to c3_probe ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)) ([#375](https://github.com/tgenov/ha-iletcomfort/issues/375)) ([0bd893e](https://github.com/tgenov/ha-iletcomfort/commit/0bd893e3454467f8dde12624e3bb7e53917a8061))
+
 ## [0.45.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.44.0...v0.45.0) (2026-12-01)
 
 
