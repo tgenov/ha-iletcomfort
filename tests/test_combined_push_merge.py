@@ -407,7 +407,7 @@ async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
         client.query_atw_eco.return_value = b""
 
         async def _push_during_gap(_seconds: float) -> None:
-            push_status(coordinator, 
+            push_status(coordinator,
                 ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01")))
             )
 
@@ -625,7 +625,7 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
         ):
             first = await coordinator._async_update_data()
             coordinator.async_set_updated_data(first)
-            push_energy(coordinator, 
+            push_energy(coordinator,
                 _energy_frame(
                     total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0, outdoor=2
                 )

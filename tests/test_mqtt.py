@@ -1122,7 +1122,7 @@ async def test_atw_status_push_silent_off_keeps_super_selected_issue225(hass):
     coord.data = _polled_atw_snapshot(silent_frame=bytes(super_on))
     assert coord.data.status.atw.silent_level == 2
 
-    push_status(coord, 
+    push_status(coord,
         decode_atw_status(_with_silent_bit(_ATW_STATUS_SILENT_ON, False))
     )
     status = coord.data.status
