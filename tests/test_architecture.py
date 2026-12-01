@@ -22,6 +22,7 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "energy_history.py",
     PACKAGE_ROOT / "health.py",
     PACKAGE_ROOT / "mqtt_credentials.py",
+    PACKAGE_ROOT / "probe_runner.py",
     PACKAGE_ROOT / "session.py",
     *sorted(PROTOCOLS_DIR.glob("*.py")),
 )
@@ -122,6 +123,32 @@ def test_no_model_profile_branching_outside_protocols() -> None:
     )
 
 
+def _dialect_imports(tree: ast.Module, dialects: set[str]) -> set[str]:
+    """Return every dialect module that ``tree`` imports, in any form.
+
+    Catches ``from .protocols.atw import X``, ``import ....protocols.atw``
+    and the name-level ``from .protocols import atw``.
+    """
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                for before, name in zip(parts, parts[1:]):
+                    if before == "protocols" and name in dialects:
+                        found.add(f"protocols.{name}")
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            parts = node.module.split(".")
+            if parts[-1] == "protocols":
+                found.update(
+                    f"protocols.{alias.name}" for alias in node.names if alias.name in dialects
+                )
+            for before, name in zip(parts, parts[1:]):
+                if before == "protocols" and name in dialects:
+                    found.add(f"protocols.{name}")
+    return found
+
+
 def test_runtime_modules_do_not_import_a_dialect_module() -> None:
     """Coordinator-side code asks the adapter, never names a dialect subtype (#348).
 
@@ -130,19 +157,14 @@ def test_runtime_modules_do_not_import_a_dialect_module() -> None:
     ``reusable_subtypes``), so the coordinator and its collaborators never
     import ``protocols.atw`` (or another dialect module) for a subtype number.
     """
-    dialect_modules = {
-        f"protocols.{name}"
-        for name in ("atw", "aquapura", "kjrh120l", "kjrh120l2", "kjr86t3", "standard")
-    }
+    dialects = {"atw", "aquapura", "kjrh120l", "kjrh120l2", "kjr86t3", "standard"}
     runtime_files = [
         PACKAGE_ROOT / name
         for name in ("coordinator.py", "probe_runner.py", "push_supervisor.py", "health.py")
-        if (PACKAGE_ROOT / name).exists()
     ]
     violations: list[str] = []
     for path in runtime_files:
-        modules, _ = _imported_roots_and_names(_parse(path))
-        bad = sorted(modules & dialect_modules)
+        bad = sorted(_dialect_imports(_parse(path), dialects))
         if bad:
             violations.append(f"{path.name}: imports {bad}")
     assert not violations, (
