@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Read-only C3 probe for sn8 171H120F units via the iLetComfort cloud.
 
-Diagnostics tool. It only sends C3 *queries* (message type 0x03) — it cannot
-send control (SET) frames. Every request/response pair is appended to
+Diagnostics tool. It only sends *queries* (message type 0x03): C3 subtype
+queries and KJRH-120L2 page queries. It cannot send control (SET) frames. Every request/response pair is appended to
 ``captures/c3_probe.jsonl`` (git-ignored) without account data, tokens or the
 full appliance code.
 
@@ -19,6 +19,7 @@ Usage (the Home Assistant integration must be disabled meanwhile: the cloud
 allows one active session per account):
     python scripts/c3_probe.py status --label "heating on, dhw on"
     python scripts/c3_probe.py probe  --label "baseline"
+    python scripts/c3_probe.py pages  --label "heating on" [--pages 2010,2f10,2f12,2f17]
     python scripts/c3_probe.py decode "<hex frame>"      # offline, no login
 """
 
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import types
 from datetime import datetime, timezone
@@ -49,11 +51,20 @@ from custom_components.iletcomfort.api import (  # noqa: E402
     ApiError,
     AuthError,
     ILetComfortClient,
+    ITSStatus,
     build_c3_query,
+    extract_c3_body,
     mask_identifier,
     parse_hex_response,
 )
 from custom_components.iletcomfort.const import REGION_URLS  # noqa: E402
+from custom_components.iletcomfort.protocols.kjrh120l2 import (  # noqa: E402
+    apply_kjrh120l2_telemetry,
+    build_kjrh120l2_page_query,
+    decode_kjrh120l2_sensors,
+    decode_kjrh120l2_status,
+    kjrh120l2_page_matches,
+)
 from custom_components.iletcomfort.protocols.redact import (  # noqa: E402
     redact_frame_hex_for_log,
 )
@@ -363,18 +374,28 @@ def connect() -> tuple[ILetComfortClient, str, dict[str, Any]]:
 # Capture
 # ---------------------------------------------------------------------------
 
-def record(label: str, body_type: int, command: str, response: str | None,
-           error: str | None) -> None:
+def record(label: str, body_type: int | None, command: str, response: str | None,
+           error: str | None, *, query_page: int | None = None,
+           outcome: str | None = None, masked_bytes: int | None = None) -> None:
+    """Append one request/response pair to the capture file.
+
+    A C3 subtype query gives ``query_body_type``. A page query gives
+    ``query_page``, ``outcome`` and ``masked_bytes`` instead. The keys of the
+    C3 subtype records do not change.
+    """
     CAPTURE_FILE.parent.mkdir(exist_ok=True)
-    entry = {
+    entry: dict[str, Any] = {
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "label": label,
         "sn8": TARGET_SN8,
-        "query_body_type": f"0x{body_type:02x}",
-        "command": command,
-        "response": response,
-        "error": error,
     }
+    if body_type is not None:
+        entry["query_body_type"] = f"0x{body_type:02x}"
+    if query_page is not None:
+        entry["query_page"] = f"0x{query_page:04x}"
+        entry["outcome"] = outcome
+        entry["masked_bytes"] = masked_bytes
+    entry.update({"command": command, "response": response, "error": error})
     with CAPTURE_FILE.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
 
@@ -405,6 +426,238 @@ def run_query(client: ILetComfortClient, code: str, body_type: int,
 
 
 # ---------------------------------------------------------------------------
+# Page queries (KJRH-120L2 dialect, #272), tried on 171H120F for #129
+# ---------------------------------------------------------------------------
+
+DEFAULT_PAGES: tuple[int, ...] = (0x2010, 0x2F10, 0x2F12, 0x2F17)
+
+OUTCOME_REPLY = "reply"  # a real reply for the queried page
+OUTCOME_ECHO = "echo"  # the cloud answered, but not with this page
+OUTCOME_REJECTED = "rejected"  # the cloud refused the query (ApiError, e.g. 1214)
+OUTCOME_AUTH = "auth"  # the session failed after one new login: NOT "unsupported"
+# A network failure: the cloud gave no answer. This tells nothing about page
+# support, so it has its own name and the run continues.
+OUTCOME_TRANSPORT = "transport"
+
+# Minimum length of a printable-ASCII run that the mask removes.
+# - A unit serial is ASCII: the ATW 0x10 reply holds a 32-character serial,
+#   which contains the 8-character sn8. Any page can hold one too, and the
+#   reporter attaches this output to a PUBLIC issue.
+# - 6 is less than 8, so an sn8 is masked also when a non-printable byte
+#   replaces one or two of its characters at the start or the end.
+# - Real numeric data seldom makes a run of 6: the captured KJRH-120L2 pages
+#   0x2010, 0x2F10 and 0x2F12 (#272) and the ATW 0x10 data bytes 0..95 have
+#   no printable run of 3 or more. For random bytes, the chance of a run of 6
+#   at a given position is about (95/256)**6, that is 0.3 %.
+# The script prints the number of masked bytes, and a decoded field that the
+# mask touched shows "masked", so a masked data value is never silent.
+MASK_MIN_RUN = 6
+_PRINTABLE_FIRST = 0x20
+_PRINTABLE_LAST = 0x7E
+_CODE_RE = re.compile(r"code=([^,\s]+)")
+
+
+def mask_ascii_runs(body: bytes | bytearray, min_run: int = MASK_MIN_RUN) -> bytes:
+    """Set to 0x00 each run of ``min_run`` or more printable ASCII bytes.
+
+    The length does not change, so the byte offsets stay the same.
+    """
+    out = bytearray(body)
+    start = 0
+    for index in range(len(out) + 1):
+        if index < len(out) and _PRINTABLE_FIRST <= out[index] <= _PRINTABLE_LAST:
+            continue
+        if index - start >= min_run:
+            out[start:index] = bytes(index - start)
+        start = index + 1
+    return bytes(out)
+
+
+def _masked_count(original: bytes, masked: bytes) -> int:
+    """Count the bytes that the mask changed (every masked byte was non-zero)."""
+    return sum(1 for old, new in zip(original, masked) if old != new)
+
+
+def decode_page_candidate(page: int, original: bytes, masked: bytes) -> dict[str, Any]:
+    """Decode a page reply with the KJRH-120L2 offsets (best effort).
+
+    The values come from the masked body. A field that the mask touched shows
+    ``"masked"``, because a value made from zeros would be false.
+    """
+    def pick(value: Any, index: int, size: int) -> Any:
+        if original[index:index + size] != masked[index:index + size]:
+            return "masked"
+        return value
+
+    if page == 0x2F10:
+        sensors = decode_kjrh120l2_sensors(masked)
+        comp = apply_kjrh120l2_telemetry(ITSStatus(), sensors).comp_frq
+        flow = sensors.water_flow
+        return {
+            "compressor_Hz [10]": pick(comp, 10, 1),
+            "T3_C [13]": pick(sensors.t3_temp, 13, 2),
+            "T4_outdoor_C [15]": pick(sensors.t4_temp, 15, 2),
+            "water_inlet_C [19]": pick(sensors.twin_temp, 19, 2),
+            "water_outlet_C [21]": pick(sensors.twout_temp, 21, 2),
+            "odu_voltage_V [25]": pick(sensors.odu_voltage, 25, 2),
+            "water_flow_m3h [52]": pick(None if flow is None else flow / 100, 52, 2),
+        }
+    if page == 0x2F12:
+        status = decode_kjrh120l2_status(b"", masked)
+        return {
+            "thermal_produced_kWh [25..28] (floored)": pick(
+                status.total_thermal_kwh, 25, 4
+            ),
+            "electric_consumed_kWh [37..40]": pick(status.total_kwh, 37, 4),
+        }
+    if page == 0x2010:
+        fields = decode_kjrh120l2_status(masked, None).kjrh120l2
+        if fields is None:
+            return {}
+        return {
+            "zone1_power [10]": pick(fields.zone1_power, 10, 1),
+            "run_mode [13] (1 auto, 2 cool, 3 heat)": pick(fields.run_mode, 13, 1),
+            "zone1_target_C [14..15]": pick(fields.zone1_target, 14, 2),
+        }
+    return {}
+
+
+def mask_page_response(response: str) -> tuple[bytes, bytes, str] | None:
+    """Parse and mask a page response.
+
+    Return ``(original_body, masked_body, masked_frame_hex)``, or ``None``
+    when the response is not a C3 frame (then it is never shown: it can hold
+    anything). The frame keeps the checksum of the received frame, so the
+    checksum can be stale after the mask.
+    """
+    try:
+        raw = parse_hex_response(response)
+        _body_type, body = extract_c3_body(raw)
+    except ValueError:
+        return None
+    original = bytes(body)
+    masked = mask_ascii_runs(original)
+    frame = bytes(raw[:10]) + masked + bytes(raw[-1:])
+    return original, masked, ",".join(f"{b:02x}" for b in frame)
+
+
+def send_page_query(client: ILetComfortClient, code: str,
+                    command: str) -> tuple[str, str | None, str | None]:
+    """Send one page query. Return ``(outcome, response, error_text)``.
+
+    On ``AuthError`` the script logs in again one time. An error during that
+    login, or a second ``AuthError``, gives ``auth``, never "unsupported".
+    Only an ``ApiError`` of the query gives ``rejected``. The query goes
+    through ``query_hex_command``, which sends it again one time after a stale
+    keep-alive connection (#306). The ``ApiError`` text of
+    ``send_hex_command`` holds only the cloud code and message, never
+    a reply body.
+    """
+    try:
+        try:
+            return OUTCOME_REPLY, client.query_hex_command(code, command), None
+        except AuthError:
+            print("  session evicted (14005/12001) - logging in again")
+            try:
+                account, password, _region = load_env()
+                client.login(account, password)
+            except OSError as err:
+                # A network error during the login says nothing about the account.
+                return OUTCOME_TRANSPORT, None, f"re-login: {type(err).__name__}"
+            except (Exception, SystemExit) as err:  # any other re-login failure is auth
+                return OUTCOME_AUTH, None, f"re-login failed: {type(err).__name__}"
+            return OUTCOME_REPLY, client.query_hex_command(code, command), None
+    except AuthError as err:
+        return OUTCOME_AUTH, None, str(err)
+    except ApiError as err:
+        return OUTCOME_REJECTED, None, str(err)
+    except OSError as err:
+        # requests.RequestException is an OSError (IOError).
+        return OUTCOME_TRANSPORT, None, type(err).__name__
+
+
+def run_page_query(client: ILetComfortClient, code: str, page: int,
+                   label: str) -> dict[str, Any]:
+    """Query one page, print the masked result and record it.
+
+    Return a summary row. A failure on one page never stops the run.
+    """
+    command = build_kjrh120l2_page_query(page)
+    print(f"\n=== page 0x{page:04x} -> {command}")
+    outcome, response, error = send_page_query(client, code, command)
+    row: dict[str, Any] = {"page": page, "outcome": outcome, "detail": error or "",
+                           "masked_bytes": 0}
+    if outcome != OUTCOME_REPLY:
+        if outcome == OUTCOME_REJECTED and error:
+            match = _CODE_RE.search(error)
+            if match:
+                row["detail"] = f"code={match.group(1)}"
+        print(f"  {outcome.upper()}: {error}")
+        record(label, None, command, None, error, query_page=page, outcome=outcome,
+               masked_bytes=0)
+        return row
+
+    # The cloud can send "data": null with code 0: that is not a frame either.
+    masked_reply = mask_page_response(response) if isinstance(response, str) else None
+    if masked_reply is None:
+        row.update(outcome=OUTCOME_ECHO, detail="not a C3 frame")
+        size = len(response) if isinstance(response, str) else 0
+        print(f"  ECHO: the answer is not a C3 frame ({size} characters, not shown)")
+        record(label, None, command, None, "not a C3 frame", query_page=page,
+               outcome=OUTCOME_ECHO, masked_bytes=0)
+        return row
+
+    original, masked, masked_hex = masked_reply
+    masked_bytes = _masked_count(original, masked)
+    # Match on the received body: the mask can set printable page bytes to zero.
+    outcome = OUTCOME_REPLY if kjrh120l2_page_matches(original, page) else OUTCOME_ECHO
+    row.update(
+        outcome=outcome,
+        masked_bytes=masked_bytes,
+        detail=f"{len(masked)} body bytes, starts {masked[:3].hex(',') or 'empty'}",
+    )
+    print(f"  {outcome.upper()}: {row['detail']}")
+    print(f"  masked ASCII bytes: {masked_bytes} "
+          f"(runs of {MASK_MIN_RUN} or more set to 00)")
+    print(f"  raw (masked; checksum of the received frame): {masked_hex}")
+    record(label, None, command, masked_hex, None, query_page=page, outcome=outcome,
+           masked_bytes=masked_bytes)
+    if outcome == OUTCOME_REPLY:
+        decoded = decode_page_candidate(page, original, masked)
+        if decoded:
+            print("  KJRH-120L2 candidate offsets, NOT validated on 171H120F:")
+            print(json.dumps(decoded, indent=2, ensure_ascii=False))
+    return row
+
+
+def print_page_summary(rows: list[dict[str, Any]]) -> None:
+    """Print one line for each page."""
+    print("\n=== summary")
+    for row in rows:
+        print(f"  0x{row['page']:04x}  {row['outcome']:<9}  "
+              f"masked={row['masked_bytes']:<4}  {row['detail']}")
+
+
+def parse_pages(text: str) -> list[int]:
+    """Parse a comma-separated list of hex page numbers, e.g. ``2010,2f10``."""
+    pages: list[int] = []
+    for item in text.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            page = int(item, 16)
+        except ValueError as err:
+            raise argparse.ArgumentTypeError(f"page {item!r} is not hex") from err
+        if not 0 <= page <= 0xFFFF:
+            raise argparse.ArgumentTypeError(f"page {item!r} is not a u16")
+        pages.append(page)
+    if not pages:
+        raise argparse.ArgumentTypeError("no page given")
+    return pages
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -421,6 +674,15 @@ def main() -> None:
         "--types", default=",".join(f"{t:02x}" for t in PROBE_BODY_TYPES),
         help="comma-separated hex body types (default: all known)",
     )
+    p_pages = sub.add_parser(
+        "pages", help="send KJRH-120L2 page queries (read-only, message type 0x03)"
+    )
+    p_pages.add_argument("--label", default="")
+    p_pages.add_argument(
+        "--pages", type=parse_pages,
+        default=list(DEFAULT_PAGES),
+        help="comma-separated hex pages (default: 2010,2f10,2f12,2f17)",
+    )
     p_decode = sub.add_parser("decode", help="decode a hex frame offline")
     p_decode.add_argument("hex")
     args = parser.parse_args()
@@ -432,6 +694,9 @@ def main() -> None:
     client, code, _meta = connect()
     if args.cmd == "status":
         run_query(client, code, 0x01, args.label)
+    elif args.cmd == "pages":
+        rows = [run_page_query(client, code, page, args.label) for page in args.pages]
+        print_page_summary(rows)
     else:
         for t in (int(x, 16) for x in args.types.split(",")):
             run_query(client, code, t, args.label)
