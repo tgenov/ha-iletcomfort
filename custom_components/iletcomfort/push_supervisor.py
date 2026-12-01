@@ -38,7 +38,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from .api import AppCert, ILetComfortClient, ITSStatus, mask_identifier
-from .const import DOMAIN
+from .const import DOMAIN, PUSH_OUTAGE_GRACE_SECONDS
 from .health import AcquisitionHealthStateMachine
 from .mqtt import ILetComfortPushClient
 from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
@@ -49,10 +49,6 @@ _LOGGER = logging.getLogger(__name__)
 # Wait between two HA-primary push starts after a failure (#313): the same
 # hourly retry as a failed certificate rotation.
 PRIMARY_PUSH_RETRY_SECONDS = CERT_RENEW_RETRY.total_seconds()
-# HA-primary mode with push (#315): how long the MQTT link may be down before
-# the push-only entities go unavailable. Reconnects of about 2 s (rc=7, seen
-# on #129) must not flap them.
-PUSH_OUTAGE_GRACE_SECONDS = 60
 
 # HA-primary MQTT push could not start; polling continues (#316).
 PUSH_START_REPAIR_ID = "push_start_failed_{entry_id}"
@@ -283,6 +279,7 @@ class PrimaryPushSupervisor:
             sn8=host.sn8,
             cached_state=host.data,
             last_update_success=host.last_update_success,
+            now=time.monotonic(),
         )
         self._apply_transition(transition)
         if not self._phone_app:

@@ -174,7 +174,11 @@ mode. MQTT state never calls `async_set_update_error` there.
   applies its counters (with the #334 guard) and t4, but the flags stay unknown. The unit sends a
   live frame only when a flag changes, so **the flags can read unknown for hours after a long
   outage, by design**: a stale "on" would be a wrong current state. A poll in between keeps them
-  unknown.
+  unknown. Phone app mode follows the same rule since #368: `health.on_push_connected` measures
+  the outage from the first disconnect (monotonic time from the push supervisor) and, after more
+  than `PUSH_OUTAGE_GRACE_SECONDS` (now in `const.py`), marks the flags stale on the reconnect;
+  `_overlay_context` then returns `OverlayContext(energy_flags_stale=True)` there (otherwise
+  None, the rules from before #314).
 - Status, energy and link events carry a token of the client that sent them; an event from a
   stopped client is dropped (#346). A frame that paho queued before a stop (unload, reload,
   dialect change, client restart) can run on the loop after it, so

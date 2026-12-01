@@ -19,7 +19,11 @@ from datetime import datetime
 from typing import Literal
 
 from .api import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
-from .const import DEFAULT_OPERATION_MODE, MQTT_STATUS_STALE_AFTER
+from .const import (
+    DEFAULT_OPERATION_MODE,
+    MQTT_STATUS_STALE_AFTER,
+    PUSH_OUTAGE_GRACE_SECONDS,
+)
 from .protocols import (
     CounterSource,
     HeatPumpState,
@@ -172,11 +176,16 @@ class AcquisitionHealthStateMachine:
         # 0x04 frame.
         self._push_outage_exceeded = False
         self._energy_flags_stale = False
+        # Phone app mode (#368): monotonic time of the first disconnect of
+        # the current MQTT outage (None while connected or without a clock).
+        self._push_down_since: float | None = None
 
     def _overlay_context(self) -> OverlayContext | None:
         """Return the overlay context for a snapshot build (#314).
 
-        None in phone app mode, which keeps the merge rules from before #314.
+        Phone app mode: None, which keeps the merge rules from before #314,
+        except after a long MQTT outage (#368): then only
+        ``energy_flags_stale``, so the 0x04 flags read unknown.
 
         Plain HA-primary mode (no push requested, #347): the regular-polling
         rules only (a reused 0x10 gives only its counters), and "undecided",
@@ -189,6 +198,8 @@ class AcquisitionHealthStateMachine:
         later confirmed 0x10 source replaces with lower ones.
         """
         if not self._regular_polling:
+            if self._energy_flags_stale:
+                return OverlayContext(energy_flags_stale=True)
             return None
         if not self._combined:
             return OverlayContext(
@@ -569,6 +580,8 @@ class AcquisitionHealthStateMachine:
 
     def on_push_stopped(self) -> AcquisitionTransition:
         """Reset MQTT link and freshness tracking on shutdown/unload."""
+        # A stop is not an outage: the next client starts a new one (#368).
+        self._push_down_since = None
         self._health = replace(
             self._health,
             mqtt_transport_connected=None,
@@ -587,11 +600,17 @@ class AcquisitionHealthStateMachine:
         sn8: str | None,
         cached_state: HeatPumpState | None,
         last_update_success: bool,
+        now: float | None = None,
     ) -> AcquisitionTransition:
         """Handle MQTT broker connect/disconnect transitions.
 
         In phone-app coexistence mode, polling is never re-enabled on
-        disconnect; entities are marked unavailable instead.
+        disconnect; entities are marked unavailable instead. ``now`` is the
+        monotonic time of the event. After an outage longer than
+        ``PUSH_OUTAGE_GRACE_SECONDS`` (#368, the combined-mode rule of #315),
+        the 0x04 status flags read unknown until the next *live* 0x04 frame:
+        they may have changed while the link was down. The counters and t4
+        keep their value. A shorter outage republishes the cached snapshot.
         """
         if self._policy.allows_background_polling:
             self._health = replace(self._health, mqtt_transport_connected=connected)
@@ -600,6 +619,33 @@ class AcquisitionHealthStateMachine:
         adapter = get_adapter(sn8)
         if connected:
             self._health = replace(self._health, mqtt_transport_connected=True)
+            down_since = self._push_down_since
+            self._push_down_since = None
+            if (
+                now is not None
+                and down_since is not None
+                and now - down_since > PUSH_OUTAGE_GRACE_SECONDS
+            ):
+                self._energy_flags_stale = True
+                if cached_state is not None:
+                    state = self._stamp(
+                        build_snapshot(
+                            adapter,
+                            cached_state.status,
+                            cached_state.sensors,
+                            dict(cached_state.raw_frames),
+                            retained_subtypes=True,
+                            energy_notify=self._energy.merged,
+                            context=self._overlay_context(),
+                        )
+                    )
+                    return AcquisitionTransition(
+                        health=self._health,
+                        state=state,
+                        publish_state=True,
+                        disable_polling=True,
+                        watchdog_action=self._watchdog_action(adapter),
+                    )
             should_republish = not last_update_success and cached_state is not None
             return AcquisitionTransition(
                 health=self._health,
@@ -609,6 +655,10 @@ class AcquisitionHealthStateMachine:
                 watchdog_action=self._watchdog_action(adapter),
             )
 
+        if self._push_down_since is None:
+            # The first disconnect starts the outage; a repeated "down"
+            # event must not restart it.
+            self._push_down_since = now
         self._health = replace(
             self._health,
             mqtt_transport_connected=False,
