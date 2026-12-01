@@ -120,11 +120,19 @@ class Undecided:
       phone app mode, and on dialects without a counter source).
     - ``polls``: undecided polls in a row.
     - ``live_seen``: a live (not retained) push energy frame arrived.
+    - ``prefer_poll``: an earlier run stored "poll" (#347). The stored
+      source is a preference: "poll" latches as soon as the polled source is
+      confirmed, and a "push" candidate that is not final waits like
+      "undecided" (no 0x04 counters meanwhile). A rejected polled source, or
+      ``UNDECIDED_POLLS_BEFORE_PUSH`` such polls with live push frames, fall
+      back to "push", so the stored record never hides the counters for a
+      whole run.
     """
 
     candidate: CounterSource | None = None
     polls: int = 0
     live_seen: bool = False
+    prefer_poll: bool = False
 
 
 @dataclass(frozen=True)
@@ -176,6 +184,9 @@ def resolve_counter_source(
     if isinstance(state, Latched):
         return state
     polls = state.polls
+    if state.prefer_poll and candidate == "push" and not final:
+        # A stored "poll" waits for the polled source (#347).
+        candidate = "undecided"
     if candidate == "undecided":
         polls += 1
         if polls >= UNDECIDED_POLLS_BEFORE_PUSH and state.live_seen:
@@ -187,7 +198,7 @@ def resolve_counter_source(
         return Latched(
             source=candidate, final=final, polls=polls, live_seen=state.live_seen
         )
-    return Undecided(candidate=candidate, polls=polls, live_seen=state.live_seen)
+    return replace(state, candidate=candidate, polls=polls)
 
 
 def observe_live_energy(state: CounterSourceState) -> CounterSourceState:
@@ -198,7 +209,7 @@ def observe_live_energy(state: CounterSourceState) -> CounterSourceState:
     """
     if isinstance(state, Latched):
         return replace(state, live_seen=True)
-    if state.candidate == "push":
+    if state.candidate == "push" and not state.prefer_poll:
         return Latched(source="push", final=False, polls=state.polls, live_seen=True)
     return replace(state, live_seen=True)
 
@@ -253,11 +264,15 @@ class AcquisitionHealthStateMachine:
         # across polls for raw_frames, and the newest pushed 0x01 status that
         # the next poll must not overwrite with an older status answer.
         self._last_energy_frame: bytes | None = None
-        self._pending_push_status: tuple[ITSStatus, datetime] | None = None
+        # (status, wall-clock receive time, monotonic receive time): the
+        # monotonic time decides the order against the poll start (#347).
+        self._pending_push_status: tuple[ITSStatus, datetime, float] | None = None
         # HA-primary mode (#314): the session energy counter source, latched
         # so it never alternates (one sealed state, #347), and the optional
         # subtypes the last poll reused without asking again (counters only).
         self._counter_source: CounterSourceState = Undecided()
+        # A stored counter source was restored for the current dialect (#347).
+        self._counter_source_restored = False
         self._reused_subtypes: frozenset[int] = frozenset()
         # The last retained-frame counter guard (#334): field names and when.
         self._energy_counter_guard: (
@@ -306,22 +321,33 @@ class AcquisitionHealthStateMachine:
 
     def _resolve_counter_source(
         self, adapter: ProtocolAdapter, probe_outcomes: Mapping[int, ProbeOutcome]
-    ) -> None:
+    ) -> tuple[tuple[int, str], ...]:
         """Latch the session energy counter source from this poll (#314).
 
         The rules are in :func:`resolve_counter_source`. In combined mode the
         coordinator stores the latched source and restores it after a restart
         (:meth:`on_counter_source_restored`, #347).
         """
-        if isinstance(self._counter_source, Latched):
-            return
+        before = self._counter_source
+        if isinstance(before, Latched):
+            return ()
         candidate = adapter.counter_source_candidate(probe_outcomes)
-        self._counter_source = resolve_counter_source(
-            self._counter_source,
+        after = resolve_counter_source(
+            before,
             candidate,
             final=candidate is not None
             and adapter.counter_source_final(probe_outcomes),
         )
+        self._counter_source = after
+        if before.prefer_poll and isinstance(after, Latched) and after.source == "push":
+            return (
+                (
+                    logging.INFO,
+                    "The stored counter source poll cannot deliver this "
+                    "session; using push",
+                ),
+            )
+        return ()
 
     @property
     def _regular_polling(self) -> bool:
@@ -368,16 +394,48 @@ class AcquisitionHealthStateMachine:
         """Restore a counter source that an earlier run latched (#347).
 
         The coordinator keeps the latched source in ``entry.data`` and passes
-        it here once the dialect is known and matches. The source is latched
-        at once, with ``final`` as stored, so a restart cannot switch to the
-        other source. HA-primary mode only; a source that is already latched
-        this session stays.
+        it here once the dialect is known and matches. Across restarts the
+        source changes at most once, from "poll" to "push", and only when
+        "poll" cannot deliver:
+
+        - "push" (final or not): latched at once, with ``final`` as stored.
+          A confirmed 0x10 never switches it. The retained 0x04 replay on
+          subscribe publishes at once (the #334 guard applies within the
+          session). Accepted risk: a broker replay of a frame *older* than
+          the last value before the restart can dip the total once (a small
+          drop that HA statistics do not count as a reset; the next live
+          frame corrects it), the same trade-off as #334/#344.
+        - "poll": ``Undecided(prefer_poll=True)``, see :class:`Undecided`.
+          After its fallback the stored record is "push", which later
+          restarts keep.
+
+        Once per dialect (a dialect change allows it again). HA-primary mode
+        with push only; a source that is already latched stays.
         """
         state = self._counter_source
-        if self._combined and not isinstance(state, Latched):
+        if (
+            not self._combined
+            or self._counter_source_restored
+            or isinstance(state, Latched)
+        ):
+            return AcquisitionTransition(health=self._health)
+        self._counter_source_restored = True
+        if source == "push":
             self._counter_source = Latched(
-                source=source, final=final, polls=state.polls, live_seen=state.live_seen
+                source="push", final=final, polls=state.polls, live_seen=state.live_seen
             )
+        else:
+            self._counter_source = replace(state, prefer_poll=True)
+        return AcquisitionTransition(health=self._health)
+        self._counter_source_restored = True
+        if source == "push" and final:
+            self._counter_source = Latched(
+                source="push", final=True, polls=state.polls, live_seen=state.live_seen
+            )
+        elif source == "push":
+            self._counter_source = replace(state, candidate="push")
+        else:
+            self._counter_source = replace(state, prefer_poll=True)
         return AcquisitionTransition(health=self._health)
 
     @property
@@ -453,6 +511,7 @@ class AcquisitionHealthStateMachine:
         self._last_energy_frame = None
         self._pending_push_status = None
         self._counter_source = Undecided()
+        self._counter_source_restored = False
         self._reused_subtypes = frozenset()
         self._energy_counter_guard = None
         self._energy_flags_stale = False
@@ -518,30 +577,38 @@ class AcquisitionHealthStateMachine:
         status_received_at: datetime | None = None,
         probe_outcomes: Mapping[int, ProbeOutcome] | None = None,
         reused_subtypes: frozenset[int] = frozenset(),
+        poll_started_at: float | None = None,
     ) -> AcquisitionTransition:
         """Complete a poll cycle: update Repair state and build the snapshot.
 
         ``status_received_at`` is the wall-clock time the status query
         answered; None when the poll fell back to the cached status.
+        ``poll_started_at`` is the monotonic time the poll started (just
+        before its status query), on the same clock as ``on_push_status``'s
+        ``now``.
 
-        In HA-primary mode with push (#314), a 0x01 push that arrived after
-        the poll's status answer (or during a poll that fell back to the
-        cache) is newer than the poll's status. The pushed status then wins,
-        and the status time stays at the push time, so it never moves to a
-        time that shows older data. This poll's optional frames (e.g. 0x05
-        Silent) are then older than that status, so they are reconciled with
-        it as on the push path (``retained_subtypes``).
+        In HA-primary mode with push (#314 decision, #347), a 0x01 push that
+        arrived at or after the poll start (or during a poll that fell back to
+        the cache) wins over the poll's status: the poll's reply can show the
+        state from before the push. A push before the poll start loses. The
+        order uses the monotonic clock, so a wall-clock jump cannot change
+        it. When the push wins, the status time stays at the push time, and
+        this poll's optional frames (e.g. 0x05 Silent) are reconciled with
+        the pushed status as on the push path (``retained_subtypes``). Without
+        ``poll_started_at`` only a cache-fallback poll lets the push win.
         """
         regular = self._regular_polling
         adapter = get_adapter(sn8)
         self._reused_subtypes = frozenset(reused_subtypes)
         combined = self._combined
+        source_logs: tuple[tuple[int, str], ...] = ()
         if combined and probe_outcomes is not None:
-            self._resolve_counter_source(adapter, probe_outcomes)
+            source_logs = self._resolve_counter_source(adapter, probe_outcomes)
         pending = self._pending_push_status if combined else None
         self._pending_push_status = None
         pushed_status_won = pending is not None and (
-            status_received_at is None or pending[1] > status_received_at
+            status_received_at is None
+            or (poll_started_at is not None and pending[2] >= poll_started_at)
         )
         if pending is not None and pushed_status_won:
             status = pending[0]
@@ -594,6 +661,7 @@ class AcquisitionHealthStateMachine:
             state=state,
             publish_state=True,
             repair_action=repair_action,
+            log_events=source_logs,
         )
 
     def _advance_offline_repair(self) -> RepairAction | None:
@@ -741,7 +809,7 @@ class AcquisitionHealthStateMachine:
         if self._combined and received_at is not None:
             # A poll that is running now must not overwrite this newer
             # status with its older answer (#314, ``on_poll_complete``).
-            self._pending_push_status = (decoded_status, received_at)
+            self._pending_push_status = (decoded_status, received_at, now)
         raw_frames = dict(cached_state.raw_frames)
         if decoded_status.raw_body:
             raw_frames[0x01] = bytes(decoded_status.raw_body)

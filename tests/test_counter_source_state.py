@@ -82,3 +82,39 @@ def test_the_states_are_immutable() -> None:
         Undecided().polls = 1  # type: ignore[misc]
     with pytest.raises(dataclasses.FrozenInstanceError):
         Latched(source="poll").source = "push"  # type: ignore[misc]
+
+
+# -- a stored "poll" is a preference (#347) ------------------------------------------
+
+
+def test_a_preferred_poll_latches_when_the_polled_source_is_confirmed() -> None:
+    state = resolve_counter_source(Undecided(prefer_poll=True), "poll", final=True)
+    assert state == Latched(source="poll", final=True)
+
+
+def test_a_preferred_poll_falls_back_to_a_final_push_at_once() -> None:
+    state = resolve_counter_source(Undecided(prefer_poll=True), "push", final=True)
+    assert state == Latched(source="push", final=True)
+
+
+def test_a_preferred_poll_waits_on_a_push_that_is_not_final() -> None:
+    state: Undecided | Latched = observe_live_energy(Undecided(prefer_poll=True))
+    assert state == Undecided(live_seen=True, prefer_poll=True)  # no latch on live
+    for polls in range(1, UNDECIDED_POLLS_BEFORE_PUSH):
+        state = resolve_counter_source(state, "push", final=False)
+        assert state == Undecided(
+            candidate="undecided", polls=polls, live_seen=True, prefer_poll=True
+        )
+        state = observe_live_energy(state)
+        assert isinstance(state, Undecided)
+    state = resolve_counter_source(state, "push", final=False)
+    assert state == Latched(
+        source="push", final=False, polls=UNDECIDED_POLLS_BEFORE_PUSH, live_seen=True
+    )
+
+
+def test_a_preferred_poll_without_live_frames_keeps_waiting() -> None:
+    state: Undecided | Latched = Undecided(prefer_poll=True)
+    for _ in range(UNDECIDED_POLLS_BEFORE_PUSH + 2):
+        state = resolve_counter_source(state, "push", final=False)
+    assert isinstance(state, Undecided)

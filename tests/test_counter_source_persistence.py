@@ -11,10 +11,12 @@ of the operation mode clears it. Phone app mode never stores it.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -156,33 +158,150 @@ async def test_a_confirmed_0x10_is_stored_as_poll(hass: HomeAssistant) -> None:
     assert entry.data[CONF_COUNTER_SOURCE] == _record("poll", True)
 
 
-async def test_a_restart_keeps_the_stored_push_source(hass: HomeAssistant) -> None:
-    """The stored "push" stays when 0x10 answers after the restart: no switch."""
+def _retained(coordinator: ILetComfortCoordinator, kwh: int, thermal: int) -> None:
+    coordinator._apply_push_energy(_energy(kwh, thermal), retain=True)
+
+
+async def test_a_stored_push_stays_push_when_0x10_answers_after_the_restart(
+    hass: HomeAssistant,
+) -> None:
+    """(a) The review repro: push starts only after the first poll, which confirms 0x10.
+
+    Before the restart the unit's 0x10 was not asked and a live 0x04 latched
+    "push" (7000). After the restart the first poll confirms 0x10 (6463):
+    the totals must not switch to 0x10.
+    """
     coordinator, _, entry = _coordinator(hass, NORDIS, stored=_record("push", False))
-    seen = [_counters(await _refresh(coordinator))]
-    coordinator._apply_push_energy(_energy(7000, 30000))
+    seen = [_counters(await _refresh(coordinator))]  # 0x10 confirmed
+    _retained(coordinator, 7000, 30000)  # the replay on subscribe: the latest frame
+    seen.append(_counters(coordinator.data))
+    seen.append(_counters(await _refresh(coordinator)))
+    coordinator._apply_push_energy(_energy(7001, 30001))  # live
     seen.append(_counters(coordinator.data))
     seen.append(_counters(await _refresh(coordinator)))
 
+    assert seen == [(None, None), (7000, 30000), (7000, 30000)] + [(7001, 30001)] * 2
+    assert NORDIS_0x10_COUNTERS not in seen
     assert coordinator.health_machine.counter_source_state == Latched(
         source="push", final=False, live_seen=True
     )
-    # The confirmed 0x10 counters are never published.
-    assert seen == [(None, None), (7000, 30000), (7000, 30000)]
     assert entry.data[CONF_COUNTER_SOURCE] == _record("push", False)
 
 
-async def test_a_restart_keeps_the_stored_poll_source(hass: HomeAssistant) -> None:
-    """The stored "poll" stays when 0x10 is not asked after the restart."""
-    coordinator, client, _ = _coordinator(hass, NORDIS, stored=_record("poll", True))
-    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
-    await _refresh(coordinator)
-    coordinator._apply_push_energy(_energy(7000, 30000))
+async def test_an_older_replay_after_a_restart_can_dip_the_total_once(
+    hass: HomeAssistant,
+) -> None:
+    """(c) Accepted risk: a replay older than the last value before the restart.
 
+    Before the restart HA showed 7000. The broker replays an older 6990
+    frame: the new session has no earlier value, so it publishes once; the
+    #334 guard keeps it from going lower in the session, and the next live
+    frame corrects it.
+    """
+    coordinator, client, _ = _coordinator(hass, NORDIS, stored=_record("push", False))
+    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    seen = [_counters(await _refresh(coordinator))]
+    _retained(coordinator, 6990, 29990)
+    seen.append(_counters(coordinator.data))
+    _retained(coordinator, 6980, 29980)  # an even older replay is guarded
+    seen.append(_counters(coordinator.data))
+    coordinator._apply_push_energy(_energy(7001, 30001))  # live
+    seen.append(_counters(coordinator.data))
+
+    assert seen == [(None, None), (6990, 29990), (6990, 29990), (7001, 30001)]
+
+
+async def test_a_stored_push_is_kept_after_a_poll_fallback_on_the_next_restart(
+    hass: HomeAssistant,
+) -> None:
+    """After poll -> push, a later restart keeps push even if 0x10 answers again."""
+    first, _, entry = _coordinator(hass, HYUNDAI, stored=_record("poll", True), uid="1")
+    await _refresh(first)
+    assert entry.data[CONF_COUNTER_SOURCE] == _record("push", True)
+
+    second, _, _ = _coordinator(
+        hass, NORDIS, stored=entry.data[CONF_COUNTER_SOURCE], uid="2"
+    )
+    state = await _refresh(second)  # 0x10 confirmed now
+
+    assert _counters(state) == (None, None)
+    assert second.health_machine.counter_source_state == Latched(
+        source="push", final=True
+    )
+
+
+async def test_a_stored_final_push_publishes_a_replay_at_once(hass: HomeAssistant) -> None:
+    """(b) A final "push" latches on restore and publishes the replay."""
+    coordinator, client, _ = _coordinator(hass, NORDIS, stored=_record("push", True))
+    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    seen = [_counters(await _refresh(coordinator))]
+    _retained(coordinator, 7000, 30000)
+    seen.append(_counters(coordinator.data))
+
+    assert seen == [(None, None), (7000, 30000)]
+    assert coordinator.health_machine.counter_source_state == Latched(
+        source="push", final=True
+    )
+
+
+async def test_a_stored_poll_latches_when_0x10_is_confirmed(hass: HomeAssistant) -> None:
+    """(c)"""
+    coordinator, _, entry = _coordinator(hass, NORDIS, stored=_record("poll", True))
+    _retained(coordinator, 7000, 30000)  # before the poll: no cached state yet
+    state = await _refresh(coordinator)
+    coordinator._apply_push_energy(_energy(7001, 30001))
+
+    assert _counters(state) == NORDIS_0x10_COUNTERS
+    assert _counters(coordinator.data) == NORDIS_0x10_COUNTERS
     assert coordinator.health_machine.counter_source_state == Latched(
         source="poll", final=True, live_seen=True
     )
-    assert _counters(coordinator.data) == (None, None)  # never the 0x04 counters
+    assert entry.data[CONF_COUNTER_SOURCE] == _record("poll", True)
+
+
+async def test_a_stored_poll_falls_back_to_push_when_0x10_is_rejected(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """(d) The stored "poll" cannot deliver: the normal decision ("push")."""
+    coordinator, _, entry = _coordinator(hass, HYUNDAI, stored=_record("poll", True))
+    with caplog.at_level(logging.INFO, logger="custom_components.iletcomfort"):
+        await _refresh(coordinator)
+        await _refresh(coordinator)
+    _retained(coordinator, 14154, 32267)
+
+    assert _counters(coordinator.data) == (14154, 32267)
+    assert coordinator.health_machine.counter_source_state == Latched(
+        source="push", final=True
+    )
+    assert entry.data[CONF_COUNTER_SOURCE] == _record("push", True)
+    lines = [
+        r for r in caplog.records
+        if "stored counter source poll cannot deliver this session" in r.getMessage()
+    ]
+    assert len(lines) == 1 and lines[0].levelno == logging.INFO
+
+
+async def test_a_stored_poll_falls_back_after_three_polls_without_0x10(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """(e) 0x10 is not asked (no template) while live 0x04 frames arrive."""
+    coordinator, client, entry = _coordinator(hass, NORDIS, stored=_record("poll", True))
+    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    seen = [_counters(await _refresh(coordinator))]
+    coordinator._apply_push_energy(_energy(7000, 30000))  # live
+    seen.append(_counters(coordinator.data))
+    with caplog.at_level(logging.INFO, logger="custom_components.iletcomfort"):
+        for _ in range(2):
+            seen.append(_counters(await _refresh(coordinator)))
+
+    # No 0x04 counters while the stored "poll" waits; "push" on the third poll.
+    assert seen == [(None, None), (None, None), (None, None), (7000, 30000)]
+    assert coordinator.health_machine.counter_source_state == Latched(
+        source="push", final=False, polls=3, live_seen=True
+    )
+    assert entry.data[CONF_COUNTER_SOURCE] == _record("push", False)
+    assert "stored counter source poll cannot deliver this session" in caplog.text
+    client.query_atw_unit_params.assert_not_called()
 
 
 async def test_a_dialect_change_clears_the_stored_source(hass: HomeAssistant) -> None:
@@ -211,11 +330,13 @@ async def test_a_stored_source_is_restored_when_the_model_code_arrives_late(
     coordinator, client, entry = _coordinator(
         hass, NORDIS, stored=_record("push", False), sn8=None
     )
+    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     await _refresh(coordinator)
     meta = {"applianceCode": APPLIANCE_CODE, "sn8": ATW_SN8}
     client.list_appliances.return_value = [meta]
     await _refresh(coordinator)
 
+    # The stored "push" latches once the model code is known.
     assert coordinator.health_machine.counter_source_state == Latched(
         source="push", final=False
     )

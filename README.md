@@ -178,11 +178,17 @@ Control does not change.
 
 - **One source for the energy counters.** For each session, HA uses one source
   for **Total Energy** and **Total Thermal Energy**: the polled `0x10` values if
-  the unit answers that query, else the pushed values. HA keeps the selected
-  source, also after a restart or a reload, so the counters never jump between
-  two sources. To make HA select the source again, turn **Also receive MQTT
-  push** off and on again (each change reloads the integration). A change of
-  the operation mode or of the unit model also starts a new selection.
+  the unit answers that query, else the pushed values. The source does not
+  change during a session, so the counters never jump between two sources. HA
+  also remembers the source across a restart or a reload. A remembered push
+  source is always used again. A remembered `0x10` source is used again while
+  the unit answers `0x10`; if it does not (for example the query is now
+  rejected), HA changes to push one time and then keeps push. After a restart
+  the counter can drop a little one time if the broker replays an older frame;
+  the next live frame corrects it. To make HA forget the source,
+  turn **Also receive MQTT push** off and on again (each change reloads the
+  integration). A change of the operation mode or of the unit model also
+  clears it.
 - **A replayed old frame cannot lower a counter.** The MQTT broker can send an
   old frame again (a retained message). If that frame has a lower counter, HA
   keeps the current value. A live frame always applies, so a real meter reset

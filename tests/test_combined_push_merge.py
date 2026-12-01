@@ -35,7 +35,10 @@ from custom_components.iletcomfort.const import (
     REGION_US,
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
-from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
+from custom_components.iletcomfort.health import (
+    UNDECIDED_POLLS_BEFORE_PUSH,
+    AcquisitionHealthStateMachine,
+)
 from custom_components.iletcomfort.protocols import (
     HeatPumpState,
     ProbeOutcome,
@@ -83,6 +86,16 @@ def _status(raw: bytes) -> ITSStatus:
     return get_adapter(ATW_SN8).decode_status(ITSStatus(raw_body=raw))
 
 
+def _mono(at: datetime) -> float:
+    """The monotonic clock of these tests: seconds since ``_T0``."""
+    return (at - _T0).total_seconds()
+
+
+# A poll starts this long before its status reply (#347: a pending push is
+# compared with the poll start).
+_POLL_DURATION = 0.5
+
+
 def _poll(
     sm: AcquisitionHealthStateMachine,
     case_id: str,
@@ -98,7 +111,8 @@ def _poll(
     """Complete one poll. ``unit_params`` is the 0x10 session probe outcome.
 
     By default a poll with a 0x10 frame has a confirmed probe and one without
-    a rejected probe, as the coordinator reports them.
+    a rejected probe, as the coordinator reports them. The poll starts
+    ``_POLL_DURATION`` before its status reply ``received_at``.
     """
     frames = _CORPUS[case_id]["frames"]
     status = _status(status_raw if status_raw is not None else _frame(case_id, "0x01"))
@@ -119,6 +133,9 @@ def _poll(
         status_received_at=received_at,
         probe_outcomes={0x10: unit_params},
         reused_subtypes=frozenset({0x10, 0x0A}) if reused else frozenset(),
+        poll_started_at=(
+            _mono(received_at) - _POLL_DURATION if received_at is not None else None
+        ),
     )
     assert transition.state is not None
     return transition.state
@@ -138,7 +155,8 @@ def _push_status(
     sm: AcquisitionHealthStateMachine, cached: HeatPumpState, raw: bytes, at: datetime
 ) -> HeatPumpState:
     transition, _ = sm.on_push_status(
-        ITSStatus(raw_body=raw), sn8=ATW_SN8, now=0.0, cached_state=cached, received_at=at
+        ITSStatus(raw_body=raw), sn8=ATW_SN8, now=_mono(at), cached_state=cached,
+        received_at=at,
     )
     assert transition.state is not None
     return transition.state
@@ -1068,6 +1086,7 @@ def test_a_winning_pushed_0x01_reconciles_silent_with_the_polled_0x05() -> None:
             raw_frames=dict(frames),
             status_received_at=at,
             probe_outcomes={0x10: ProbeOutcome(supported=False, requested=False)},
+            poll_started_at=_mono(at) - _POLL_DURATION,
         )
         assert transition.state is not None
         return transition.state
@@ -1262,3 +1281,320 @@ def test_plain_ha_primary_machine_never_takes_0x04_counters() -> None:
 
     assert _counters(state) == (None, None)
     assert sm.merge_snapshot.counter_source is None
+
+
+# -- #347: a pending push is compared with the poll start (#314 decision) -----------
+
+
+def _poll_from(
+    sm: AcquisitionHealthStateMachine, *, started: float, answered: datetime
+) -> HeatPumpState:
+    transition = sm.on_poll_complete(
+        sn8=ATW_SN8,
+        status=_status(_frame(HYUNDAI, "0x01")),
+        sensors=ITSSensors(raw_body=_HYUNDAI_0x02),
+        raw_frames={0x01: _frame(HYUNDAI, "0x01"), 0x02: _HYUNDAI_0x02},
+        status_received_at=answered,
+        probe_outcomes={0x10: ProbeOutcome(supported=False, requested=True)},
+        poll_started_at=started,
+    )
+    assert transition.state is not None
+    return transition.state
+
+
+def _push_off(
+    sm: AcquisitionHealthStateMachine, cached: HeatPumpState, *, mono: float, at: datetime
+) -> None:
+    transition, _ = sm.on_push_status(
+        ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))),
+        sn8=ATW_SN8, now=mono, cached_state=cached, received_at=at,
+    )
+    assert transition.state is not None
+
+
+def test_a_push_after_the_poll_start_and_before_its_status_reply_wins() -> None:
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    # The next poll starts at 100.0 and its status reply comes at 103.0; the
+    # push arrives at 101.0, between the two.
+    _push_off(sm, state, mono=101.0, at=_T0 + timedelta(seconds=101))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=103))
+
+    assert state.status.mode_name == "Off"
+    assert state.status_source == "push"
+    assert state.status_received_at == _T0 + timedelta(seconds=101)
+
+
+def test_a_push_before_the_poll_start_loses() -> None:
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    _push_off(sm, state, mono=99.0, at=_T0 + timedelta(seconds=99))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=103))
+
+    assert state.status.mode_name == "Heat"
+    assert state.status_source == "poll"
+    assert state.status_received_at == _T0 + timedelta(seconds=103)
+
+
+def test_a_push_at_the_poll_start_instant_wins() -> None:
+    """A tie (a frozen monotonic clock): the push can be newer than the reply."""
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    _push_off(sm, state, mono=100.0, at=_T0 + timedelta(seconds=100))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=100))
+
+    assert state.status_source == "push"
+
+
+def test_the_wall_clock_does_not_decide_the_order() -> None:
+    """A wall clock that jumps back (NTP) must not change the monotonic order."""
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    # The push arrives after the poll start, but its wall time reads earlier
+    # than the reply because the wall clock went back in between.
+    _push_off(sm, state, mono=101.0, at=_T0 + timedelta(seconds=200))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=150))
+    assert state.status_source == "push"
+
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    _push_off(sm, state, mono=99.0, at=_T0 + timedelta(seconds=200))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=150))
+    assert state.status_source == "poll"
+
+
+async def test_coordinator_poll_wins_over_a_push_from_before_the_poll(
+    hass: HomeAssistant,
+) -> None:
+    """A push between polls is older than the next poll's start: the poll wins."""
+    coordinator, client = _make_coordinator(hass, OPERATION_MODE_HA_PRIMARY, "before-poll")
+    client.query_status.return_value = _status(_frame(HYUNDAI, "0x01"))
+    client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
+    await _refresh(coordinator)
+    coordinator._apply_push_status(ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))))
+    assert coordinator.data.status.mode_name == "Off"
+
+    state = await _refresh(coordinator)
+
+    assert state.status.mode_name == "Heat"
+    assert state.status_source == "poll"
+
+
+# -- #347: stored counter source restored after random restarts ---------------------
+
+
+def _restart_sessions(
+    seed: int, *, realistic_broker: bool = False
+) -> list[list[tuple[str, float | None, float | None]]]:
+    """Drive several sessions of one unit; each restarts from the stored record.
+
+    The record follows the coordinator: it holds the latched source after
+    each step and is restored before each poll (the machine applies it once).
+    The unit's 0x10 support can change between sessions (a cloud or firmware
+    change), and the 0x02 template rate is random per session, including
+    never (0x10 never asked). Each session starts with a retained replay on
+    subscribe. With ``realistic_broker`` a retained replay is the latest
+    frame the unit sent; otherwise it is any earlier frame. Returns the
+    published counters of each session.
+    """
+    from custom_components.iletcomfort.health import Latched
+
+    rng = random.Random(seed)
+    supports_0x10 = rng.random() < 0.5
+    below_0x10 = rng.random() < 0.5
+    live_kwh = (5000 if below_0x10 else 7000) + rng.randrange(100)
+    live_thermal = (20000 if below_0x10 else 30000) + rng.randrange(100)
+    history = [(live_kwh - rng.randrange(1, 50), live_thermal - rng.randrange(1, 50))]
+    stored: tuple[str, bool] | None = None
+    sessions: list[list[tuple[str, float | None, float | None]]] = []
+    at = _T0
+    for _ in range(4):
+        if rng.random() < 0.25:
+            supports_0x10 = not supports_0x10
+        sm = _machine()
+        probe: bool | None = None
+        template_rate = rng.choice((0.0, 0.3, 0.7, 1.0))
+        published: list[tuple[str, float | None, float | None]] = []
+
+        def remember() -> None:
+            nonlocal stored
+            state = sm.counter_source_state
+            if isinstance(state, Latched):
+                stored = (state.source, state.final)
+
+        def poll() -> HeatPumpState:
+            nonlocal probe
+            if stored is not None:
+                sm.on_counter_source_restored(
+                    "poll" if stored[0] == "poll" else "push", final=stored[1]
+                )
+            requested = rng.random() < template_rate
+            if requested and probe is None and rng.random() < 0.6:
+                probe = supports_0x10
+            reused = probe is True and not requested
+            return _poll(
+                sm, NORDIS, received_at=None if rng.random() < 0.2 else at,
+                with_0x10=probe is True,
+                unit_params=ProbeOutcome(supported=probe, requested=requested),
+                unit_params_frame=(
+                    mask_atw_unit_params_serial(_frame(NORDIS, "0x10")) if reused else None
+                ),
+                reused=reused,
+            )
+
+        state = poll()
+        remember()
+        published.append(("poll", *_counters(state)))
+        kwh, thermal = history[-1] if realistic_broker else rng.choice(history)
+        state = _push_retained(
+            sm, state, _energy_frame(total_kwh=kwh, thermal_kwh=thermal, flags=0, outdoor=2)
+        )
+        remember()
+        published.append(("retained", *_counters(state)))
+        for _ in range(30):
+            at += timedelta(seconds=rng.randrange(1, 60))
+            action = rng.choice(("poll", "live", "retained", "status"))
+            if action == "poll":
+                state = poll()
+            elif action == "live":
+                live_kwh += rng.randrange(0, 3)
+                live_thermal += rng.randrange(0, 5)
+                history.append((live_kwh, live_thermal))
+                state = _push_energy(
+                    sm, state,
+                    _energy_frame(
+                        total_kwh=live_kwh, thermal_kwh=live_thermal, flags=0, outdoor=2
+                    ),
+                    at,
+                )
+            elif action == "retained":
+                kwh, thermal = history[-1] if realistic_broker else rng.choice(history)
+                state = _push_retained(
+                    sm, state,
+                    _energy_frame(total_kwh=kwh, thermal_kwh=thermal, flags=0, outdoor=2),
+                )
+            else:
+                state = _push_status(sm, state, _frame(NORDIS, "0x01"), at)
+            remember()
+            published.append((action, *_counters(state)))
+        sessions.append(published)
+    return sessions
+
+
+def _counters_appear(published: list[tuple[str, float | None, float | None]]) -> bool:
+    """True when a stored record never hides the counters for a whole session.
+
+    After a live 0x04 frame and four more polls, a source has latched under
+    every rule (an undecided probe takes "push" after three polls), so the
+    last published counters are known.
+    """
+    actions = [step[0] for step in published]
+    if "live" not in actions:
+        return True
+    after_live = actions[actions.index("live"):]
+    if after_live.count("poll") < UNDECIDED_POLLS_BEFORE_PUSH + 1:
+        return True
+    return published[-1][1] is not None
+
+
+def _sources(published: list[tuple[str, float | None, float | None]]) -> list[str]:
+    """The source of each published counter pair, in order (see ``_one_source``)."""
+    return [
+        "poll" if (kwh, thermal) == _0x10_COUNTERS else "push"
+        for _, kwh, thermal in published
+        if kwh is not None or thermal is not None
+    ]
+
+
+def _at_most_one_poll_to_push_change(sources: list[str]) -> bool:
+    """True when the sources change at most once, and only from poll to push."""
+    changes = [(a, b) for a, b in zip(sources, sources[1:]) if a != b]
+    return changes in ([], [("poll", "push")])
+
+
+def _per_source_never_lower(published: list[tuple[str, float | None, float | None]]) -> bool:
+    """True when the known values of each source never decrease, in order."""
+    for source in ("poll", "push"):
+        for index in (1, 2):
+            values = [
+                step[index]
+                for step, tag in zip(
+                    [step for step in published if step[1] is not None or step[2] is not None],
+                    _sources(published),
+                )
+                if tag == source and step[index] is not None
+            ]
+            if values != sorted(values):
+                return False
+    return True
+
+
+def test_restored_sources_never_lower_or_switch_counters_within_a_session() -> None:
+    """(f) Random restarts with stored records: each session is monotonic, one source."""
+    failing = [
+        seed
+        for seed in range(300)
+        for broker in (False, True)
+        if not all(
+            _monotonic(session) and _one_source(session) and _counters_appear(session)
+            for session in _restart_sessions(seed, realistic_broker=broker)
+        )
+    ]
+    assert failing == []
+
+
+def test_the_source_changes_at_most_once_across_restarts_poll_to_push() -> None:
+    """Across sessions only the single poll->push fallback may change the source."""
+    failing = [
+        seed
+        for seed in range(300)
+        for broker in (False, True)
+        if not _at_most_one_poll_to_push_change(
+            _sources(
+                [
+                    step
+                    for session in _restart_sessions(seed, realistic_broker=broker)
+                    for step in session
+                ]
+            )
+        )
+    ]
+    assert failing == []
+
+
+def test_a_realistic_broker_never_lowers_a_counter_across_restarts() -> None:
+    """A retained replay is the latest frame: each source only rises across sessions.
+
+    The one poll->push fallback can start the push values below the earlier
+    0x10 values (two different meters); per source the values never drop.
+    """
+    failing = [
+        seed
+        for seed in range(300)
+        if not _per_source_never_lower(
+            [
+                step
+                for session in _restart_sessions(seed, realistic_broker=True)
+                for step in session
+            ]
+        )
+    ]
+    assert failing == []
+
+
+def test_the_restart_sessions_exercise_every_stored_record() -> None:
+    """The property test above restores each kind of stored record."""
+    from custom_components.iletcomfort.health import Latched
+
+    kinds: set[tuple[str, bool]] = set()
+    original = AcquisitionHealthStateMachine.on_counter_source_restored
+
+    def spy(self, source, *, final):  # type: ignore[no-untyped-def]
+        if not isinstance(self.counter_source_state, Latched):
+            kinds.add((source, final))
+        return original(self, source, final=final)
+
+    with patch.object(AcquisitionHealthStateMachine, "on_counter_source_restored", spy):
+        for seed in range(300):
+            _restart_sessions(seed)
+    assert kinds == {("poll", True), ("push", True), ("push", False)}

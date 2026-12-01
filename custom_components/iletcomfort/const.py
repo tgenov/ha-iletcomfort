@@ -31,7 +31,9 @@ DEFAULT_SCAN_INTERVAL = 60
 CONF_KJRH120L_ZONE1_CAPABLE = "kjrh120l_zone1_capable"
 
 # HA-primary mode with MQTT push (#314, #347): the latched session energy
-# counter source, kept across restarts so a restart cannot switch the source
+# counter source, kept across restarts (a stored "push" is kept; a stored
+# "poll" falls back to "push" once when 0x10 cannot deliver, see
+# health.on_counter_source_restored) so a restart does not switch the source
 # and lower a TOTAL_INCREASING counter. A dict {"source": "poll" | "push",
 # "final": bool, "dialect": <dialect label>}. Cleared on a dialect change and
 # when the operation mode or the HA-primary push option changes.

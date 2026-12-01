@@ -173,9 +173,14 @@ user to do hard work — re-read the whole thread and check the new signal again
     (`regular_polling`, `counter_source`, `reused_subtypes`, `energy_flags_stale`) through
     `build_snapshot` to `apply_overlays`. The `0x04` state (merged frame and literal
     `raw_frames[0x04]`) is kept across polls. A push `0x01` between polls re-applies the whole
-    retained `0x10` frame (at most one poll old). A pushed `0x01` that is newer than the poll's
-    status answer (or arrives during a cache-fallback poll) wins in `on_poll_complete`, the status
-    time never moves back, and the polled `0x05` is reconciled with its Silent bit.
+    retained `0x10` frame (at most one poll old). **Order (#314 decision, #347):** `_poll` records
+    the poll start on the monotonic clock (`time.monotonic()`, just before the status query) and
+    passes it as `on_poll_complete(poll_started_at=…)`; a pushed `0x01` whose monotonic receive
+    time (`on_push_status(now=…)`) is at or after that start (a tie counts as after), or that arrives
+    during a cache-fallback poll, wins over the poll's status, because the reply can show the state
+    from before the push. A push before the poll start loses. The wall clock is not compared, so an
+    NTP jump cannot change the order. When the push wins, the status time stays at the push time
+    and the polled `0x05` is reconciled with its Silent bit.
   - **Counter source, one per unit and session:** `counter_source_candidate(probe_outcomes)` (ATW:
     `atw_counter_source_candidate`, from this poll's `0x10` `ProbeOutcome`) proposes, and the
     health machine latches until a dialect change (and keeps it across restarts, see "Persisted
@@ -203,17 +208,34 @@ user to do hard work — re-read the whole thread and check the new signal again
     per appliance in `entry.data[CONF_COUNTER_SOURCE]` (`{"source", "final", "dialect"}`, the
     dialect is `protocols.dialect_label(sn8)`), written only on a change (the update listener does
     not reload on a data-only change, as for `CONF_KJRH120L_ZONE1_CAPABLE`). Each poll, after
-    `on_profile_check`, `_restore_counter_source` restores it with
-    `health.on_counter_source_restored` as `Latched` (final as stored), so a restart cannot switch
-    the source and lower a counter. While `sn8` is unknown (STANDARD default) nothing is restored
+    `on_profile_check`, `_restore_counter_source` passes it to
+    `health.on_counter_source_restored` (applied once per dialect). **Rule (maintainer
+    decision): across restarts the source changes at most once, `poll` → `push`, and only when
+    `poll` cannot deliver:**
+    - `push` (final or not) → `Latched("push", final as stored)`. A `0x10` confirmed later (also
+      on the first poll after the restart, before push starts) never switches it. The retained
+      `0x04` replay on subscribe publishes at once; the #334 guard applies within the session.
+      **Accepted risk:** if the broker replays a frame *older* than the last value before the
+      restart, the total can dip once (a small drop, under 10 %, that HA statistics do not count
+      as a reset); the next live frame corrects it. Same trade-off as #334/#344. Pinned by
+      `test_an_older_replay_after_a_restart_can_dip_the_total_once`.
+    - `poll` → `Undecided(prefer_poll=True)`: `poll` latches as soon as `0x10` is confirmed; no
+      `0x04` counters apply while it waits (a non-final `push` candidate counts as undecided and a
+      live frame does not latch). A rejected `0x10`, or `UNDECIDED_POLLS_BEFORE_PUSH` (3) polls
+      without a confirmed `0x10` while live `0x04` frames arrive, fall back to `push` with one INFO
+      line ("The stored counter source poll cannot deliver this session; using push") and the
+      record is updated; later restarts keep that `push` (rule above). The stored record never
+      leaves the counters unknown for a whole run.
+
+    While `sn8` is unknown (STANDARD default) nothing is restored
     or cleared; a known `sn8` of another dialect, or a record that is not valid, clears it. Setup
     clears it when the entry is not in combined mode (phone app mode, push option off, kill
     switch), so turning the push option off and on (each reloads) or changing the operation mode
     resets it; that is the user's reset. Phone app mode and plain HA-primary mode never store it.
-    **Decision:** a stored `push` stays `push` when `0x10` starts to work later (one source, no
-    drop), and a stored `poll` stays `poll` when `0x10` stops working (the counters then read
-    unknown, never another source's value). A restored `push` publishes the retained `0x04`
-    replay on subscribe at once (the guard still applies), as a rejected `0x10` already did.
+    Pinned by `tests/test_counter_source_persistence.py` and the random-restart property tests in
+    `tests/test_combined_push_merge.py`: within each session never lower, one source, counters
+    appear; across sessions at most one `poll` → `push` change; with a realistic broker (a
+    retained replay is the latest frame) each source never drops across restarts either.
   - **Reused frames:** when `0x10` is confirmed and a poll does not ask for it (its `0x02` was not a
     template), the coordinator reuses the last (serial-masked) `0x10` and `0x0A` frames as
     `reused_subtypes`, in HA-primary mode only (with or without push): counters (and run hours) only, never live

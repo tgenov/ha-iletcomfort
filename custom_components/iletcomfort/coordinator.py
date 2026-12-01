@@ -717,6 +717,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         cached: HeatPumpState | None = self.data
         sn8 = self.sn8
 
+        # The poll start on the monotonic clock (#314 decision, #347): a 0x01
+        # push that arrives from now on wins over this poll's status reply,
+        # which can show the state from before the push.
+        poll_started_at = time.monotonic()
         try:
             status: ITSStatus = await self.hass.async_add_executor_job(
                 self.client.query_status, self.appliance_code, sn8,
@@ -854,6 +858,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             status_received_at=status_received_at,
             probe_outcomes=self._probe_outcomes(),
             reused_subtypes=frozenset(reused_subtypes),
+            poll_started_at=poll_started_at,
         )
         self._apply_transition(transition, publish=False)
         self._store_counter_source()
