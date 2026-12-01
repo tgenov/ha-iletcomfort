@@ -146,6 +146,10 @@ phone app connected** mode, and in **HA is the primary client** mode when
 | **Heating Active** (diagnostic binary sensor) | The unit is in heating operation now. On one unit (#129) it came on a few minutes after Zone-1 power, together with the rise in power use, and went off with Zone-1 power. It is not proven to be the compressor, so it does not change **Compressor Running** or the climate entity. Unknown until the first energy frame arrives. Exists only when push is on. |
 | **Last Energy Update** (diagnostic) | When the last energy frame arrived. Exists only when push is on. |
 
+After an MQTT outage of more than 60 seconds, in both modes, **IBH Running**,
+**DHW Active** and **Heating Active** show unknown until the next live energy
+frame. A flag can change while the link is down, and an old "on" would be wrong.
+
 **Fault codes.** **Error Code** and **Error** show the fault code from the
 status frame (for example `69` = panel `E8`, water flow fault). In phone app
 mode the value changes only when a status frame arrives. On one unit (#129) a

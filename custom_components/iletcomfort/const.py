@@ -91,3 +91,9 @@ MQTT_KEEPALIVE = 60
 # 15 minutes. Captures also show occasional missed cycles, so require three
 # missed cycles before treating an otherwise-connected push channel as stale.
 MQTT_STATUS_STALE_AFTER = 45 * 60
+# How long the MQTT link may be down before the push-only data counts as
+# missed (#315, #368). HA-primary mode with push: the push-only entities go
+# unavailable after it. Both push modes: after a longer outage the 0x04
+# status flags read unknown until the next live 0x04 frame. Reconnects of
+# about 2 s (rc=7, seen on #129) must not flap them.
+PUSH_OUTAGE_GRACE_SECONDS = 60
