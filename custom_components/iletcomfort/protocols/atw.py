@@ -114,19 +114,6 @@ _ATW_PLACEHOLDER_SENSORS_BODY = (
     + b"\x00"
     + b"\x03\x1e\x00\x00\x00\x00" * 6
 )
-_ATW_PLACEHOLDER_SENSOR_FIELDS = {
-    "tf_temp": None,
-    "tp_temp": None,
-    "t3_temp": None,
-    "t4_temp": None,
-    "t2_temp": None,
-    "t2b_temp": None,
-    "twin_temp": None,
-    "twout_temp": None,
-    "t1_temp": None,
-    "odu_current": None,
-    "odu_voltage": None,
-}
 _ATW_TEMPLATE_GROUP_LEN = 6
 _ATW_TEMPLATE_MIN_GROUPS = 6
 _ATW_ACTIVE_SCHEDULE_LEN = 2 + _ATW_TEMPLATE_MIN_GROUPS * _ATW_TEMPLATE_GROUP_LEN
@@ -1254,8 +1241,10 @@ class AtwAdapter:
         self, sensors: ITSSensors, status: ITSStatus
     ) -> ITSSensors:
         if atw_sensors_are_placeholder(sensors.raw_body):
-            placeholder_fields: dict[str, Any] = dict(_ATW_PLACEHOLDER_SENSOR_FIELDS)
-            sensors = dataclasses.replace(sensors, **placeholder_fields)
+            # The template has no telemetry: keep only the frame for
+            # diagnostics. Before #341 the firmware versions (device
+            # sw_version), water flow and DC values came from it.
+            sensors = ITSSensors(raw_body=sensors.raw_body)
         if status is not None and status.box_bottom_temp is not None:
             return dataclasses.replace(sensors, th_temp=status.box_bottom_temp)
         if _atw_reports_no_dhw(status):
