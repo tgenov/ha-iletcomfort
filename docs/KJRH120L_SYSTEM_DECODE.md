@@ -103,8 +103,36 @@ in the same capture. In #142 (Inventor MX290-10S), enabling Silent Level 2 flipp
 `body[31]` from `0x00` to `0x01`, which agrees. `body[53]` changed `0x06 → 0x09` in that report too.
 That was most likely a curve type change, not part of Silent.
 
-Other boolean state flags sit around `body[34]` and `body[35]`. They did not change between A and B
-and are not decoded yet.
+### Zone 1 terminal type
+
+`body[34]` is `zone1_terminal_type`: 1 is `radiatior` (the vendor's spelling), 2 is `floor_heat`. On
+2026-12-01 the owner of the unit above changed the Zone 1 terminal from radiator to floor heating
+(FLH) in the unit's settings. Two subtype 0x01 reads on that day, one before and one after, differ in
+these bytes, clock bytes left out:
+
+| byte | before | after | `fullQuery` after |
+|---|---|---|---|
+| `body[34]` | 1 | 2 | `zone1_terminal_type` floor_heat (was radiatior in snapshot A) |
+| `body[37]` | 75 | 55 | `zone1_heat_max_set_temp` 55 |
+| `body[38]` | 35 | 25 | `zone1_heat_min_set_temp` 25 |
+| `body[12]` | 35 | 30 | `zone1_temp_set` 30 |
+| `body[53]` | 6 | 2 | `zone1_curve_type` 2 |
+| `body[8]`, `body[9]`, `body[10]` | 1 | 0 | `zone1_power_state` off |
+| `body[49]`, `body[57]` | 244, 191 | 243, 193 | temperatures |
+
+The unit moved the Zone 1 heat limits, the setpoint and the curve type by itself. Nobody wrote them.
+The three power bytes also read 0 after the change. Whether the terminal change switched them off or
+the owner did is not established.
+
+Body after the change, 2026-12-01 11:39 pump time:
+
+```
+01,fe,00,00,00,41,00,55,00,00,00,03,1e,1e,30,23,00,00,00,00,00,00,01,01,01,00,00,00,00,00,00,00,00,00,02,02,02,37,19,19,05,37,19,19,05,3c,22,46,14,f3,00,01,01,02,03,01,01,c1,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,01,0b,27,00,00,00,00,ff
+```
+
+`body[35]` and `body[36]` are 2 in every snapshot of this unit, and `fullQuery` reports
+`zone2_terminal_type` floor_heat in all of them. `body[35]` is a candidate for the Zone 2 terminal
+type by position. It never changed, so it is not decoded. The value for `fan_coil` is not captured.
 
 ## Other subtypes
 
