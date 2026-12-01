@@ -406,10 +406,10 @@ async def test_energy_push_only_overlays_on_energy_notify_dialects(
     if accepts:
         assert coord.data is not before
         assert coord.data.raw_frames[0x04] == ENERGY_0X04
-        assert coord._atw_energy_notify == ENERGY_0X04
+        assert coord.atw_energy_notify == ENERGY_0X04
     else:
         assert coord.data is before
-        assert coord._atw_energy_notify is None
+        assert coord.atw_energy_notify is None
 
 
 @pytest.mark.parametrize(

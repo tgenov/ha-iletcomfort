@@ -252,14 +252,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         return self.health_machine.atw_energy_notify
 
     @property
-    def _atw_energy_notify(self) -> bytes | None:
-        return self.health_machine.atw_energy_notify
-
-    @_atw_energy_notify.setter
-    def _atw_energy_notify(self, value: bytes | None) -> None:
-        self.health_machine.atw_energy_notify = value
-
-    @property
     def _last_on_state(self) -> tuple[int, int] | None:
         return self.health_machine.last_on_state
 
@@ -291,22 +283,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
     def _operation_mode(self, value: str) -> None:
         self.session.set_operation_mode(value)
         self.health_machine.set_operation_mode(value)
-
-    @property
-    def _atw_unit_params_supported(self) -> bool | None:
-        return self.capabilities.probe("atw_unit_params").supported
-
-    @_atw_unit_params_supported.setter
-    def _atw_unit_params_supported(self, value: bool | None) -> None:
-        self.capabilities.probe("atw_unit_params").supported = value
-
-    @property
-    def _atw_hmi_params_supported(self) -> bool | None:
-        return self.capabilities.probe("atw_hmi_params").supported
-
-    @_atw_hmi_params_supported.setter
-    def _atw_hmi_params_supported(self, value: bool | None) -> None:
-        self.capabilities.probe("atw_hmi_params").supported = value
 
     @property
     def last_on_state(self) -> tuple[int, int] | None:
