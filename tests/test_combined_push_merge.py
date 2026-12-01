@@ -35,7 +35,10 @@ from custom_components.iletcomfort.const import (
     REGION_US,
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
-from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
+from custom_components.iletcomfort.health import (
+    UNDECIDED_POLLS_BEFORE_PUSH,
+    AcquisitionHealthStateMachine,
+)
 from custom_components.iletcomfort.protocols import (
     HeatPumpState,
     ProbeOutcome,
@@ -83,6 +86,16 @@ def _status(raw: bytes) -> ITSStatus:
     return get_adapter(ATW_SN8).decode_status(ITSStatus(raw_body=raw))
 
 
+def _mono(at: datetime) -> float:
+    """The monotonic clock of these tests: seconds since ``_T0``."""
+    return (at - _T0).total_seconds()
+
+
+# A poll starts this long before its status reply (#347: a pending push is
+# compared with the poll start).
+_POLL_DURATION = 0.5
+
+
 def _poll(
     sm: AcquisitionHealthStateMachine,
     case_id: str,
@@ -98,7 +111,8 @@ def _poll(
     """Complete one poll. ``unit_params`` is the 0x10 session probe outcome.
 
     By default a poll with a 0x10 frame has a confirmed probe and one without
-    a rejected probe, as the coordinator reports them.
+    a rejected probe, as the coordinator reports them. The poll starts
+    ``_POLL_DURATION`` before its status reply ``received_at``.
     """
     frames = _CORPUS[case_id]["frames"]
     status = _status(status_raw if status_raw is not None else _frame(case_id, "0x01"))
@@ -119,6 +133,9 @@ def _poll(
         status_received_at=received_at,
         probe_outcomes={0x10: unit_params},
         reused_subtypes=frozenset({0x10, 0x0A}) if reused else frozenset(),
+        poll_started_at=(
+            _mono(received_at) - _POLL_DURATION if received_at is not None else None
+        ),
     )
     assert transition.state is not None
     return transition.state
@@ -138,14 +155,19 @@ def _push_status(
     sm: AcquisitionHealthStateMachine, cached: HeatPumpState, raw: bytes, at: datetime
 ) -> HeatPumpState:
     transition, _ = sm.on_push_status(
-        ITSStatus(raw_body=raw), sn8=ATW_SN8, now=0.0, cached_state=cached, received_at=at
+        ITSStatus(raw_body=raw), sn8=ATW_SN8, now=_mono(at), cached_state=cached,
+        received_at=at,
     )
     assert transition.state is not None
     return transition.state
 
 
 def _machine(mode: str = OPERATION_MODE_HA_PRIMARY) -> AcquisitionHealthStateMachine:
-    return AcquisitionHealthStateMachine(operation_mode=mode, initial_sn8=ATW_SN8)
+    # Combined mode: "Also receive MQTT push" is on (#347; phone app mode
+    # ignores the flag).
+    return AcquisitionHealthStateMachine(
+        operation_mode=mode, initial_sn8=ATW_SN8, primary_push=True
+    )
 
 
 # -- 1. the 0x04 state survives a poll -----------------------------------------
@@ -630,7 +652,7 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
 # -- final review round (#314) ------------------------------------------------------
 
 
-def _make_coordinator(hass: HomeAssistant, mode: str, uid: str):
+def _make_coordinator(hass: HomeAssistant, mode: str, uid: str, *, push: bool = True):
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="HP",
@@ -641,7 +663,7 @@ def _make_coordinator(hass: HomeAssistant, mode: str, uid: str):
             CONF_APPLIANCE_CODE: "APPL1",
             CONF_REGION: REGION_US,
         },
-        options={CONF_OPERATION_MODE: mode, CONF_HA_PRIMARY_PUSH: True},
+        options={CONF_OPERATION_MODE: mode, CONF_HA_PRIMARY_PUSH: push},
         version=2,
     )
     entry.add_to_hass(hass)
@@ -1064,6 +1086,7 @@ def test_a_winning_pushed_0x01_reconciles_silent_with_the_polled_0x05() -> None:
             raw_frames=dict(frames),
             status_received_at=at,
             probe_outcomes={0x10: ProbeOutcome(supported=False, requested=False)},
+            poll_started_at=_mono(at) - _POLL_DURATION,
         )
         assert transition.state is not None
         return transition.state
@@ -1177,3 +1200,437 @@ def test_undecided_replay_below_the_live_value_is_guarded_before_push_latches() 
     seen.append(_counters(state))
 
     assert seen == [(None, None), (None, None), (None, None), (7000, 30000)]
+
+
+# -- #347: the 0x04 merge rules run only with push requested -------------------------
+
+
+async def test_plain_ha_primary_keeps_the_0x10_counters_on_a_skipped_probe(
+    hass: HomeAssistant,
+) -> None:
+    """#331 must not regress: without push the confirmed 0x10 is still reused."""
+    coordinator, client = _make_coordinator(
+        hass, OPERATION_MODE_HA_PRIMARY, "plain-reuse", push=False
+    )
+    first = await _refresh(coordinator)
+    client.query_sensors.return_value = ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
+    client.query_atw_unit_params.reset_mock()
+    second = await _refresh(coordinator)
+
+    client.query_atw_unit_params.assert_not_called()  # the probe was skipped
+    assert first.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    assert _counters(second) == _counters(first)
+    assert second.status.comp_total_run_hours == first.status.comp_total_run_hours
+    assert second.status.comp_total_run_hours is not None
+    # Counters only: never the stale 0x10 telemetry.
+    assert second.status.pressure_h is None
+    assert second.sensors is not None and second.sensors.twin_temp == 30.0
+    assert coordinator.merge_snapshot.reused_subtypes == (0x0A, 0x10)
+
+
+async def test_plain_ha_primary_never_latches_or_stores_a_source(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="HP",
+        unique_id="user@example.com:APPL1:plain-latch",
+        data={
+            CONF_EMAIL: "user@example.com",
+            CONF_PASSWORD: "secret",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        options={CONF_OPERATION_MODE: OPERATION_MODE_HA_PRIMARY, CONF_HA_PRIMARY_PUSH: False},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+        coordinator = ILetComfortCoordinator(hass, entry)
+    coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
+    client = cls.return_value
+    client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
+    client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
+    client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
+    client.query_atw_unit_params.return_value = _frame(NORDIS, "0x10")
+    client.query_atw_hmi_params.return_value = _frame(NORDIS, "0x0a")
+    client.query_atw_silent.return_value = b""
+    client.query_atw_eco.return_value = b""
+
+    state = await _refresh(coordinator)  # a confirmed 0x10 would latch "poll"
+
+    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
+    merge = coordinator.merge_snapshot
+    assert (merge.counter_source, merge.counter_source_latched) == (None, False)
+    assert "counter_source" not in entry.data
+
+
+def test_plain_ha_primary_machine_never_takes_0x04_counters() -> None:
+    """No 0x04 frame reaches plain HA-primary mode; if one did, no counters."""
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8
+    )
+    rejected = ProbeOutcome(supported=False, requested=True)
+    state = _poll(sm, HYUNDAI, received_at=_T0, with_0x10=False, unit_params=rejected)
+    state = _push_energy(
+        sm, state, _energy_frame(total_kwh=14154, thermal_kwh=32267, flags=0, outdoor=-6),
+        _T0 + timedelta(seconds=5),
+    )
+
+    assert _counters(state) == (None, None)
+    assert sm.merge_snapshot.counter_source is None
+
+
+# -- #347: a pending push is compared with the poll start (#314 decision) -----------
+
+
+def _poll_from(
+    sm: AcquisitionHealthStateMachine, *, started: float, answered: datetime
+) -> HeatPumpState:
+    transition = sm.on_poll_complete(
+        sn8=ATW_SN8,
+        status=_status(_frame(HYUNDAI, "0x01")),
+        sensors=ITSSensors(raw_body=_HYUNDAI_0x02),
+        raw_frames={0x01: _frame(HYUNDAI, "0x01"), 0x02: _HYUNDAI_0x02},
+        status_received_at=answered,
+        probe_outcomes={0x10: ProbeOutcome(supported=False, requested=True)},
+        poll_started_at=started,
+    )
+    assert transition.state is not None
+    return transition.state
+
+
+def _push_off(
+    sm: AcquisitionHealthStateMachine, cached: HeatPumpState, *, mono: float, at: datetime
+) -> None:
+    transition, _ = sm.on_push_status(
+        ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))),
+        sn8=ATW_SN8, now=mono, cached_state=cached, received_at=at,
+    )
+    assert transition.state is not None
+
+
+def test_a_push_after_the_poll_start_and_before_its_status_reply_wins() -> None:
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    # The next poll starts at 100.0 and its status reply comes at 103.0; the
+    # push arrives at 101.0, between the two.
+    _push_off(sm, state, mono=101.0, at=_T0 + timedelta(seconds=101))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=103))
+
+    assert state.status.mode_name == "Off"
+    assert state.status_source == "push"
+    assert state.status_received_at == _T0 + timedelta(seconds=101)
+
+
+def test_a_push_before_the_poll_start_loses() -> None:
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    _push_off(sm, state, mono=99.0, at=_T0 + timedelta(seconds=99))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=103))
+
+    assert state.status.mode_name == "Heat"
+    assert state.status_source == "poll"
+    assert state.status_received_at == _T0 + timedelta(seconds=103)
+
+
+def test_a_push_at_the_poll_start_instant_wins() -> None:
+    """A tie (a frozen monotonic clock): the push can be newer than the reply."""
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    _push_off(sm, state, mono=100.0, at=_T0 + timedelta(seconds=100))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=100))
+
+    assert state.status_source == "push"
+
+
+def test_the_wall_clock_does_not_decide_the_order() -> None:
+    """A wall clock that jumps back (NTP) must not change the monotonic order."""
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    # The push arrives after the poll start, but its wall time reads earlier
+    # than the reply because the wall clock went back in between.
+    _push_off(sm, state, mono=101.0, at=_T0 + timedelta(seconds=200))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=150))
+    assert state.status_source == "push"
+
+    sm = _machine()
+    state = _poll_from(sm, started=0.0, answered=_T0)
+    _push_off(sm, state, mono=99.0, at=_T0 + timedelta(seconds=200))
+    state = _poll_from(sm, started=100.0, answered=_T0 + timedelta(seconds=150))
+    assert state.status_source == "poll"
+
+
+async def test_coordinator_poll_wins_over_a_push_from_before_the_poll(
+    hass: HomeAssistant,
+) -> None:
+    """A push between polls is older than the next poll's start: the poll wins."""
+    coordinator, client = _make_coordinator(hass, OPERATION_MODE_HA_PRIMARY, "before-poll")
+    client.query_status.return_value = _status(_frame(HYUNDAI, "0x01"))
+    client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
+    await _refresh(coordinator)
+    coordinator._apply_push_status(ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))))
+    assert coordinator.data.status.mode_name == "Off"
+
+    state = await _refresh(coordinator)
+
+    assert state.status.mode_name == "Heat"
+    assert state.status_source == "poll"
+
+
+# -- #347: stored counter source restored after random restarts ---------------------
+
+
+def _restart_sessions(
+    seed: int,
+    *,
+    realistic_broker: bool = False,
+    fallback_evidence: list[bool] | None = None,
+) -> list[list[tuple[str, float | None, float | None]]]:
+    """Drive several sessions of one unit; each restarts from the stored record.
+
+    The record follows the coordinator: it holds the latched source after
+    each step and is restored before each poll (the machine applies it once).
+    The unit's 0x10 support can change between sessions (a cloud or firmware
+    change), and the 0x02 template rate is random per session, including
+    never (0x10 never asked). Each session starts with a retained replay on
+    subscribe. With ``realistic_broker`` a retained replay is the latest
+    frame the unit sent; otherwise it is any earlier frame. Returns the
+    published counters of each session.
+
+    ``fallback_evidence`` (optional) receives one value per session: True
+    when the session saw what allows a stored "poll" to fall back to
+    "push": a rejected 0x10, or ``UNDECIDED_POLLS_BEFORE_PUSH`` polls without
+    a confirmed 0x10, the last of them after a live 0x04 frame.
+    """
+    from custom_components.iletcomfort.health import Latched
+
+    rng = random.Random(seed)
+    supports_0x10 = rng.random() < 0.5
+    below_0x10 = rng.random() < 0.5
+    live_kwh = (5000 if below_0x10 else 7000) + rng.randrange(100)
+    live_thermal = (20000 if below_0x10 else 30000) + rng.randrange(100)
+    history = [(live_kwh - rng.randrange(1, 50), live_thermal - rng.randrange(1, 50))]
+    stored: tuple[str, bool] | None = None
+    sessions: list[list[tuple[str, float | None, float | None]]] = []
+    at = _T0
+    for _ in range(4):
+        if rng.random() < 0.25:
+            supports_0x10 = not supports_0x10
+        sm = _machine()
+        probe: bool | None = None
+        template_rate = rng.choice((0.0, 0.3, 0.7, 1.0))
+        published: list[tuple[str, float | None, float | None]] = []
+        rejected = False
+        unconfirmed_polls = 0
+        live_seen = False
+        evidence = False
+
+        def remember() -> None:
+            nonlocal stored
+            state = sm.counter_source_state
+            if isinstance(state, Latched):
+                stored = (state.source, state.final)
+
+        def poll() -> HeatPumpState:
+            nonlocal probe, rejected, unconfirmed_polls, evidence
+            if stored is not None:
+                sm.on_counter_source_restored(
+                    "poll" if stored[0] == "poll" else "push", final=stored[1]
+                )
+            requested = rng.random() < template_rate
+            if requested and probe is None and rng.random() < 0.6:
+                probe = supports_0x10
+            reused = probe is True and not requested
+            rejected = rejected or probe is False
+            unconfirmed_polls = unconfirmed_polls + 1 if probe is None else 0
+            evidence = evidence or rejected or (
+                unconfirmed_polls >= UNDECIDED_POLLS_BEFORE_PUSH and live_seen
+            )
+            return _poll(
+                sm, NORDIS, received_at=None if rng.random() < 0.2 else at,
+                with_0x10=probe is True,
+                unit_params=ProbeOutcome(supported=probe, requested=requested),
+                unit_params_frame=(
+                    mask_atw_unit_params_serial(_frame(NORDIS, "0x10")) if reused else None
+                ),
+                reused=reused,
+            )
+
+        state = poll()
+        remember()
+        published.append(("poll", *_counters(state)))
+        kwh, thermal = history[-1] if realistic_broker else rng.choice(history)
+        state = _push_retained(
+            sm, state, _energy_frame(total_kwh=kwh, thermal_kwh=thermal, flags=0, outdoor=2)
+        )
+        remember()
+        published.append(("retained", *_counters(state)))
+        for _ in range(30):
+            at += timedelta(seconds=rng.randrange(1, 60))
+            action = rng.choice(("poll", "live", "retained", "status"))
+            if action == "poll":
+                state = poll()
+            elif action == "live":
+                live_kwh += rng.randrange(0, 3)
+                live_thermal += rng.randrange(0, 5)
+                history.append((live_kwh, live_thermal))
+                live_seen = True
+                state = _push_energy(
+                    sm, state,
+                    _energy_frame(
+                        total_kwh=live_kwh, thermal_kwh=live_thermal, flags=0, outdoor=2
+                    ),
+                    at,
+                )
+            elif action == "retained":
+                kwh, thermal = history[-1] if realistic_broker else rng.choice(history)
+                state = _push_retained(
+                    sm, state,
+                    _energy_frame(total_kwh=kwh, thermal_kwh=thermal, flags=0, outdoor=2),
+                )
+            else:
+                state = _push_status(sm, state, _frame(NORDIS, "0x01"), at)
+            remember()
+            published.append((action, *_counters(state)))
+        sessions.append(published)
+        if fallback_evidence is not None:
+            fallback_evidence.append(evidence)
+    return sessions
+
+
+def _counters_appear(published: list[tuple[str, float | None, float | None]]) -> bool:
+    """True when a stored record never hides the counters for a whole session.
+
+    After a live 0x04 frame and four more polls, a source has latched under
+    every rule (an undecided probe takes "push" after three polls), so the
+    last published counters are known.
+    """
+    actions = [step[0] for step in published]
+    if "live" not in actions:
+        return True
+    after_live = actions[actions.index("live"):]
+    if after_live.count("poll") < UNDECIDED_POLLS_BEFORE_PUSH + 1:
+        return True
+    return published[-1][1] is not None
+
+
+def _sources(published: list[tuple[str, float | None, float | None]]) -> list[str]:
+    """The source of each published counter pair, in order (see ``_one_source``)."""
+    return [
+        "poll" if (kwh, thermal) == _0x10_COUNTERS else "push"
+        for _, kwh, thermal in published
+        if kwh is not None or thermal is not None
+    ]
+
+
+def _at_most_one_poll_to_push_change(sources: list[str]) -> bool:
+    """True when the sources change at most once, and only from poll to push."""
+    changes = [(a, b) for a, b in zip(sources, sources[1:]) if a != b]
+    return changes in ([], [("poll", "push")])
+
+
+def _per_source_never_lower(published: list[tuple[str, float | None, float | None]]) -> bool:
+    """True when the known values of each source never decrease, in order."""
+    for source in ("poll", "push"):
+        for index in (1, 2):
+            values = [
+                step[index]
+                for step, tag in zip(
+                    [step for step in published if step[1] is not None or step[2] is not None],
+                    _sources(published),
+                )
+                if tag == source and step[index] is not None
+            ]
+            if values != sorted(values):
+                return False
+    return True
+
+
+def test_restored_sources_never_lower_or_switch_counters_within_a_session() -> None:
+    """(f) Random restarts with stored records: each session is monotonic, one source."""
+    failing = [
+        seed
+        for seed in range(300)
+        for broker in (False, True)
+        if not all(
+            _monotonic(session) and _one_source(session) and _counters_appear(session)
+            for session in _restart_sessions(seed, realistic_broker=broker)
+        )
+    ]
+    assert failing == []
+
+
+def _poll_to_push_only_with_evidence(
+    sessions: list[list[tuple[str, float | None, float | None]]], evidence: list[bool]
+) -> bool:
+    """True when the source changes at most once, poll -> push, with evidence.
+
+    The change is allowed only when a session after the last session that
+    published poll counters (up to and including the first session that
+    publishes push counters) saw a rejected 0x10 or the undecided polls with
+    live frames, so a stored "poll" fell back for a reason.
+    """
+    sources = _sources([step for session in sessions for step in session])
+    if not _at_most_one_poll_to_push_change(sources):
+        return False
+    last_poll: int | None = None
+    for index, session in enumerate(sessions):
+        tags = set(_sources(session))
+        if "push" in tags and last_poll is not None:
+            return any(evidence[last_poll + 1 : index + 1])
+        if "poll" in tags:
+            last_poll = index
+    return True
+
+
+def test_the_source_changes_at_most_once_across_restarts_poll_to_push() -> None:
+    """Across sessions only a poll->push fallback with evidence may change the source."""
+    failing = []
+    for seed in range(300):
+        for broker in (False, True):
+            evidence: list[bool] = []
+            sessions = _restart_sessions(
+                seed, realistic_broker=broker, fallback_evidence=evidence
+            )
+            if not _poll_to_push_only_with_evidence(sessions, evidence):
+                failing.append((seed, broker))
+    assert failing == []
+
+
+def test_a_realistic_broker_never_lowers_a_counter_across_restarts() -> None:
+    """A retained replay is the latest frame: each source only rises across sessions.
+
+    The one poll->push fallback can start the push values below the earlier
+    0x10 values (two different meters); per source the values never drop.
+    """
+    failing = [
+        seed
+        for seed in range(300)
+        if not _per_source_never_lower(
+            [
+                step
+                for session in _restart_sessions(seed, realistic_broker=True)
+                for step in session
+            ]
+        )
+    ]
+    assert failing == []
+
+
+def test_the_restart_sessions_exercise_every_stored_record() -> None:
+    """The property test above restores each kind of stored record."""
+    from custom_components.iletcomfort.health import Latched
+
+    kinds: set[tuple[str, bool]] = set()
+    original = AcquisitionHealthStateMachine.on_counter_source_restored
+
+    def spy(self, source, *, final):  # type: ignore[no-untyped-def]
+        if not isinstance(self.counter_source_state, Latched):
+            kinds.add((source, final))
+        return original(self, source, final=final)
+
+    with patch.object(AcquisitionHealthStateMachine, "on_counter_source_restored", spy):
+        for seed in range(300):
+            _restart_sessions(seed)
+    assert kinds == {("poll", True), ("push", True), ("push", False)}

@@ -22,6 +22,7 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "energy_history.py",
     PACKAGE_ROOT / "health.py",
     PACKAGE_ROOT / "mqtt_credentials.py",
+    PACKAGE_ROOT / "probe_runner.py",
     PACKAGE_ROOT / "session.py",
     *sorted(PROTOCOLS_DIR.glob("*.py")),
 )
@@ -119,6 +120,56 @@ def test_no_model_profile_branching_outside_protocols() -> None:
     assert not violations, (
         "Do not branch on ModelProfile outside protocols/ — add a behavior method "
         "or flag to ProtocolAdapter instead:\n" + "\n".join(violations)
+    )
+
+
+def _dialect_imports(tree: ast.Module, dialects: set[str]) -> set[str]:
+    """Return every dialect module that ``tree`` imports, in any form.
+
+    Catches ``from .protocols.atw import X``, ``import ....protocols.atw``
+    and the name-level ``from .protocols import atw``.
+    """
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                for before, name in zip(parts, parts[1:]):
+                    if before == "protocols" and name in dialects:
+                        found.add(f"protocols.{name}")
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            parts = node.module.split(".")
+            if parts[-1] == "protocols":
+                found.update(
+                    f"protocols.{alias.name}" for alias in node.names if alias.name in dialects
+                )
+            for before, name in zip(parts, parts[1:]):
+                if before == "protocols" and name in dialects:
+                    found.add(f"protocols.{name}")
+    return found
+
+
+def test_runtime_modules_do_not_import_a_dialect_module() -> None:
+    """Coordinator-side code asks the adapter, never names a dialect subtype (#348).
+
+    The optional subtype probes, their reuse and their outcomes come from
+    ``ProtocolAdapter`` (``optional_probes``, ``probe_catalogue``,
+    ``reusable_subtypes``), so the coordinator and its collaborators never
+    import ``protocols.atw`` (or another dialect module) for a subtype number.
+    """
+    dialects = {"atw", "aquapura", "kjrh120l", "kjrh120l2", "kjr86t3", "standard"}
+    runtime_files = [
+        PACKAGE_ROOT / name
+        for name in ("coordinator.py", "probe_runner.py", "push_supervisor.py", "health.py")
+    ]
+    violations: list[str] = []
+    for path in runtime_files:
+        bad = sorted(_dialect_imports(_parse(path), dialects))
+        if bad:
+            violations.append(f"{path.name}: imports {bad}")
+    assert not violations, (
+        "Ask the ProtocolAdapter instead of importing a dialect module:\n"
+        + "\n".join(violations)
     )
 
 

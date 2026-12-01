@@ -343,10 +343,16 @@ def test_dialect_selection_hooks_per_adapter() -> None:
 
     atw = get_adapter(ATW_SN8)
     assert atw.optional_probes(atw_status, placeholder) == (
-        OptionalProbe(0x10, "unit parameters", 65),
-        OptionalProbe(0x0A, "HMI parameters", 6, requires=0x10),
-        OptionalProbe(0x05, "silent", 2),
-        OptionalProbe(0x07, "eco", 2),
+        OptionalProbe(
+            0x10, "unit parameters", 65,
+            fetcher="query_atw_unit_params", capability="atw_unit_params",
+        ),
+        OptionalProbe(
+            0x0A, "HMI parameters", 6, requires=0x10,
+            fetcher="query_atw_hmi_params", capability="atw_hmi_params",
+        ),
+        OptionalProbe(0x05, "silent", 2, fetcher="query_atw_silent", capability="atw_silent"),
+        OptionalProbe(0x07, "eco", 2, fetcher="query_atw_eco", capability="atw_eco"),
     )
     assert [p.subtype for p in atw.optional_probes(atw_status, {})] == [0x05, 0x07]
     assert atw.optional_probes(ITSStatus(), {}) == ()

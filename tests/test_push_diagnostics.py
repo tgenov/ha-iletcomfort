@@ -42,7 +42,7 @@ from tests.snapshot_helpers import make_state
 
 ATW_SN8 = "171H120F"
 APPLIANCE_CODE = "153931629126443"
-PUSH_CLS = "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+PUSH_CLS = "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
 MONOTONIC = "custom_components.iletcomfort.coordinator.time.monotonic"
 SECRET = "SECRET-TOKEN-abc123"
 
@@ -449,7 +449,7 @@ async def test_expired_certificate_and_failed_renewal_raise_repair_until_push_ru
         coordinator._apply_push_connected(True)
         assert _issue(hass, entry) is None
 
-        coordinator._on_push_renewal_failed()
+        push_cls.call_args.kwargs["on_renewal_failed"]()  # the client callback
         assert _issue(hass, entry) is not None
         coordinator._apply_push_connected(True)
         assert _issue(hass, entry) is None
@@ -467,7 +467,7 @@ async def test_failed_renewal_with_valid_certificate_is_diagnostics_only(
     with patch(PUSH_CLS) as push_cls:
         _running_client(push_cls, expires=future)
         await coordinator.async_sync_push()
-        coordinator._on_push_renewal_failed()
+        push_cls.call_args.kwargs["on_renewal_failed"]()  # the client callback
         coordinator._apply_push_connected(False)
     assert _issue(hass, entry) is None
 
@@ -478,7 +478,7 @@ async def test_phone_app_expired_renewal_creates_no_repair(hass: HomeAssistant) 
     with patch(PUSH_CLS) as push_cls:
         _running_client(push_cls, expires=past)
         await coordinator.async_sync_push()
-        coordinator._on_push_renewal_failed()
+        push_cls.call_args.kwargs["on_renewal_failed"]()  # the client callback
         coordinator._apply_push_connected(False)
     assert _issue(hass, entry) is None
     assert coordinator.push_diagnostics()["last_renewal_error"] == {

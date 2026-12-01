@@ -231,8 +231,9 @@ def merge_diagnostics(coordinator: ILetComfortCoordinator) -> dict[str, Any]:
     """Return the HA-primary poll/push merge state for diagnostics (#345).
 
     The machine-owned values come from ``coordinator.merge_snapshot``; the
-    push link values (``push_live``, ``push_outage_exceeded``) are owned by
-    the coordinator. ``reused_subtypes`` uses the ``raw_frames`` key form.
+    push link values (``push_live``, ``push_outage_exceeded``) are coordinator
+    properties: the health machine owns the outage (#347), and ``push_live``
+    also checks the MQTT link. ``reused_subtypes`` uses the ``raw_frames`` key form.
     """
     merge = coordinator.merge_snapshot
     return {
