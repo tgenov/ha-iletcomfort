@@ -49,8 +49,7 @@ a push-only value does not make a polled entity depend on MQTT health.
 On one Hyundai HPSI-Split, over four cycles on 2026-12-01, the bit came on 2.7–5.3 min after Zone-1
 power, at the same time as the power meter rise. It went off together with Zone-1 power (P4
 observation). This shows that the bit is not Zone-1 power and not the thermostat demand. It does not
-separate compressor operation from the heating mode. Decision (2026-12-01, not yet implemented;
-§3 still describes the bit as not decoded): a diagnostic "Heating Active"
+separate compressor operation from the heating mode. The result (2026-12-01): a diagnostic "Heating Active"
 binary sensor (P1, P3, P5). It is push-only and gated like "DHW Active". It is unknown until a `0x04`
 frame arrives (P2). It never sets `comp_running` or `hvac_action` (P6).
 
@@ -179,14 +178,16 @@ user to do hard work — re-read the whole thread and check the new signal again
   `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
   `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
   `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
-  (never seen set). The `0x01`/`0x02` bits are **not** decoded yet. Evidence for `0x01` (#129,
+  (never seen set). `0x01` is published as the diagnostic "Heating Active" binary sensor
+  (`HeatPumpState.heating_active`, `atw.atw_heating_active`, from `operation_flags`, so it is
+  unknown until a `0x04` frame and after stale flags); `0x02` is not decoded. Evidence for `0x01` (#129,
   one unit, four cycles on 2026-12-01): at each heating start the bit came on 2.7–5.3 min after
   the polled Zone-1 power bit (`0x01` status `body[1] & 0x01`), at the same time as the rise on the
   reporter's power meter; at each stop both went off within one poll. So it is neither Zone-1
   power nor thermostat demand, but nothing separates compressor operation from the heating mode.
-  Never map it to `comp_running` (see "Principles", P1 and P6). On ATW,
+  Never map it to `comp_running` or the climate `hvac_action` (see "Principles", P1 and P6). On ATW,
   `ibh_running` is `None` until a `0x04` frame arrives (only the push carries it), so it stays
-  unknown in HA primary mode without push. "DHW Active" and "Last Energy Update" exist only where
+  unknown in HA primary mode without push. "DHW Active", "Heating Active" and "Last Energy Update" exist only where
   `0x04` can arrive: the ATW `push_operation` capability, gated on `ViewContext.receives_push`
   (phone app mode, or HA-primary mode with "Also receive MQTT push"; see the next bullet).
   In the same log the only two `0x01` pushes in about 30 hours were the fault set (`body[23]=0x45`,
@@ -804,12 +805,12 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   allowed: always in phone app mode, and in HA-primary mode with "Also receive MQTT push" on (and
   the kill switch on). It means "requested", not "running", so the entities stay possible while
   `sn8` settles. The ATW dialect sets `EntityCapabilities.push_operation` from it
-  ("DHW Active" binary sensor, "Last Energy Update" sensor); other dialects leave it unsupported.
+  ("DHW Active" and "Heating Active" binary sensors, "Last Energy Update" sensor); other dialects leave it unsupported.
   It depends on the operation mode and the push option, so it is not in `REMOVABLE_CAPABILITIES`:
   after a change to a mode or option without push the entities are not created again and their
   registry entries stay (unavailable).
 - **Availability, push health and merge state in combined mode (#315, #316, #345):** polling
-  alone drives overall availability. Only the push-only data (DHW Active, Last Energy Update,
+  alone drives overall availability. Only the push-only data (DHW Active, Heating Active, Last Energy Update,
   ATW IBH Running) goes unavailable, after an MQTT outage longer than
   `PUSH_OUTAGE_GRACE_SECONDS` (60). After such an outage the `0x04` flags read unknown until the
   next live `0x04` frame. The energy counters and t4 keep their last value. The diagnostics

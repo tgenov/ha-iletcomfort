@@ -10,7 +10,7 @@ from typing import Protocol
 from ..api import ITSSensors, ITSStatus
 from ..c3_basic import C3BasicStatus
 from ..commands import HeatPumpCommand
-from .atw import atw_features
+from .atw import atw_features, atw_heating_active
 from .kjrh120l import (
     KJRH120L_RUN_MODE_AUTO,
     KJRH120L_RUN_MODE_COOL,
@@ -263,6 +263,16 @@ class HeatPumpState:
         operation, not the DHW power setting.
         """
         return atw_features(self.status).dhw_active
+
+    @property
+    def heating_active(self) -> bool | None:
+        """Whether the unit is in heating operation now (None = unknown).
+
+        From the ATW MQTT 0x04 push status byte, bit 0x01 (#129). It is not
+        Zone-1 power and not proven to be the compressor: never use it for
+        ``compressor_running`` or the climate action (AGENTS.md "Principles").
+        """
+        return atw_heating_active(atw_features(self.status))
 
     # -- operating modes --------------------------------------------------------
 

@@ -113,6 +113,9 @@ def _entities(coordinator: ILetComfortCoordinator) -> dict[str, object]:
         "dhw_active": ILetComfortBinarySensor(
             coordinator, PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS[0]
         ),
+        "heating_active": ILetComfortBinarySensor(
+            coordinator, PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS[1]
+        ),
         "last_energy": ILetComfortSensor(coordinator, PUSH_DATA_AGE_SENSOR_DESCRIPTIONS[0]),
     }
 
@@ -144,7 +147,8 @@ async def test_a_long_outage_makes_only_push_data_unavailable_after_the_grace(
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     await _running(coordinator, connected=True)
     assert _available(coordinator) == {
-        "ibh": True, "error": True, "dhw_active": True, "last_energy": True
+        "ibh": True, "error": True, "dhw_active": True, "heating_active": True,
+        "last_energy": True,
     }
 
     with patch.object(coordinator, "async_set_update_error") as set_error:
@@ -156,7 +160,8 @@ async def test_a_long_outage_makes_only_push_data_unavailable_after_the_grace(
 
     assert coordinator.last_update_success is True
     assert _available(coordinator) == {
-        "ibh": False, "error": True, "dhw_active": False, "last_energy": False
+        "ibh": False, "error": True, "dhw_active": False, "heating_active": False,
+        "last_energy": False,
     }
 
 
@@ -195,6 +200,7 @@ async def test_after_a_long_outage_the_flags_are_unknown_until_the_next_0x04(
     assert all(_available(coordinator).values())
     assert coordinator.data.ibh_running is None
     assert coordinator.data.dhw_active is None
+    assert coordinator.data.heating_active is None
     assert coordinator.data.status.total_kwh == total  # counters unchanged
 
     push_energy(coordinator, _ibh_energy_frame())  # the next live frame
