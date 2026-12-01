@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.44.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.43.0...v0.44.0) (2026-12-01)
+
+
+### Features
+
+* **kjrh120l:** add Auto, weather curve, Fast DHW, TBH and Silent controls ([#356](https://github.com/tgenov/ha-iletcomfort/issues/356)) ([3c26a1f](https://github.com/tgenov/ha-iletcomfort/commit/3c26a1f035302a1966f9805a5cbcb51df41f0305)), closes [#69](https://github.com/tgenov/ha-iletcomfort/issues/69)
+
+
+### Bug Fixes
+
+* keep no field from the ATW 0x02 template ([#341](https://github.com/tgenov/ha-iletcomfort/issues/341)) ([#357](https://github.com/tgenov/ha-iletcomfort/issues/357)) ([8b8850e](https://github.com/tgenov/ha-iletcomfort/commit/8b8850e0823987cac1f57b1b067e0640a76cb6c9))
+* simplify the combined-mode state and keep the counter source across restarts ([#347](https://github.com/tgenov/ha-iletcomfort/issues/347)) ([#354](https://github.com/tgenov/ha-iletcomfort/issues/354)) ([2938917](https://github.com/tgenov/ha-iletcomfort/commit/2938917e6262f31f34b36b204b050c1fd513f5af)), closes [#343](https://github.com/tgenov/ha-iletcomfort/issues/343)
+
 ## [0.43.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.42.0...v0.43.0) (2026-11-30)
 
 
