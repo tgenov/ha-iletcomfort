@@ -689,6 +689,7 @@ class AtwPushEnergy:
     """ATW semantics of the MQTT 0x04 energy frame (``PushEnergyRules``, #348)."""
 
     subtype = ATW_ENERGY_NOTIFY_SUBTYPE
+    min_len = ATW_ENERGY_NOTIFY_MIN_LEN
 
     def merge(self, previous: bytes | None, frame: bytes) -> bytes:
         return merge_atw_energy_notify(previous, frame)

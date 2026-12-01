@@ -70,3 +70,14 @@ def test_a_guarded_replay_keeps_the_counter_in_use_and_logs_it() -> None:
     )
     assert ledger.guard == (("total_kwh",), _AT)
     assert ledger.merged == _energy(7000, 31000)
+
+
+def test_the_push_client_routes_energy_frames_by_the_dialect_rules() -> None:
+    """``is_push_energy_frame`` asks the dialects, so mqtt.py names no subtype (#358)."""
+    from custom_components.iletcomfort.protocols import is_push_energy_frame
+
+    rules = get_adapter(ATW_SN8).push_energy
+    assert rules is not None and rules.min_len == 11
+    assert is_push_energy_frame(0x04, _energy(1, 2)) is True
+    assert is_push_energy_frame(0x04, _energy(1, 2)[:10]) is False
+    assert is_push_energy_frame(0x01, bytes([0x01]) + bytes(24)) is False

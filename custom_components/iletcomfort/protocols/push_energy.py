@@ -41,6 +41,9 @@ class PushEnergyRules(Protocol):
 
     # The C3 subtype of the frame (ATW: 0x04); its ``raw_frames`` key.
     subtype: int
+    # The shortest body (subtype byte included) that the MQTT push client
+    # routes as an energy frame (``protocols.is_push_energy_frame``, #358).
+    min_len: int
 
     def merge(self, previous: bytes | None, frame: bytes) -> bytes:
         """Return ``frame`` with invalid fields carried over from ``previous``."""
