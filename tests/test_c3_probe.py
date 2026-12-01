@@ -157,6 +157,11 @@ class _FakeClient:
             raise answer
         return answer
 
+    def query_hex_command(self, code, command):
+        from custom_components.iletcomfort.cloud import call_with_stale_retry
+
+        return call_with_stale_retry(lambda: self.send_hex_command(code, command))
+
     def login(self, account, password):
         self.logins += 1
 
@@ -340,6 +345,7 @@ def test_transport_error_does_not_stop_the_run(page_probe, capsys) -> None:
 
     client = _FakeClient(
         requests.ConnectionError("reset"),
+        requests.ConnectionError("reset"),  # the one stale-retry fails too
         page_probe.ApiError("Send command failed: code=1214, msg=System error"),
         _frame_hex(_telemetry_body()),
     )
@@ -370,3 +376,15 @@ def test_page_output_and_capture_do_not_contain_a_serial(page_probe, capsys) -> 
     assert _SERIAL.hex() not in flat
     assert b"171H120F".hex() not in flat
     assert [r["masked_bytes"] for r in rows] == [len(_SERIAL)] * 3
+
+
+def test_page_query_repeats_once_after_stale_connection(page_probe):
+    """A stale keep-alive socket (#306) must not give a false transport result."""
+    import requests
+
+    reply = page_probe.build_kjrh120l2_page_query(0x2F10)  # any valid string
+    client = _FakeClient(requests.ConnectionError("RemoteDisconnected"), reply)
+    outcome, response, _err = page_probe.send_page_query(client, "code", reply)
+    assert outcome == page_probe.OUTCOME_REPLY
+    assert response == reply
+    assert len(client.sent) == 2

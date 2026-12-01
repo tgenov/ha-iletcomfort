@@ -547,13 +547,15 @@ def send_page_query(client: ILetComfortClient, code: str,
 
     On ``AuthError`` the script logs in again one time. An error during that
     login, or a second ``AuthError``, gives ``auth``, never "unsupported".
-    Only an ``ApiError`` of the query gives ``rejected``. The ``ApiError``
-    text of ``send_hex_command`` holds only the cloud code and message, never
+    Only an ``ApiError`` of the query gives ``rejected``. The query goes
+    through ``query_hex_command``, which sends it again one time after a stale
+    keep-alive connection (#306). The ``ApiError`` text of
+    ``send_hex_command`` holds only the cloud code and message, never
     a reply body.
     """
     try:
         try:
-            return OUTCOME_REPLY, client.send_hex_command(code, command), None
+            return OUTCOME_REPLY, client.query_hex_command(code, command), None
         except AuthError:
             print("  session evicted (14005/12001) - logging in again")
             try:
@@ -561,7 +563,7 @@ def send_page_query(client: ILetComfortClient, code: str,
                 client.login(account, password)
             except (Exception, SystemExit) as err:  # any re-login failure is auth
                 return OUTCOME_AUTH, None, f"re-login failed: {type(err).__name__}"
-            return OUTCOME_REPLY, client.send_hex_command(code, command), None
+            return OUTCOME_REPLY, client.query_hex_command(code, command), None
     except AuthError as err:
         return OUTCOME_AUTH, None, str(err)
     except ApiError as err:
