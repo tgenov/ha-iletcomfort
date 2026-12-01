@@ -288,7 +288,7 @@ async def test_poll_after_unload_does_not_start_push(hass: HomeAssistant) -> Non
     with patch(PUSH_CLS) as push_cls:
         coordinator.schedule_push_sync()
         await coordinator.async_sync_push()
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
         await hass.async_block_till_done()
     push_cls.assert_not_called()
     assert coordinator.push_supervisor.sync_task is None

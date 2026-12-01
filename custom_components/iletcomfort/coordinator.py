@@ -191,15 +191,19 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         )
         self._push_status_watchdog: Callable[[], None] | None = None
         # The MQTT push client, its retry, Repair, outage grace and link
-        # token (#348). The frame handlers stay here.
+        # token (#348). The frame handlers stay here. The supervisor sees this
+        # coordinator only as a ``PushSupervisorHost`` (#358).
         self.push_supervisor = PrimaryPushSupervisor(
             self,
+            hass=hass,
+            entry=entry,
+            health_machine=self.health_machine,
             phone_app=self._phone_app,
             primary_push_requested=self._primary_push_requested,
             region=region,
             apply_transition=self._apply_transition,
-            on_status=self._apply_push_status,
-            on_energy=self._apply_push_energy,
+            on_status=self._on_push_status,
+            on_energy=self._on_push_energy,
             get_certificate=self._async_get_push_certificate,
         )
         # entity_capabilities cache: (data, sn8, view context, result).
@@ -527,7 +531,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             self.probe_runner.reset()
 
         if transition.disable_polling:
-            self.update_interval = None
+            self.disable_polling()
 
         if transition.repair_action == "create":
             ir.async_create_issue(
@@ -562,6 +566,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                     self.async_set_updated_data(transition.state)
                 else:
                     self._publish_without_poll_success(transition.state)
+
+    def disable_polling(self) -> None:
+        """Stop account polling (phone app mode; ``PushSupervisorHost``)."""
+        self.update_interval = None
 
     def _publish_without_poll_success(self, state: HeatPumpState) -> None:
         """Publish push data in HA-primary mode (#315).
@@ -915,10 +923,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """Start or stop HA-primary push in the background after a poll (#313)."""
         self.push_supervisor.schedule_sync()
 
-    async def async_start_push(self) -> None:
-        """Start the MQTT push listener when the mode and dialect want it."""
-        await self.push_supervisor.async_start()
-
     async def _async_get_push_certificate(self) -> AppCert:
         """Mint a push certificate, re-authenticating only when required."""
         return await self.session.async_mint_mqtt_certificate()
@@ -927,17 +931,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """Stop push for good on unload: no later poll can start it again."""
         await self.push_supervisor.async_stop()
 
-    def _apply_push_energy(
-        self, energy_body: bytes, retain: bool = False, token: object | None = None
-    ) -> None:
+    def _on_push_energy(self, energy_body: bytes, retain: bool) -> None:
         """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).
 
         A retained frame is a broker replay, not a new frame from the unit:
-        its values are applied, but it does not set the receive time. A frame
-        from a stopped client is dropped (#346).
+        its values are applied, but it does not set the receive time. The
+        push supervisor drops a frame from a stopped client first (#346).
         """
-        if not self.push_supervisor.accept_frame(token, "energy", live=not retain):
-            return
         transition = self.health_machine.on_push_energy(
             energy_body,
             sn8=self.sn8,
@@ -950,13 +950,11 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._apply_transition(transition)
         self._store_counter_source()
 
-    def _apply_push_status(self, status: ITSStatus, token: object | None = None) -> None:
+    def _on_push_status(self, status: ITSStatus) -> None:
         """Publish a pushed status to entities, reusing the last polled sensors.
 
-        A frame from a stopped client is dropped (#346).
+        The push supervisor drops a frame from a stopped client first (#346).
         """
-        if not self.push_supervisor.accept_frame(token, "status", live=True):
-            return
         transition, decoded_status = self.health_machine.on_push_status(
             status,
             sn8=self.sn8,
@@ -1007,6 +1005,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         )
         self._apply_transition(transition)
 
-    def _apply_push_connected(self, connected: bool, token: object | None = None) -> None:
-        """Apply an MQTT link event (the push supervisor checks its token, #315)."""
-        self.push_supervisor.on_link(connected, token)
+    # Test-only delegates; removed when the tests use the push seam (#358).
+
+    def _apply_push_energy(self, energy_body: bytes, retain: bool = False) -> None:
+        self.push_supervisor.handle_energy(energy_body, retain)
+
+    def _apply_push_status(self, status: ITSStatus) -> None:
+        self.push_supervisor.handle_status(status)
+
+    def _apply_push_connected(self, connected: bool) -> None:
+        self.push_supervisor.on_link(connected)

@@ -44,5 +44,5 @@ async def start_fake_push(coordinator: Any) -> dict[str, Any]:
     """Start push on ``coordinator`` with a fake client; return its callbacks."""
     captured, fake = fake_push_client()
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     return captured

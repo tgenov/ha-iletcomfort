@@ -760,7 +760,7 @@ async def test_push_disabled_by_default_no_client_no_interval_change(hass: HomeA
     with patch(
         "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
 
     push_cls.assert_not_called()
     assert coordinator.update_interval.total_seconds() == DEFAULT_SCAN_INTERVAL
@@ -776,7 +776,7 @@ async def test_push_enabled_starts_client(hass: HomeAssistant):
     ) as push_cls:
         instance = push_cls.return_value
         instance.async_start = AsyncMock()
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
 
     push_cls.assert_called_once()
     instance.async_start.assert_awaited_once()
@@ -796,7 +796,7 @@ async def test_phone_app_mode_starts_push_client(hass: HomeAssistant):
         "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         push_cls.return_value.async_start = AsyncMock()
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
 
     push_cls.assert_called_once()
 
@@ -820,7 +820,7 @@ async def test_phone_app_mode_push_start_failure_does_not_fall_back_to_polling(
         push_cls.return_value.async_start = AsyncMock(
             side_effect=RuntimeError("broker unavailable")
         )
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
 
     assert coordinator.update_interval is None
     assert coordinator.last_update_success is False
@@ -1095,7 +1095,7 @@ async def test_async_stop_push_stops_client(hass: HomeAssistant):
         instance = push_cls.return_value
         instance.async_start = AsyncMock()
         instance.async_stop = AsyncMock()
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
         await coordinator.async_stop_push()
 
     instance.async_stop.assert_awaited_once()

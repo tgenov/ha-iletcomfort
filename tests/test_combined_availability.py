@@ -474,7 +474,7 @@ async def test_a_failed_setup_stops_push(hass: HomeAssistant) -> None:
 
 
 def _start_real_client(coordinator: ILetComfortCoordinator):
-    """Run async_start_push with a fake client class; return its kwargs."""
+    """Run the push supervisor's async_start with a fake client class; return its kwargs."""
     return fake_push_client()
 
 
@@ -484,7 +484,7 @@ async def test_client_link_events_carry_the_token_and_old_ones_are_dropped(
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     captured, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     on_link = captured["on_connected_change"]
     on_link(True)  # type: ignore[operator]
     await hass.async_block_till_done()
@@ -503,7 +503,7 @@ async def test_long_outage_and_reconnect_through_the_client_callbacks(
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     captured, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     on_link = captured["on_connected_change"]
     on_energy = captured["on_energy"]
     on_link(True)  # type: ignore[operator]
@@ -554,7 +554,7 @@ async def _queue_frames_then(
     """
     captured, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     captured["on_connected_change"](True)  # type: ignore[operator]
     await hass.async_block_till_done()
 
@@ -602,11 +602,11 @@ async def test_frames_from_an_old_client_are_dropped_after_a_restart(
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     old, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     await coordinator.push_supervisor.async_stop_client()
     new, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     new["on_connected_change"](True)  # type: ignore[operator]
     await hass.async_block_till_done()
 
@@ -628,7 +628,7 @@ async def test_frames_from_the_current_client_still_apply(
     coordinator = _coordinator(hass, mode)
     captured, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     captured["on_connected_change"](True)  # type: ignore[operator]
     await hass.async_block_till_done()
     data = coordinator.data
