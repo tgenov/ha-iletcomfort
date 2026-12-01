@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -16,6 +17,16 @@ from custom_components.iletcomfort.const import (
     DOMAIN,
     REGION_EU,
 )
+
+
+@pytest.fixture
+def hass_config_dir(hass_tmp_config_dir: str) -> str:
+    """Give each test its own config folder.
+
+    The default folder is shared by every pytest-xdist worker, so one test's
+    migration could rename another test's legacy `.storage/iletcomfort_token`.
+    """
+    return hass_tmp_config_dir
 
 
 async def test_migrate_v1_sets_new_unique_id_and_region(hass: HomeAssistant):
