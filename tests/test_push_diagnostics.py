@@ -39,6 +39,7 @@ from custom_components.iletcomfort.session import (
     MemoryTokenStore,
 )
 from tests.snapshot_helpers import make_state
+from tests.push_helpers import push_energy, push_link
 
 ATW_SN8 = "171H120F"
 APPLIANCE_CODE = "153931629126443"
@@ -213,8 +214,8 @@ async def test_diagnostics_push_block_while_running(hass: HomeAssistant) -> None
         client.async_start = AsyncMock()
         type(client).certificate_expires_at = PropertyMock(return_value=expires)
         await coordinator.async_sync_push()
-        coordinator._apply_push_connected(True)
-        coordinator._apply_push_energy(bytes([0x04]) + bytes(20))
+        push_link(coordinator, True)
+        push_energy(coordinator, bytes([0x04]) + bytes(20))
 
         result = await async_get_config_entry_diagnostics(hass, entry)
     push = result["coordinator"]["push"]
@@ -446,16 +447,16 @@ async def test_expired_certificate_and_failed_renewal_raise_repair_until_push_ru
     with patch(PUSH_CLS) as push_cls:
         _running_client(push_cls, expires=past)
         await coordinator.async_sync_push()
-        coordinator._apply_push_connected(True)
+        push_link(coordinator, True)
         assert _issue(hass, entry) is None
 
         push_cls.call_args.kwargs["on_renewal_failed"]()  # the client callback
         assert _issue(hass, entry) is not None
-        coordinator._apply_push_connected(True)
+        push_link(coordinator, True)
         assert _issue(hass, entry) is None
 
         # The link drops while the expired certificate cannot be renewed.
-        coordinator._apply_push_connected(False)
+        push_link(coordinator, False)
         assert _issue(hass, entry) is not None
 
 
@@ -468,7 +469,7 @@ async def test_failed_renewal_with_valid_certificate_is_diagnostics_only(
         _running_client(push_cls, expires=future)
         await coordinator.async_sync_push()
         push_cls.call_args.kwargs["on_renewal_failed"]()  # the client callback
-        coordinator._apply_push_connected(False)
+        push_link(coordinator, False)
     assert _issue(hass, entry) is None
 
 
@@ -479,7 +480,7 @@ async def test_phone_app_expired_renewal_creates_no_repair(hass: HomeAssistant) 
         _running_client(push_cls, expires=past)
         await coordinator.async_sync_push()
         push_cls.call_args.kwargs["on_renewal_failed"]()  # the client callback
-        coordinator._apply_push_connected(False)
+        push_link(coordinator, False)
     assert _issue(hass, entry) is None
     assert coordinator.push_diagnostics()["last_renewal_error"] == {
         "type": "AuthError",
@@ -540,11 +541,11 @@ async def test_retained_energy_frame_does_not_count_as_a_live_push(
     coordinator, _ = _coordinator(hass)
     now = [1000.0]
     with patch(MONOTONIC, side_effect=lambda: now[0]):
-        coordinator._apply_push_energy(bytes([0x04]) + bytes(20), True)
+        push_energy(coordinator, bytes([0x04]) + bytes(20), True)
         assert coordinator.push_diagnostics()["seconds_since_last_push"] is None
-        coordinator._apply_push_energy(bytes([0x04]) + bytes(20), False)
+        push_energy(coordinator, bytes([0x04]) + bytes(20), False)
         now[0] += 12
-        coordinator._apply_push_energy(bytes([0x04]) + bytes(20), True)
+        push_energy(coordinator, bytes([0x04]) + bytes(20), True)
         assert coordinator.push_diagnostics()["seconds_since_last_push"] == 12.0
 
 
@@ -557,8 +558,8 @@ async def test_push_block_golden_while_running_with_renewal_error(
     with patch(PUSH_CLS) as push_cls, patch(MONOTONIC, side_effect=lambda: now[0]):
         _running_client(push_cls, expires=datetime(2027, 1, 1, tzinfo=timezone.utc))
         await coordinator.async_sync_push()
-        coordinator._apply_push_connected(True)
-        coordinator._apply_push_energy(bytes([0x04]) + bytes(20), False)
+        push_link(coordinator, True)
+        push_energy(coordinator, bytes([0x04]) + bytes(20), False)
         now[0] += 30
         result = await async_get_config_entry_diagnostics(hass, entry)
     push = result["coordinator"]["push"]

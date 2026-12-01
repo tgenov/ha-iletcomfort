@@ -35,9 +35,9 @@ from custom_components.iletcomfort.const import (
     REGION_US,
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
-from custom_components.iletcomfort.health import Latched
+from custom_components.iletcomfort.counter_source import Latched
 from custom_components.iletcomfort.protocols import HeatPumpState, get_adapter
-from tests.push_helpers import start_fake_push
+from tests.push_helpers import push_energy, push_link, start_fake_push
 
 ATW_SN8 = "171H120F"
 APPLIANCE_CODE = "APPL1"
@@ -147,7 +147,7 @@ async def test_a_push_latched_by_a_live_0x04_is_stored(hass: HomeAssistant) -> N
     await _refresh(coordinator)
     assert CONF_COUNTER_SOURCE not in entry.data  # "push" waits for a live frame
 
-    coordinator._apply_push_energy(_energy(7000, 30000))
+    push_energy(coordinator, _energy(7000, 30000))
 
     assert entry.data[CONF_COUNTER_SOURCE] == _record("push", False)
 
@@ -160,7 +160,7 @@ async def test_a_confirmed_0x10_is_stored_as_poll(hass: HomeAssistant) -> None:
 
 
 def _retained(coordinator: ILetComfortCoordinator, kwh: int, thermal: int) -> None:
-    coordinator._apply_push_energy(_energy(kwh, thermal), retain=True)
+    push_energy(coordinator, _energy(kwh, thermal), retain=True)
 
 
 async def test_a_stored_push_stays_push_when_0x10_answers_after_the_restart(
@@ -177,7 +177,7 @@ async def test_a_stored_push_stays_push_when_0x10_answers_after_the_restart(
     _retained(coordinator, 7000, 30000)  # the replay on subscribe: the latest frame
     seen.append(_counters(coordinator.data))
     seen.append(_counters(await _refresh(coordinator)))
-    coordinator._apply_push_energy(_energy(7001, 30001))  # live
+    push_energy(coordinator, _energy(7001, 30001))  # live
     seen.append(_counters(coordinator.data))
     seen.append(_counters(await _refresh(coordinator)))
 
@@ -206,7 +206,7 @@ async def test_an_older_replay_after_a_restart_can_dip_the_total_once(
     seen.append(_counters(coordinator.data))
     _retained(coordinator, 6980, 29980)  # an even older replay is guarded
     seen.append(_counters(coordinator.data))
-    coordinator._apply_push_energy(_energy(7001, 30001))  # live
+    push_energy(coordinator, _energy(7001, 30001))  # live
     seen.append(_counters(coordinator.data))
 
     assert seen == [(None, None), (6990, 29990), (6990, 29990), (7001, 30001)]
@@ -250,7 +250,7 @@ async def test_a_stored_poll_latches_when_0x10_is_confirmed(hass: HomeAssistant)
     coordinator, _, entry = _coordinator(hass, NORDIS, stored=_record("poll", True))
     _retained(coordinator, 7000, 30000)  # before the poll: no cached state yet
     state = await _refresh(coordinator)
-    coordinator._apply_push_energy(_energy(7001, 30001))
+    push_energy(coordinator, _energy(7001, 30001))
 
     assert _counters(state) == NORDIS_0x10_COUNTERS
     assert _counters(coordinator.data) == NORDIS_0x10_COUNTERS
@@ -289,7 +289,7 @@ async def test_a_stored_poll_falls_back_after_three_polls_without_0x10(
     coordinator, client, entry = _coordinator(hass, NORDIS, stored=_record("poll", True))
     client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     seen = [_counters(await _refresh(coordinator))]
-    coordinator._apply_push_energy(_energy(7000, 30000))  # live
+    push_energy(coordinator, _energy(7000, 30000))  # live
     seen.append(_counters(coordinator.data))
     with caplog.at_level(logging.INFO, logger="custom_components.iletcomfort"):
         for _ in range(2):
@@ -359,7 +359,7 @@ async def test_phone_app_mode_clears_and_never_stores_a_source(hass: HomeAssista
     assert CONF_COUNTER_SOURCE not in entry.data
 
     await _refresh(coordinator)
-    coordinator._apply_push_energy(_energy(7000, 30000))
+    push_energy(coordinator, _energy(7000, 30000))
 
     assert CONF_COUNTER_SOURCE not in entry.data
 
@@ -409,7 +409,7 @@ async def test_a_stored_push_shows_no_counters_while_push_cannot_run(
 
     # Push runs: the link connects and the replay on subscribe arrives.
     await start_fake_push(coordinator)
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
     _retained(coordinator, 7000, 30000)
     assert _counters(coordinator.data) == (7000, 30000)
     assert _counters(await _refresh(coordinator)) == (7000, 30000)

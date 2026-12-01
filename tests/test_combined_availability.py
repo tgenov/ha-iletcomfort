@@ -50,7 +50,13 @@ from custom_components.iletcomfort.sensor import (
     PUSH_DATA_AGE_SENSOR_DESCRIPTIONS,
     ILetComfortSensor,
 )
-from tests.push_helpers import fake_push_client, start_fake_push
+from tests.push_helpers import (
+    fake_push_client,
+    push_energy,
+    push_link,
+    push_status,
+    start_fake_push,
+)
 from tests.snapshot_helpers import make_state
 
 ATW_SN8 = "171H120F"
@@ -95,7 +101,7 @@ async def _running(coordinator: ILetComfortCoordinator, *, connected: bool) -> N
     """Run a fake push client, with the MQTT link up or down."""
     if not coordinator.push_supervisor.running:
         await start_fake_push(coordinator)
-    coordinator._apply_push_connected(connected)
+    push_link(coordinator, connected)
 
 
 def _entities(coordinator: ILetComfortCoordinator) -> dict[str, object]:
@@ -142,7 +148,7 @@ async def test_a_long_outage_makes_only_push_data_unavailable_after_the_grace(
     }
 
     with patch.object(coordinator, "async_set_update_error") as set_error:
-        coordinator._apply_push_connected(False)
+        push_link(coordinator, False)
         await _tick(hass, freezer, GRACE - 1)
         assert all(_available(coordinator).values())  # still in the grace period
         await _tick(hass, freezer, 2)
@@ -160,13 +166,13 @@ async def test_a_short_reconnect_never_writes_an_unavailable_state(
     """The ~2 s rc=7 reconnects seen on #129 must not flap the entities."""
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     await _running(coordinator, connected=True)
-    coordinator._apply_push_energy(_ibh_energy_frame())
+    push_energy(coordinator, _ibh_energy_frame())
     seen: list[dict[str, bool]] = []
     coordinator.async_add_listener(lambda: seen.append(_available(coordinator)))
 
-    coordinator._apply_push_connected(False)
+    push_link(coordinator, False)
     await _tick(hass, freezer, 2)
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
     await _tick(hass, freezer, GRACE * 2)
 
     assert seen and all(all(state.values()) for state in seen)
@@ -178,20 +184,20 @@ async def test_after_a_long_outage_the_flags_are_unknown_until_the_next_0x04(
 ) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     await _running(coordinator, connected=True)
-    coordinator._apply_push_energy(_ibh_energy_frame())
+    push_energy(coordinator, _ibh_energy_frame())
     total = coordinator.data.status.total_kwh
     assert coordinator.data.ibh_running is True
 
-    coordinator._apply_push_connected(False)
+    push_link(coordinator, False)
     await _tick(hass, freezer, 90)
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
 
     assert all(_available(coordinator).values())
     assert coordinator.data.ibh_running is None
     assert coordinator.data.dhw_active is None
     assert coordinator.data.status.total_kwh == total  # counters unchanged
 
-    coordinator._apply_push_energy(_ibh_energy_frame())  # the next live frame
+    push_energy(coordinator, _ibh_energy_frame())  # the next live frame
     assert coordinator.data.ibh_running is True
     assert coordinator.data.dhw_active is True
 
@@ -202,17 +208,17 @@ async def test_a_retained_replay_after_a_long_outage_keeps_the_flags_unknown(
     """A replay can be hours old (#334): only a live frame ends the stale state."""
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     await _running(coordinator, connected=True)
-    coordinator._apply_push_energy(_ibh_energy_frame())
-    coordinator._apply_push_connected(False)
+    push_energy(coordinator, _ibh_energy_frame())
+    push_link(coordinator, False)
     await _tick(hass, freezer, 90)
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
     assert coordinator.data.ibh_running is None
 
-    coordinator._apply_push_energy(_ibh_energy_frame(), retain=True)
+    push_energy(coordinator, _ibh_energy_frame(), retain=True)
     assert coordinator.data.ibh_running is None
     assert coordinator.data.dhw_active is None
 
-    coordinator._apply_push_energy(_ibh_energy_frame())  # live
+    push_energy(coordinator, _ibh_energy_frame())  # live
     assert coordinator.data.ibh_running is True
     assert coordinator.data.dhw_active is True
 
@@ -222,10 +228,10 @@ async def test_a_poll_keeps_the_flags_unknown_after_a_long_outage(
 ) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     await _running(coordinator, connected=True)
-    coordinator._apply_push_energy(_ibh_energy_frame())
-    coordinator._apply_push_connected(False)
+    push_energy(coordinator, _ibh_energy_frame())
+    push_link(coordinator, False)
     await _tick(hass, freezer, 90)
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
     state = coordinator.data
     transition = coordinator.health_machine.on_poll_complete(
         sn8=ATW_SN8,
@@ -246,7 +252,7 @@ async def test_reconnect_restores_the_push_data(
     assert _available(coordinator)["dhw_active"] is False
     listener = MagicMock()
     coordinator.async_add_listener(listener)
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
     listener.assert_called()
     assert all(_available(coordinator).values())
 
@@ -270,7 +276,7 @@ async def test_the_grace_timer_ends_on_unload(
 ) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     await _running(coordinator, connected=True)
-    coordinator._apply_push_connected(False)
+    push_link(coordinator, False)
     assert coordinator.push_supervisor.grace_timer_pending
     await coordinator.async_stop_push()
     assert not coordinator.push_supervisor.grace_timer_pending
@@ -300,7 +306,7 @@ async def test_capabilities_are_cached_and_follow_the_link(
     await _running(coordinator, connected=True)
     first = coordinator.entity_capabilities
     assert coordinator.entity_capabilities is first
-    coordinator._apply_push_connected(False)
+    push_link(coordinator, False)
     await _tick(hass, freezer, GRACE + 1)
     after = coordinator.entity_capabilities
     assert after is not first
@@ -332,8 +338,8 @@ async def test_a_push_after_a_failed_poll_keeps_entities_unavailable(
 
     energy = bytearray(_frame("0x04"))
     energy[1] = 0x10
-    coordinator._apply_push_energy(bytes(energy))
-    coordinator._apply_push_status(ITSStatus(raw_body=_frame("0x01")))
+    push_energy(coordinator, bytes(energy))
+    push_status(coordinator, ITSStatus(raw_body=_frame("0x01")))
 
     assert coordinator.last_update_success is False
     assert not any(_available(coordinator).values())
@@ -348,7 +354,7 @@ async def test_a_push_after_a_good_poll_updates_entities(hass: HomeAssistant) ->
     coordinator.async_add_listener(listener)
     energy = bytearray(_frame("0x04"))
     energy[1] = 0x10
-    coordinator._apply_push_energy(bytes(energy))
+    push_energy(coordinator, bytes(energy))
     listener.assert_called()
     assert coordinator.last_update_success is True
     assert coordinator.data.ibh_running is True
@@ -359,10 +365,10 @@ async def test_a_retained_replay_does_not_change_last_energy_update(
 ) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     await _running(coordinator, connected=True)
-    coordinator._apply_push_energy(_frame("0x04"))
+    push_energy(coordinator, _frame("0x04"))
     first = coordinator.data.last_energy_update
     assert first is not None
-    coordinator._apply_push_energy(_frame("0x04"), retain=True)
+    push_energy(coordinator, _frame("0x04"), retain=True)
     assert coordinator.data.last_energy_update == first
 
 
@@ -386,7 +392,7 @@ async def test_frequent_pushes_do_not_starve_the_poll(
     # A push every 20 s for 5 minutes; the poll interval is 60 s.
     for _ in range(15):
         freezer.tick(timedelta(seconds=20))
-        coordinator._apply_push_energy(_frame("0x04"))
+        push_energy(coordinator, _frame("0x04"))
         async_fire_time_changed(hass)
         await hass.async_block_till_done()
     unsub()
@@ -401,7 +407,7 @@ async def test_phone_app_disconnect_still_marks_everything_unavailable(
 ) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_PHONE_APP)
     await _running(coordinator, connected=True)
-    coordinator._apply_push_connected(False)
+    push_link(coordinator, False)
     assert coordinator.last_update_success is False
 
 
@@ -409,7 +415,7 @@ async def test_phone_app_push_still_restores_success(hass: HomeAssistant) -> Non
     coordinator = _coordinator(hass, OPERATION_MODE_PHONE_APP)
     await _running(coordinator, connected=True)
     coordinator.async_set_update_error(UpdateFailed("x"))
-    coordinator._apply_push_energy(_frame("0x04"))
+    push_energy(coordinator, _frame("0x04"))
     assert coordinator.last_update_success is True
     assert coordinator.view_context.push_live is True
 
@@ -474,7 +480,7 @@ async def test_a_failed_setup_stops_push(hass: HomeAssistant) -> None:
 
 
 def _start_real_client(coordinator: ILetComfortCoordinator):
-    """Run async_start_push with a fake client class; return its kwargs."""
+    """Run the push supervisor's async_start with a fake client class; return its kwargs."""
     return fake_push_client()
 
 
@@ -484,7 +490,7 @@ async def test_client_link_events_carry_the_token_and_old_ones_are_dropped(
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     captured, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     on_link = captured["on_connected_change"]
     on_link(True)  # type: ignore[operator]
     await hass.async_block_till_done()
@@ -503,7 +509,7 @@ async def test_long_outage_and_reconnect_through_the_client_callbacks(
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     captured, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     on_link = captured["on_connected_change"]
     on_energy = captured["on_energy"]
     on_link(True)  # type: ignore[operator]
@@ -554,7 +560,7 @@ async def _queue_frames_then(
     """
     captured, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     captured["on_connected_change"](True)  # type: ignore[operator]
     await hass.async_block_till_done()
 
@@ -602,11 +608,11 @@ async def test_frames_from_an_old_client_are_dropped_after_a_restart(
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     old, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     await coordinator.push_supervisor.async_stop_client()
     new, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     new["on_connected_change"](True)  # type: ignore[operator]
     await hass.async_block_till_done()
 
@@ -628,7 +634,7 @@ async def test_frames_from_the_current_client_still_apply(
     coordinator = _coordinator(hass, mode)
     captured, fake = _start_real_client(coordinator)
     with fake:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
     captured["on_connected_change"](True)  # type: ignore[operator]
     await hass.async_block_till_done()
     data = coordinator.data

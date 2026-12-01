@@ -689,6 +689,7 @@ class AtwPushEnergy:
     """ATW semantics of the MQTT 0x04 energy frame (``PushEnergyRules``, #348)."""
 
     subtype = ATW_ENERGY_NOTIFY_SUBTYPE
+    min_len = ATW_ENERGY_NOTIFY_MIN_LEN
 
     def merge(self, previous: bytes | None, frame: bytes) -> bytes:
         return merge_atw_energy_notify(previous, frame)
@@ -1216,7 +1217,6 @@ class AtwAdapter:
     # notifications (#129), so availability follows the MQTT link alone.
     periodic_status_push = False
     accepts_status_push = True
-    accepts_energy_notify = True
     push_energy: PushEnergyRules | None = ATW_PUSH_ENERGY
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True

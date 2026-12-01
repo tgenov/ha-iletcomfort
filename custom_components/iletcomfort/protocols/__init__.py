@@ -70,6 +70,23 @@ def get_adapter(sn8_or_profile: str | ModelProfile | None) -> ProtocolAdapter:
     return _ADAPTERS[profile]
 
 
+def is_push_energy_frame(subtype: int, body: bytes | bytearray) -> bool:
+    """Return True when a push frame is an energy frame of any dialect (#358).
+
+    The MQTT push client routes a frame to its energy callback with this, so
+    it never names a dialect subtype. It checks every registered dialect's
+    ``push_energy`` rules, not only the selected dialect's: the client runs
+    before ``sn8`` is known and is not restarted on a dialect change, and the
+    health machine applies the frame for the dialect of each event (a frame
+    on a dialect without rules only refreshes the push freshness).
+    """
+    return any(
+        rules.subtype == subtype and len(body) >= rules.min_len
+        for rules in (adapter.push_energy for adapter in _ADAPTERS.values())
+        if rules is not None
+    )
+
+
 def dialect_label(sn8: str | None) -> str:
     """Return the selected dialect's name for log output (not for branching)."""
     return get_adapter(sn8).profile.value
@@ -159,6 +176,7 @@ __all__ = [
     "WriteRefused",
     "get_adapter",
     "is_kjrh120l_dual_state",
+    "is_push_energy_frame",
     "merge_atw_energy_notify",
     "guard_retained_energy_counters",
     "profile_climate_temp_bounds",

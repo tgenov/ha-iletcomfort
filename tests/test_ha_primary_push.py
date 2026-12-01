@@ -30,6 +30,7 @@ from custom_components.iletcomfort.const import (
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.protocols import get_adapter
 from tests.snapshot_helpers import make_state
+from tests.push_helpers import push_link
 
 ATW_SN8 = "171H120F"
 PUSH_CLS = "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
@@ -195,8 +196,8 @@ async def test_ha_primary_mqtt_disconnect_keeps_entities_available(
     hass: HomeAssistant,
 ) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY, push=True)
-    coordinator._apply_push_connected(True)
-    coordinator._apply_push_connected(False)
+    push_link(coordinator, True)
+    push_link(coordinator, False)
     assert coordinator.last_update_success is True
     assert coordinator.update_interval.total_seconds() == DEFAULT_SCAN_INTERVAL
 
@@ -288,7 +289,7 @@ async def test_poll_after_unload_does_not_start_push(hass: HomeAssistant) -> Non
     with patch(PUSH_CLS) as push_cls:
         coordinator.schedule_push_sync()
         await coordinator.async_sync_push()
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
         await hass.async_block_till_done()
     push_cls.assert_not_called()
     assert coordinator.push_supervisor.sync_task is None

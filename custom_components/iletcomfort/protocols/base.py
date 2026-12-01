@@ -461,12 +461,10 @@ class ProtocolAdapter(Protocol):
     # Whether the device publishes 0x01 status pushes on a fixed cadence while
     # idle. Only then can silence on a live MQTT link mean the data is stale.
     periodic_status_push: bool
-    # Whether an unsolicited MQTT 0x04 energy notification carries values this
-    # dialect overlays (``apply_overlays(energy_notify=...)``).
-    accepts_energy_notify: bool
     # What an unsolicited MQTT energy frame means for this dialect (#348):
-    # its subtype, the merge and the retained-frame counter guard. Set
-    # exactly when ``accepts_energy_notify`` is True; the health machine keeps
+    # its subtype, the merge and the retained-frame counter guard. None when
+    # the dialect does not overlay a push energy frame
+    # (``apply_overlays(energy_notify=...)``, #358); the health machine keeps
     # the frames in an ``EnergyLedger``.
     push_energy: PushEnergyRules | None
     # Whether an MQTT 0x01 status push is decoded and published. False keeps
