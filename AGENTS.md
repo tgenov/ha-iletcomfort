@@ -379,7 +379,10 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   subtype, 50 zeroes, and twelve `03,1e` pairs is a cloud placeholder, not live telemetry. The app can
   show live Zone-1 water/outdoor values that do not occur in that frame. Suppress template-derived
   temperatures and ODU current/voltage as unavailable, while retaining the status-derived Zone-1/DHW
-  setpoints and DHW tank temperature. Gate on the frame structure as well as the ATW profile;
+  setpoints and DHW tank temperature. Since #341 `AtwAdapter.decode_sensors` keeps no field from a template:
+  it returns a fresh `ITSSensors` with only `raw_body`. Before, the device `sw_version` showed
+  `2000-00-00 v0` from the template, and the diagnostics showed template values for water flow,
+  DC current/voltage and the online unit count. Gate on the frame structure as well as the ATW profile;
   never suppress or remap all `171H120F` sensor frames from `sn8` alone. The template also appears as
   38 bytes with constant `0x28` and no separator (Rotenso #124, Kaisai #123) and, on NØRDIS (#132),
   in Galmet's 75-byte shape with non-zero group payloads that read like `hh,00,hh,00` time slots — the
