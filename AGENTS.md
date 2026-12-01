@@ -726,11 +726,25 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - Not mapped: `0x2F10` Tp (discharge, `[17]`), Th (suction, `[43]`), TF (`[46]`), buffer tank (`[137]`),
   fans, pump hours and pump PWM. The integration's `tp_temp`/`tf_temp`/`th_temp` mean plate HX,
   refrigerant and DHW tank, which are different sensors, so they stay `None`. The `0x2F12`
-  instantaneous power and capacity are not mapped. Page `0x2F17` is not read. No error-code location
-  is known, so `error_code` is 0 (KJR-86T3 precedent).
+  instantaneous power and capacity are not mapped. Page `0x2F17` is not read. `0x2010[104..108]`
+  is the controller clock (`YY MM DD HH MM`, local time; about 10 minutes fast on the #272 unit); not
+  published.
 - Evidence limit: one unit, captured 2026-11-30 with the compressor running (plus a 2026-11-29 `0x2010`
-  frame with Zone 1 off). The values were compared with controller photos taken at a different time;
-  that is **not** a paired capture.
+  frame with Zone 1 off), compared with controller photos taken at a different time. **Paired** on
+  2026-12-01 (a log of 8 records, 18:05–18:11 UTC, with controller photos taken in the same
+  seconds; two records are pinned in `tests/test_kjrh120l2.py`): the Zone-1 target (`[14..15]`
+  followed a change 64 → 65 → 64 °C), water outlet (58.1 °C exact), T4 and run mode (Heating).
+  Zone-1 power `[10]` went 1 → 0 in the log, but no controller screen shows Zone-1 power, so it is
+  not paired: the controller's "Operating status" is another field (it read Off at 18:05 while `[10]`
+  was 1). No value was photographed while the compressor ran (frequency, pressure, EXV, currents,
+  `0x2F12` power/capacity), so those are still not paired with a controller reading. Who sent the 2026-12-01 target and Zone-1 changes (app,
+  controller or the reporter's prototype) is not known, so they are no write evidence.
+- `0x2F17[11]` is a candidate for the controller's "Operating status" (from the reporter's prototype
+  only; not mapped). It read 0 at both Off photos and 1 in the one frame with the compressor at
+  24 Hz (no photo). At 18:10:51 it read 0 with the compressor still at 11 Hz, so it is **not**
+  compressor running (P1). Not published until a paired On capture and a P4 candidate exist; reading
+  it would add a fourth page query to every poll. If published: a diagnostic entity that never sets
+  `comp_running` or `hvac_action` (P6).
 - Flags: `periodic_status_push = False`, `accepts_status_push = False` (a pushed `0x01` frame does not
   change the polled state), `polls_extended_telemetry = True` (`HeatPumpState` then publishes EXV, water
   flow, DC bus and thermal energy, which are otherwise ATW `0x10` only). No optional entities; the
