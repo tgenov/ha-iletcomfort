@@ -720,6 +720,23 @@ class AcquisitionHealthStateMachine:
         rules = adapter.push_energy
         if cached_state is None or rules is None:
             return AcquisitionTransition(health=self._health, watchdog_action=watchdog)
+        if not energy_body or energy_body[0] != rules.subtype:
+            # The push client routes a frame when any dialect has rules for
+            # its subtype (``is_push_energy_frame``). Apply it only with its
+            # own dialect's rules, never under the selected dialect's subtype
+            # (#360). It still counts as push activity (above).
+            subtype = f"0x{energy_body[0]:02X}" if energy_body else "none"
+            return AcquisitionTransition(
+                health=self._health,
+                watchdog_action=watchdog,
+                log_events=(
+                    (
+                        logging.DEBUG,
+                        f"MQTT energy frame subtype {subtype} ignored: the selected "
+                        f"dialect's push energy subtype is 0x{rules.subtype:02X}",
+                    ),
+                ),
+            )
         if received_at is not None:
             self._energy_received_at = received_at
 

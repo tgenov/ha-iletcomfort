@@ -81,3 +81,34 @@ def test_the_push_client_routes_energy_frames_by_the_dialect_rules() -> None:
     assert is_push_energy_frame(0x04, _energy(1, 2)) is True
     assert is_push_energy_frame(0x04, _energy(1, 2)[:10]) is False
     assert is_push_energy_frame(0x01, bytes([0x01]) + bytes(24)) is False
+
+
+def test_push_energy_routing_takes_the_union_of_every_dialect() -> None:
+    """Pin the routing rule when two dialects have push energy rules (#360).
+
+    ``is_push_energy_frame`` takes no ``sn8``: the push client starts before
+    ``sn8`` is known and is not restarted on a dialect change. So a frame is
+    routed to the energy callback when *any* registered dialect has rules
+    for its subtype and its body is long enough for those rules, also when
+    another dialect is selected. Each dialect's ``min_len`` applies only to
+    its own subtype, and a dialect without rules adds nothing.
+
+    The health machine then applies the body only when its subtype is the
+    *selected* dialect's ``rules.subtype``; another dialect's frame only
+    counts as push activity (``test_health.py``, #360).
+    """
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from custom_components.iletcomfort.protocols import ModelProfile, is_push_energy_frame
+
+    other = SimpleNamespace(push_energy=SimpleNamespace(subtype=0x09, min_len=3))
+    assert is_push_energy_frame(0x09, bytes([0x09, 0, 0])) is False
+    with patch.dict(_ADAPTERS, {ModelProfile.KJRH120L: other}):
+        assert is_push_energy_frame(0x09, bytes([0x09, 0, 0])) is True
+        assert is_push_energy_frame(0x09, bytes([0x09, 0])) is False
+        # The ATW rules still route 0x04 frames, with their own min_len.
+        assert is_push_energy_frame(0x04, _energy(1, 2)) is True
+        assert is_push_energy_frame(0x04, _energy(1, 2)[:10]) is False
+        # The other dialect's min_len does not apply to the ATW subtype.
+        assert is_push_energy_frame(0x04, bytes([0x04, 0, 0])) is False

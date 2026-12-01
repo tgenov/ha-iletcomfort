@@ -70,6 +70,28 @@ def get_adapter(sn8_or_profile: str | ModelProfile | None) -> ProtocolAdapter:
     return _ADAPTERS[profile]
 
 
+def all_probe_specs() -> tuple[OptionalProbe, ...]:
+    """Return the optional probes of every registered dialect (#360).
+
+    In registry order, each ``capability`` once. ``DeviceCapabilities``
+    keeps one session ``ProbeState`` for each, so the diagnostics ``probes``
+    block shows the same keys for every dialect. Two dialects that name the
+    same ``capability`` share its state and must give the same
+    ``diagnostics_key``.
+    """
+    specs: dict[str, OptionalProbe] = {}
+    for adapter in _ADAPTERS.values():
+        for spec in adapter.probe_catalogue:
+            known = specs.get(spec.capability)
+            if known is None:
+                specs[spec.capability] = spec
+            elif known.diagnostics_key != spec.diagnostics_key:
+                raise ValueError(
+                    f"probe capability {spec.capability!r} has two diagnostics keys"
+                )
+    return tuple(specs.values())
+
+
 def is_push_energy_frame(subtype: int, body: bytes | bytearray) -> bool:
     """Return True when a push frame is an energy frame of any dialect (#358).
 
@@ -176,6 +198,7 @@ __all__ = [
     "WriteRefused",
     "get_adapter",
     "is_kjrh120l_dual_state",
+    "all_probe_specs",
     "is_push_energy_frame",
     "merge_atw_energy_notify",
     "guard_retained_energy_counters",

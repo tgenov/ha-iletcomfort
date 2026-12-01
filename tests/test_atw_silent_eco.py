@@ -187,8 +187,8 @@ async def test_coordinator_probes_silent_and_eco_and_wires_entities_and_diagnost
         data = await coord._poll()
     coord.async_set_updated_data(data)
 
-    assert coord.capabilities.atw_silent.supported is True
-    assert coord.capabilities.atw_eco.supported is True
+    assert coord.capabilities.probe("atw_silent").supported is True
+    assert coord.capabilities.probe("atw_eco").supported is True
     assert data.status.atw.silent_level == 2
     assert data.status.atw.eco_mode is True
 
@@ -232,9 +232,9 @@ async def test_coordinator_disables_0x05_and_0x07_on_initial_api_error_and_retri
         d3 = await coord._poll()
 
     assert client.query_atw_silent.call_count == 1
-    assert coord.capabilities.atw_silent.supported is False
+    assert coord.capabilities.probe("atw_silent").supported is False
     assert client.query_atw_eco.call_count == 3
-    assert coord.capabilities.atw_eco.supported is True
+    assert coord.capabilities.probe("atw_eco").supported is True
     assert d1.status.atw.eco_mode is True
     assert d2.status.atw.eco_mode is True  # cached fallback on transient error
     assert d3.status.atw.eco_mode is False

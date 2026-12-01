@@ -702,8 +702,8 @@ async def test_rejected_0x05_leaves_level_unavailable(hass: HomeAssistant, mock_
     assert hass.states.get(ids["APPL1_kjrh120l_silent"]).state == STATE_OFF
     # Disabled for the session after the first rejection, in its own state.
     assert mock_client.query_kjrh120l_silent.call_count == 1
-    assert coordinator.capabilities.kjrh120l_silent.supported is False
-    assert coordinator.capabilities.atw_silent.supported is None
+    assert coordinator.capabilities.probe("kjrh120l_silent").supported is False
+    assert coordinator.capabilities.probe("atw_silent").supported is None
 
 
 async def test_never_dual_unit_gets_no_new_entities(hass: HomeAssistant, mock_client):

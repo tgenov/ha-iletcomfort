@@ -746,6 +746,7 @@ _KJRH120L_SILENT_PROBE = OptionalProbe(
     min_len=KJRH120L_SILENT_MIN_LEN,
     fetcher="query_kjrh120l_silent",
     capability="kjrh120l_silent",
+    diagnostics_key="0x05_kjrh120l_silent",
 )
 KJRH120L_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (_KJRH120L_SILENT_PROBE,)
 

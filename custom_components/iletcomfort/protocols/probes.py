@@ -20,9 +20,11 @@ class OptionalProbe:
 
     ``fetcher`` is the name of the ``ILetComfortClient`` method that queries
     the subtype (it takes the appliance code and returns the reply body).
-    ``capability`` is the name of the ``DeviceCapabilities`` field that holds
-    the session ``ProbeState``. With these two keys the coordinator never
-    names a dialect subtype (AGENTS.md §4).
+    ``capability`` is the key of the session ``ProbeState`` in
+    ``DeviceCapabilities`` (#360). ``diagnostics_key`` is the key of that
+    state in the diagnostics ``probes`` block (``probes_as_dict``); it is a
+    contract with the diagnostics file and must not change. With these keys
+    the coordinator never names a dialect subtype (AGENTS.md §4).
 
     ``sanitize`` (optional) maps the reply body to the form that is stored.
     The coordinator applies it before the body goes into ``raw_frames`` or the
@@ -37,6 +39,7 @@ class OptionalProbe:
     sanitize: Callable[[bytes], bytes] | None = field(default=None, compare=False)
     fetcher: str = field(kw_only=True)
     capability: str = field(kw_only=True)
+    diagnostics_key: str = field(kw_only=True)
 
 
 @dataclass(frozen=True)

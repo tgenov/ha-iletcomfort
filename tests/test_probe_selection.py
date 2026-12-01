@@ -233,9 +233,9 @@ async def test_rejected_0x10_disables_it_and_never_queries_0x0a(
     assert first == [name for name in expected if name != "hmi"]
     assert second == [name for name in expected if name not in ("unit", "hmi")]
     if "unit" in expected:
-        assert coord.capabilities.atw_unit_params.supported is False
+        assert coord.capabilities.probe("atw_unit_params").supported is False
     else:
-        assert coord.capabilities.atw_unit_params.supported is None
+        assert coord.capabilities.probe("atw_unit_params").supported is None
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -422,10 +422,10 @@ async def test_energy_push_only_overlays_on_energy_notify_dialects(
     if accepts:
         assert coord.data is not before
         assert coord.data.raw_frames[0x04] == ENERGY_0X04
-        assert coord._atw_energy_notify == ENERGY_0X04
+        assert coord.atw_energy_notify == ENERGY_0X04
     else:
         assert coord.data is before
-        assert coord._atw_energy_notify is None
+        assert coord.atw_energy_notify is None
 
 
 @pytest.mark.parametrize(
@@ -447,7 +447,7 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
     coord, client, _manager = _make_coordinator(hass, case, sn8=before)
     sentinel = MagicMock()
     coord.data = sentinel
-    coord.capabilities.atw_unit_params.mark_unsupported("earlier")
+    coord.capabilities.probe("atw_unit_params").mark_unsupported("earlier")
     coord.probe_runner.last_frames[0x10] = b"\x10stale"
 
     async def _fetch_meta() -> None:
@@ -467,19 +467,19 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
     if invalidated:
         assert seen["data_at_query"] is None
         assert coord.probe_runner.last_frames.get(0x10) != b"\x10stale"
-        assert coord.capabilities.atw_unit_params.error != "earlier"
+        assert coord.capabilities.probe("atw_unit_params").error != "earlier"
     else:
         assert seen["data_at_query"] is sentinel
         assert coord.probe_runner.last_frames[0x10] == b"\x10stale"
-        assert coord.capabilities.atw_unit_params.supported is False
+        assert coord.capabilities.probe("atw_unit_params").supported is False
 
 
 def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None:
     """Guard the probe keys the coordinator resolves (#110 review, #348).
 
     A dialect decides *which* optional subtypes to probe and names the client
-    method (``fetcher``) and the ``DeviceCapabilities`` field (``capability``)
-    for each. A wrong name would raise AttributeError in ``_poll`` and fail
+    method (``fetcher``) and the ``DeviceCapabilities`` key (``capability``)
+    for each. A wrong name would raise AttributeError or KeyError in ``_poll`` and fail
     every poll, so every probe any registered adapter can return for any
     corpus capture must name a real client method and a ``ProbeState``, must
     be in the dialect's ``probe_catalogue``, and every ``requires`` must name
@@ -502,7 +502,7 @@ def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None
             assert set(adapter.reusable_subtypes(regular_polling=regular)) <= catalogued
         for spec in catalogue:
             assert callable(getattr(ILetComfortClient, spec.fetcher))
-            assert isinstance(getattr(capabilities, spec.capability), ProbeState)
+            assert isinstance(capabilities.probe(spec.capability), ProbeState)
         for case in CASES:
             frames = _frames(case)
             status = adapter.decode_status(decode_its_status(bytearray(frames[0x01])))

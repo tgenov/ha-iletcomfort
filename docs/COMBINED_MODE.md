@@ -28,7 +28,11 @@ Where the code is (#348):
   frame, retained guard record). The dialect gives the meaning of a push energy frame
   (`ProtocolAdapter.push_energy`; ATW: `atw.AtwPushEnergy`: subtype, `min_len`, merge and
   retained guard). `protocols.is_push_energy_frame` asks the rules of every dialect, so the
-  MQTT client routes an energy frame without naming a subtype (#358).
+  MQTT client routes an energy frame without naming a subtype (#358). It takes the union of
+  the rules, because the client has no `sn8`. The health machine applies a frame only when
+  its subtype is the selected dialect's `rules.subtype`. A frame of another dialect only counts
+  as push activity and is logged at DEBUG (#360; `tests/test_push_energy_ledger.py`,
+  `tests/test_health.py`).
 - `counter_source.py` (#358): the counter-source policy, which is session policy and not
   dialect logic: `Undecided` / `Latched`, `resolve_counter_source`, `observe_live_energy`,
   `UNDECIDED_POLLS_BEFORE_PUSH`, `CounterSourceTracker` (the session state that the health

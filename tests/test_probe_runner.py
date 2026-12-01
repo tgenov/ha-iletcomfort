@@ -107,7 +107,7 @@ async def test_a_confirmed_probe_is_stored_masked_and_reported() -> None:
     assert round_.outcomes[0x10] == ProbeOutcome(supported=True, requested=True)
     # An empty 0x05/0x07 reply before any valid one disables the probe.
     assert round_.outcomes[0x05] == ProbeOutcome(supported=False, requested=True)
-    assert capabilities.atw_unit_params.supported is True
+    assert capabilities.probe("atw_unit_params").supported is True
     assert set(round_.outcomes) == {0x10, 0x0A, 0x05, 0x07}
 
 
@@ -133,7 +133,7 @@ async def test_a_first_api_error_disables_and_a_later_one_falls_back() -> None:
     rejected = _ok_client()
     rejected.replies["query_atw_unit_params"] = ApiError("code=1214")
     round_ = await _run(runner, rejected, template=True)
-    assert capabilities.atw_unit_params.supported is False
+    assert capabilities.probe("atw_unit_params").supported is False
     assert 0x10 not in round_.raw_frames
     assert "query_atw_hmi_params" not in rejected.calls  # requires 0x10
 
@@ -142,7 +142,7 @@ async def test_a_first_api_error_disables_and_a_later_one_falls_back() -> None:
     first = await _run(runner, client, template=True)
     client.replies["query_atw_unit_params"] = ApiError("blip")
     second = await _run(runner, client, template=True)
-    assert capabilities.atw_unit_params.supported is True
+    assert capabilities.probe("atw_unit_params").supported is True
     assert second.raw_frames[0x10] == first.raw_frames[0x10]
     assert second.reused == frozenset()
 
@@ -153,7 +153,7 @@ async def test_auth_errors_propagate_and_reset_forgets_everything() -> None:
     await _run(runner, client, template=True)
     runner.reset()
     assert runner.last_frames == {}
-    assert capabilities.atw_unit_params.supported is None
+    assert capabilities.probe("atw_unit_params").supported is None
 
     client.replies["query_atw_unit_params"] = AuthError("token")
     with pytest.raises(AuthError):
