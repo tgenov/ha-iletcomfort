@@ -6,8 +6,9 @@ may reuse without asking again (``reusable_subtypes``). This runner owns the
 rest, so the coordinator never names a dialect subtype:
 
 - the session probe state (one ``ProbeState`` per probe, in
-  ``DeviceCapabilities``): a first ``ApiError`` or invalid reply disables the
-  probe for the session (AGENTS.md §4), a later error is transient;
+  ``DeviceCapabilities``, keyed by ``OptionalProbe.capability``): a first
+  ``ApiError`` or invalid reply disables the probe for the session
+  (AGENTS.md §4), a later error is transient;
 - the last valid reply per subtype, reused on a transient error and for a
   reusable subtype that this poll did not ask for;
 - the subtypes asked for in the current poll, for the probe outcomes.
@@ -73,8 +74,7 @@ class OptionalProbeRunner:
 
     def probe_state(self, spec: OptionalProbe) -> ProbeState:
         """Return the session ``ProbeState`` that ``spec`` names."""
-        state: ProbeState = getattr(self._capabilities, spec.capability)
-        return state
+        return self._capabilities.probe(spec.capability)
 
     async def async_run(
         self,

@@ -718,6 +718,7 @@ _ATW_UNIT_PARAMS_PROBE = OptionalProbe(
     sanitize=mask_atw_unit_params_serial,
     fetcher="query_atw_unit_params",
     capability="atw_unit_params",
+    diagnostics_key="0x10_unit_params",
 )
 _ATW_HMI_PARAMS_PROBE = OptionalProbe(
     subtype=ATW_HMI_PARAMS_SUBTYPE,
@@ -726,6 +727,7 @@ _ATW_HMI_PARAMS_PROBE = OptionalProbe(
     requires=ATW_UNIT_PARAMS_SUBTYPE,
     fetcher="query_atw_hmi_params",
     capability="atw_hmi_params",
+    diagnostics_key="0x0a_hmi_params",
 )
 _ATW_SILENT_PROBE = OptionalProbe(
     subtype=ATW_SILENT_SUBTYPE,
@@ -733,6 +735,7 @@ _ATW_SILENT_PROBE = OptionalProbe(
     min_len=ATW_SILENT_MIN_LEN,
     fetcher="query_atw_silent",
     capability="atw_silent",
+    diagnostics_key="0x05_silent",
 )
 _ATW_ECO_PROBE = OptionalProbe(
     subtype=ATW_ECO_SUBTYPE,
@@ -740,6 +743,7 @@ _ATW_ECO_PROBE = OptionalProbe(
     min_len=ATW_ECO_MIN_LEN,
     fetcher="query_atw_eco",
     capability="atw_eco",
+    diagnostics_key="0x07_eco",
 )
 # Every optional subtype the ATW dialect can ask for (#348): the coordinator
 # reports a session probe outcome for each one after every poll.

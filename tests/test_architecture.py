@@ -11,6 +11,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "custom_components" / "iletcomfort"
 PROTOCOLS_DIR = PACKAGE_ROOT / "protocols"
 
@@ -133,45 +135,120 @@ def test_no_model_profile_branching_outside_protocols() -> None:
     )
 
 
-def _dialect_imports(tree: ast.Module, dialects: set[str]) -> set[str]:
-    """Return every dialect module that ``tree`` imports, in any form.
+def _dotted(node: ast.expr) -> list[str] | None:
+    """Return ``a.b.c`` as ``["a", "b", "c"]``, or None if the root is not a name."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    parts.append(node.id)
+    return parts[::-1]
 
-    Catches ``from .protocols.atw import X``, ``import ....protocols.atw``
-    and the name-level ``from .protocols import atw``.
+
+def _dialect_ref(parts: list[str], dialects: set[str]) -> str | None:
+    """Return ``protocols.<dialect>.<symbol>`` for a dotted path, if it names one.
+
+    A path that ends at the dialect module itself gives the symbol ``*``
+    (the whole module); the allowlist never grants it.
+    """
+    for i, (before, name) in enumerate(zip(parts, parts[1:])):
+        if before == "protocols" and name in dialects:
+            symbol = parts[i + 2] if i + 2 < len(parts) else "*"
+            return f"protocols.{name}.{symbol}"
+    return None
+
+
+def _dialect_symbols(tree: ast.Module, dialects: set[str]) -> set[str]:
+    """Return every dialect symbol that ``tree`` uses, as ``protocols.<dialect>.<name>``.
+
+    Catches ``from .protocols.atw import X``, the module imports
+    ``import ....protocols.atw`` and ``from .protocols import atw`` (symbol
+    ``*``, then ``atw.X``), and attribute access through an imported
+    ``protocols`` package (``from . import protocols``, then
+    ``protocols.atw.X``, also under an alias) (#360).
     """
     found: set[str] = set()
+    bound: dict[str, list[str]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 parts = alias.name.split(".")
-                for before, name in zip(parts, parts[1:]):
-                    if before == "protocols" and name in dialects:
-                        found.add(f"protocols.{name}")
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            parts = node.module.split(".")
-            if parts[-1] == "protocols":
-                found.update(
-                    f"protocols.{alias.name}" for alias in node.names if alias.name in dialects
-                )
-            for before, name in zip(parts, parts[1:]):
-                if before == "protocols" and name in dialects:
-                    found.add(f"protocols.{name}")
+                ref = _dialect_ref(parts, dialects)
+                if ref:
+                    found.add(ref)
+                if alias.asname:
+                    bound[alias.asname] = parts
+                else:
+                    bound[parts[0]] = parts[:1]
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module.split(".") if node.module else []
+            for alias in node.names:
+                parts = [*base, alias.name]
+                ref = _dialect_ref(parts, dialects)
+                if ref:
+                    found.add(ref)
+                bound[alias.asname or alias.name] = parts
+    # Only the outermost attribute of each chain: ``protocols.atw.X`` and
+    # not also its inner ``protocols.atw``.
+    inner = {
+        id(node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Attribute)
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute) or id(node) in inner:
+            continue
+        parts = _dotted(node)
+        if parts is None:
+            continue
+        ref = _dialect_ref([*bound.get(parts[0], parts[:1]), *parts[1:]], dialects)
+        if ref:
+            found.add(ref)
     return found
 
 
 DIALECT_MODULES = {"atw", "aquapura", "kjrh120l", "kjrh120l2", "kjr86t3", "standard"}
 
-# Shared modules that still import a dialect module, with the exact modules
-# allowed (#358). Each entry needs a reason; a new import fails the test.
+# Shared modules that still use a dialect symbol, with the exact symbols
+# allowed (#358, name-level since #360). Each entry needs a reason; a new
+# symbol fails the test, also from an allowlisted dialect module.
 DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {
-    # The dialect status sub-structs on ITSStatus (typing only) and the ATW
-    # subtype fetchers that ``OptionalProbe.fetcher`` names (query_atw_*).
-    "api.py": {"protocols.atw", "protocols.kjrh120l", "protocols.kjrh120l2"},
-    # The KJRH-120L Zone-1 / DHW number and the run mode select use the
-    # dialect's ranges and run-mode codes (#149).
-    "number.py": {"protocols.kjrh120l"},
-    "select.py": {"protocols.kjrh120l"},
+    "api.py": {
+        # The dialect status sub-structs on ITSStatus (typing only).
+        "protocols.atw.AtwFeatureStatus",
+        "protocols.kjrh120l.Kjrh120lStatus",
+        "protocols.kjrh120l2.Kjrh120l2Status",
+        # The ATW subtype fetchers that ``OptionalProbe.fetcher`` names
+        # (query_atw_*): subtype, minimum length and the 0x10 serial mask.
+        "protocols.atw.ATW_UNIT_PARAMS_SUBTYPE",
+        "protocols.atw.ATW_UNIT_PARAMS_MIN_LEN",
+        "protocols.atw.mask_atw_unit_params_serial",
+        "protocols.atw.ATW_HMI_PARAMS_SUBTYPE",
+        "protocols.atw.ATW_HMI_PARAMS_MIN_LEN",
+        "protocols.atw.ATW_SILENT_SUBTYPE",
+        "protocols.atw.ATW_SILENT_MIN_LEN",
+        "protocols.atw.ATW_ECO_SUBTYPE",
+        "protocols.atw.ATW_ECO_MIN_LEN",
+    },
+    # The KJRH-120L DHW number and the run mode select use the dialect's
+    # ranges and run-mode codes (#149).
+    "number.py": {
+        "protocols.kjrh120l.KJRH120L_DHW_TEMP_MAX",
+        "protocols.kjrh120l.KJRH120L_DHW_TEMP_MIN",
+    },
+    "select.py": {
+        "protocols.kjrh120l.KJRH120L_RUN_MODE_COOL",
+        "protocols.kjrh120l.KJRH120L_RUN_MODE_HEAT",
+    },
 }
+
+
+def _dialect_violations(name: str, tree: ast.Module) -> list[str]:
+    """Return the dialect symbols ``name`` uses that the allowlist does not grant."""
+    found = _dialect_symbols(tree, DIALECT_MODULES)
+    return sorted(found - DIALECT_IMPORT_ALLOWLIST.get(name, set()))
 
 
 def test_shared_modules_do_not_import_a_dialect_module() -> None:
@@ -183,14 +260,13 @@ def test_shared_modules_do_not_import_a_dialect_module() -> None:
     ``protocols.is_push_energy_frame``. So the coordinator, its
     collaborators and the push client never import ``protocols.atw`` (or
     another dialect module) for a subtype number. The few remaining
-    imports are pinned in ``DIALECT_IMPORT_ALLOWLIST``.
+    symbols are pinned by name in ``DIALECT_IMPORT_ALLOWLIST`` (#360).
     """
     violations: list[str] = []
     for path in sorted(PACKAGE_ROOT.glob("*.py")):
-        found = _dialect_imports(_parse(path), DIALECT_MODULES)
-        bad = sorted(found - DIALECT_IMPORT_ALLOWLIST.get(path.name, set()))
+        bad = _dialect_violations(path.name, _parse(path))
         if bad:
-            violations.append(f"{path.name}: imports {bad}")
+            violations.append(f"{path.name}: uses {bad}")
     assert not violations, (
         "Ask the ProtocolAdapter instead of importing a dialect module:\n"
         + "\n".join(violations)
@@ -198,10 +274,59 @@ def test_shared_modules_do_not_import_a_dialect_module() -> None:
 
 
 def test_the_dialect_import_allowlist_has_no_stale_entry() -> None:
-    """Remove an allowlist entry when its module stops importing the dialect."""
+    """Remove an allowlist entry when its module stops using the dialect symbol."""
     for name, allowed in DIALECT_IMPORT_ALLOWLIST.items():
-        found = _dialect_imports(_parse(PACKAGE_ROOT / name), DIALECT_MODULES)
+        found = _dialect_symbols(_parse(PACKAGE_ROOT / name), DIALECT_MODULES)
         assert allowed <= found, f"{name}: stale entries {sorted(allowed - found)}"
+        assert not any(entry.endswith(".*") for entry in allowed), name
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("from .protocols.atw import X", {"protocols.atw.X"}),
+        ("from .protocols.atw import X as Y\nY", {"protocols.atw.X"}),
+        ("from .protocols import atw\natw.Y", {"protocols.atw.*", "protocols.atw.Y"}),
+        ("from . import protocols\nprotocols.atw.Z", {"protocols.atw.Z"}),
+        ("from . import protocols\nprotocols.atw.Z.attr()", {"protocols.atw.Z"}),
+        ("from .. import protocols as p\np.kjrh120l.W()", {"protocols.kjrh120l.W"}),
+        (
+            "import custom_components.iletcomfort.protocols.atw\n"
+            "custom_components.iletcomfort.protocols.atw.V",
+            {"protocols.atw.*", "protocols.atw.V"},
+        ),
+        (
+            "import custom_components.iletcomfort.protocols as p\np.atw.V",
+            {"protocols.atw.V"},
+        ),
+        (
+            "from . import protocols\nfrom .protocols import get_adapter\n"
+            "protocols.get_adapter\nprotocols.probes.OptionalProbe",
+            set(),
+        ),
+    ],
+)
+def test_dialect_symbols_finds_every_form(source: str, expected: set[str]) -> None:
+    """``_dialect_symbols`` sees every way to reach a dialect symbol (#360)."""
+    assert _dialect_symbols(ast.parse(source), DIALECT_MODULES) == expected
+
+
+@pytest.mark.parametrize(
+    "addition",
+    [
+        # A new symbol from an allowlisted dialect module (name-level, #360).
+        "from .protocols.atw import ATW_ENERGY_SUBTYPE",
+        # Attribute access through the protocols package (#360).
+        "from . import protocols\nprotocols.atw.ATW_ENERGY_SUBTYPE",
+        # The whole dialect module.
+        "from .protocols import atw",
+    ],
+)
+def test_a_new_dialect_symbol_in_an_allowlisted_module_fails(addition: str) -> None:
+    """The allowlist check reports a new ATW symbol in api.py (#360)."""
+    source = (PACKAGE_ROOT / "api.py").read_text(encoding="utf-8")
+    assert not _dialect_violations("api.py", ast.parse(source))
+    assert _dialect_violations("api.py", ast.parse(source + "\n" + addition + "\n"))
 
 
 def test_push_supervisor_does_not_import_the_coordinator() -> None:

@@ -347,13 +347,21 @@ def test_dialect_selection_hooks_per_adapter() -> None:
         OptionalProbe(
             0x10, "unit parameters", 65,
             fetcher="query_atw_unit_params", capability="atw_unit_params",
+            diagnostics_key="0x10_unit_params",
         ),
         OptionalProbe(
             0x0A, "HMI parameters", 6, requires=0x10,
             fetcher="query_atw_hmi_params", capability="atw_hmi_params",
+            diagnostics_key="0x0a_hmi_params",
         ),
-        OptionalProbe(0x05, "silent", 2, fetcher="query_atw_silent", capability="atw_silent"),
-        OptionalProbe(0x07, "eco", 2, fetcher="query_atw_eco", capability="atw_eco"),
+        OptionalProbe(
+            0x05, "silent", 2, fetcher="query_atw_silent", capability="atw_silent",
+            diagnostics_key="0x05_silent",
+        ),
+        OptionalProbe(
+            0x07, "eco", 2, fetcher="query_atw_eco", capability="atw_eco",
+            diagnostics_key="0x07_eco",
+        ),
     )
     assert [p.subtype for p in atw.optional_probes(atw_status, {})] == [0x05, 0x07]
     assert atw.optional_probes(ITSStatus(), {}) == ()

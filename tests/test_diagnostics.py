@@ -277,8 +277,8 @@ async def test_diagnostics_preserves_raw_frames_and_probe_state_for_atw(
     json.dumps(result)
 
     # Verify probe error is surfaced when 0x10 is rejected with code=1214.
-    coord._atw_unit_params_supported = None
-    coord._atw_hmi_params_supported = None
+    coord.capabilities.probe("atw_unit_params").supported = None
+    coord.capabilities.probe("atw_hmi_params").supported = None
     client.query_atw_unit_params.side_effect = ApiError("Send command failed: code=1214")
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         coord.data = await coord._poll()

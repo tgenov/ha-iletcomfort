@@ -224,7 +224,7 @@ async def test_coordinator_polls_0x10_on_atw_placeholder_and_populates_sensors(
         data = await coord._poll()
 
     client.query_atw_unit_params.assert_called_once_with("APPL1")
-    assert coord._atw_unit_params_supported is True
+    assert coord.capabilities.probe("atw_unit_params").supported is True
     assert data.sensors.t4_temp == 14.0
     assert data.sensors.twout_temp == 24.0
     assert data.status.total_kwh == 6463
@@ -243,7 +243,7 @@ async def test_coordinator_disables_0x10_after_1214_and_keeps_placeholder_safe(
 
     assert client.query_atw_unit_params.call_count == 1
     assert client.query_atw_hmi_params.call_count == 0
-    assert coord._atw_unit_params_supported is False
+    assert coord.capabilities.probe("atw_unit_params").supported is False
     assert data1.sensors.t4_temp is None
     assert data1.sensors.th_temp == 46.0
     assert data2.sensors.t4_temp is None
@@ -304,7 +304,7 @@ async def test_coordinator_polls_0x0a_after_0x10_and_populates_run_hours(
         data = await coord._poll()
 
     client.query_atw_hmi_params.assert_called_once_with("APPL1")
-    assert coord._atw_hmi_params_supported is True
+    assert coord.capabilities.probe("atw_hmi_params").supported is True
     assert data.status.comp_total_run_hours == 7311
     assert data.status.total_kwh == 6463
 
@@ -322,8 +322,8 @@ async def test_coordinator_disables_0x0a_after_api_error_while_keeping_0x10(
 
     assert client.query_atw_unit_params.call_count == 2
     assert client.query_atw_hmi_params.call_count == 1
-    assert coord._atw_unit_params_supported is True
-    assert coord._atw_hmi_params_supported is False
+    assert coord.capabilities.probe("atw_unit_params").supported is True
+    assert coord.capabilities.probe("atw_hmi_params").supported is False
     assert data1.status.comp_total_run_hours is None
     assert data2.status.total_kwh == 6463
 
@@ -446,7 +446,7 @@ async def test_coordinator_transient_api_error_after_0x10_supported_retries_next
         await coord._poll()
         data3 = await coord._poll()
 
-    assert coord.capabilities.atw_unit_params.supported is True
+    assert coord.capabilities.probe("atw_unit_params").supported is True
     assert client.query_atw_unit_params.call_count == 3
     assert data3.status.total_kwh == 6463
 
