@@ -136,6 +136,12 @@ user to do hard work — re-read the whole thread and check the new signal again
   When that read still fails, the write fails with "Heat pump command failed" and no SET is sent.
   The re-auth INFO line includes the vendor code (`AuthError.code`), e.g.
   `Auth error during poll (code=14005), re-authenticating`.
+  Result on #129 (v0.43.0, 2026-12-01): 448 of 449 polls got a fresh status (before: about 76 %),
+  with 113 retries. The retry line logs only `ConnectionError`, not the inner `RemoteDisconnected`.
+- **`code=9999` ("System error") on a status query:** seen once on #129 (2026-12-01) between good
+  polls. `send_hex_command` raises a plain `ApiError` (not repeated, no re-auth). The poll uses
+  the cached status, logged at DEBUG, and the next poll works. It counts toward the offline Repair
+  only like any other failed query. No handling is needed for a single event.
 - **`code=14005`**: token rejected / **single active session**. The cloud allows **one active login per
   account** — logging in from the app invalidates HA's token and vice versa (the "login war"). The
   integration auto-re-auths on `14005`/`12001`. Workaround for users: give HA its own account and share
@@ -163,10 +169,22 @@ user to do hard work — re-read the whole thread and check the new signal again
   `0x02` cooling, `0x04` DHW, `0x08` TBH, `0x10` IBH. A #129 debug log (Hyundai HPSI-Split,
   29–30 Nov 2026, 55 frames) has `0x00`, `0x01`, `0x11` (at −6 to −15 °C outdoor, with 3 kW steps
   on the reporter's power meter), `0x04` and `0x14` (in the DHW disinfection window). A frame
-  arrives when this byte changes. `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
+  arrives when this byte changes, and also without a change: in a 7 h 51 min #129 log
+  (2026-12-01, combined mode, 16 frames, all `retain=False`) five frames had the same `body[1]`
+  as the frame before. All five arrived between xx:00 and xx:02, but not every hour (no frame at
+  09:00, 12:00 or 15:00). A counter increase or a t4 change did not cause a frame. The longest gap
+  between frames was 62.5 min. Two frames 3 s apart (14:01:05 and 14:01:08) had the same counters,
+  t4 and flags, but are not duplicates: they differ at `body[156]`. That byte is not decoded. It
+  changes in almost every frame (232–240 on #129); mains voltage is a guess, not confirmed.
+  `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
+  `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
   `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
-  (never seen set). The `0x01`/`0x02` bits are **not** decoded: it is not known if `0x01` shows
-  heating demand or compressor operation, so never map it to `comp_running`. On ATW,
+  (never seen set). The `0x01`/`0x02` bits are **not** decoded yet. Evidence for `0x01` (#129,
+  one unit, four cycles on 2026-12-01): at each heating start the bit came on 2.7–5.3 min after
+  the polled Zone-1 power bit (`0x01` status `body[1] & 0x01`), at the same time as the rise on the
+  reporter's power meter; at each stop both went off within one poll. So it is neither Zone-1
+  power nor thermostat demand, but nothing separates compressor operation from the heating mode.
+  Never map it to `comp_running` (see "Principles", P1 and P6). On ATW,
   `ibh_running` is `None` until a `0x04` frame arrives (only the push carries it), so it stays
   unknown in HA primary mode without push. "DHW Active" and "Last Energy Update" exist only where
   `0x04` can arrive: the ATW `push_operation` capability, gated on `ViewContext.receives_push`
