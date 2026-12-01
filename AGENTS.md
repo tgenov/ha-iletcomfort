@@ -225,7 +225,9 @@ user to do hard work — re-read the whole thread and check the new signal again
       without a confirmed `0x10` while live `0x04` frames arrive, fall back to `push` with one INFO
       line ("The stored counter source poll cannot deliver this session; using push") and the
       record is updated; later restarts keep that `push` (rule above). The stored record never
-      leaves the counters unknown for a whole run.
+      leaves the counters unknown for a whole run. This one fallback changes the meter (`0x10` to
+      `0x04`), so the total can step up or down once at that point; it happens at most once per
+      unit.
 
     While `sn8` is unknown (STANDARD default) nothing is restored
     or cleared; a known `sn8` of another dialect, or a record that is not valid, clears it. Setup

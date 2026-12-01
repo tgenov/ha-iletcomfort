@@ -233,7 +233,8 @@ statistics do not count it as a meter reset); the next live frame corrects it. A
 remembered `poll` source waits for the `0x10` answer; if `0x10` is now rejected,
 or is not asked for three polls while live frames arrive, HA uses `push` (and
 keeps it on later restarts) and logs one INFO line ("The stored counter source
-poll cannot deliver this session; using push"). To make HA forget the source, turn **Also receive MQTT push** off and on
+poll cannot deliver this session; using push"). The `0x10` and `0x04` counters
+are two meters, so at this one change the total can step up or down one time. To make HA forget the source, turn **Also receive MQTT push** off and on
 again. A change of the operation mode or of the unit model also clears it. A retained (replayed) MQTT frame with a lower
 counter does not change the counter; a live frame always applies, so a real meter
 reset still shows. A debug log shows each ignored value with `retain=True`.
