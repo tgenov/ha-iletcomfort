@@ -495,9 +495,14 @@ class ILetComfortClient(DollinCloudClient):
         expected_types: tuple[int, ...],
         min_len: int,
         label: str,
+        command: str | None = None,
     ) -> bytes:
-        """Query a C3 extended subtype and validate its response header and length."""
-        command = build_c3_query(subtype)
+        """Query a C3 extended subtype and validate its response header and length.
+
+        ``command`` is the wire query; None sends the standard C3 query.
+        """
+        if command is None:
+            command = build_c3_query(subtype)
         response_hex = self.query_hex_command(appliance_code, command)
         if _LOGGER.isEnabledFor(logging.DEBUG):
             # Imported lazily to avoid a circular import (protocols imports api).
@@ -515,6 +520,25 @@ class ILetComfortClient(DollinCloudClient):
                 f"(type=0x{body_type:02x}, {len(body)} body bytes)"
             )
         return bytes(body)
+
+    def query_subtype_with_command(
+        self,
+        appliance_code: str,
+        command: str,
+        *,
+        subtype: int,
+        min_len: int,
+        label: str,
+    ) -> bytes:
+        """Query ``subtype`` with a dialect's own wire query (``OptionalProbe.command``)."""
+        return self._query_c3_subtype(
+            appliance_code,
+            subtype,
+            expected_types=(subtype,),
+            min_len=min_len,
+            label=label,
+            command=command,
+        )
 
     def query_atw_unit_params(self, appliance_code: str) -> bytes:
         """Query ATW subtype 0x10 unit parameters for live telemetry (#120)."""

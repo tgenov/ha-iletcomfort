@@ -826,6 +826,16 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         probe, fetcher = self._probe_target(subtype)
         if not probe.should_probe:
             return None
+        if spec.command is not None:
+            # The dialect's own query form (KJRH-120L short query). The
+            # session ProbeState is still the one for this subtype.
+            fetcher = partial(
+                self.client.query_subtype_with_command,
+                command=spec.command,
+                subtype=subtype,
+                min_len=min_len,
+                label=label,
+            )
         try:
             body = await self.hass.async_add_executor_job(
                 fetcher, self.appliance_code,
@@ -836,7 +846,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             if probe.supported is None:
                 probe.mark_unsupported(str(err))
                 _LOGGER.info(
-                    "ATW subtype 0x%02X %s not supported (%s); "
+                    "Optional subtype 0x%02X %s not supported (%s); "
                     "disabling 0x%02X polling for this session",
                     subtype,
                     label,
@@ -845,14 +855,14 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 )
             else:
                 _LOGGER.debug(
-                    "Transient ATW subtype 0x%02X %s ApiError (retrying next poll): %s",
+                    "Transient optional subtype 0x%02X %s ApiError (retrying next poll): %s",
                     subtype,
                     label,
                     err,
                 )
         except Exception as err:  # noqa: BLE001 — transient error, retry later
             _LOGGER.debug(
-                "ATW subtype 0x%02X %s query failed: %s", subtype, label, err
+                "Optional subtype 0x%02X %s query failed: %s", subtype, label, err
             )
         else:
             if isinstance(body, (bytes, bytearray)) and len(body) >= min_len:
@@ -872,7 +882,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 # and hide its push energy counters all session (#314).
                 probe.mark_unsupported(f"short/invalid reply ({reply_len} bytes)")
                 _LOGGER.info(
-                    "ATW subtype 0x%02X %s returned an invalid reply (%d bytes); "
+                    "Optional subtype 0x%02X %s returned an invalid reply (%d bytes); "
                     "disabling 0x%02X polling for this session",
                     subtype,
                     label,
@@ -881,7 +891,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 )
             else:
                 _LOGGER.debug(
-                    "ATW subtype 0x%02X %s returned short/invalid reply (%d bytes)",
+                    "Optional subtype 0x%02X %s returned short/invalid reply (%d bytes)",
                     subtype,
                     label,
                     reply_len,

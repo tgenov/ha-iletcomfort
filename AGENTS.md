@@ -489,12 +489,58 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   hardware lacks a zone is not known. See `docs/KJRH120L_SYSTEM_DECODE.md`.
 - DHW uses a separate Number entity and the confirmed short field `0x07` write. Pure-DHW keeps its
   existing climate behavior.
+- **Controls from the 2026-12-01 app capture (#69)**, each confirmed by read-back on one dual unit
+  (docs PR #353). All are gated like the Zone-1 entities (`kjrh120l_zone1`, the latched flag). The
+  DHW Power switch uses that gate too: there is no wider KJRH-120L entity gate, and the evidence
+  comes from a dual unit only.
+  - Auto run mode: field `0x03` value 5, read at status `body[11]`. The Mode select offers
+    `heat`/`cool`/`auto`. Auto is paired with the current Zone-1 setpoint unchanged, as the app sent
+    it (`00030105ff00040123ff`); no Auto range is decoded, so Zone 1 Target is unavailable in Auto.
+  - Zone 1 Weather Curve switch: `00 36 01 <0/1> ff`. Its state is read from `body[16]` and
+    `body[80]`, which moved together in the capture; the vendor has separate heat and cool curve
+    states and which byte is which is unknown (`kjrh120l_zone1_curve_state`). On when either byte
+    is 1, off only when both are 0, otherwise unknown (also on a body of 80 bytes or less; the
+    captured `0x01` body is 94 bytes). With the curve on, `body[12]` is the curve's target and the
+    unit ignores field `0x04`, so the dialect refuses a Zone-1 target write
+    (`KJRH120L_ZONE1_CURVE_ACTIVE`) and sends nothing. The value stays readable. A mode change
+    (heat, cool or auto) is refused too (`KJRH120L_RUN_MODE_CURVE_ACTIVE`): its paired `0x04` would
+    store the curve's target as the fixed setpoint (52 against 35 on the test unit), and no app
+    capture shows a mode change with the curve on. Both fail closed: an unknown curve state refuses
+    them with `KJRH120L_ZONE1_CURVE_UNKNOWN`.
+  - Fast DHW (`00 0b 01 <0/1> ff`, `body[19]`) and TBH (`00 0a 01 <0/1> ff`, `body[18]`) switches.
+    The unit acks either with code 0 and drops it unless the tank is below the DHW setpoint, so the
+    state comes from the read-back only, never from the command.
+  - Silent Mode switch and Silent Level select (Silent / Super silent). The switch state is status
+    `body[21]` (`silence_set_state`; `body[31]` is `silence_on_state`, off outside a timer window).
+    Every Silent write is a read-modify-write plan: a fresh `ffff050505ff` read, then the whole
+    group `02` block, fields `0x3a`..`0x45` in order (`02 <field> 01 <value> ff`), copied from 0x05
+    `body[field - 0x32]` (`body[8..19]`) with only the target fields changed. The unit's 0x05 reply
+    of 2026-12-01 (pinned in `tests/test_kjrh120l_controls.py`) has a 21-byte
+    body: header `05 fe 02 3a 02 45 00 0c` (group `02`, fields `0x3a` to `0x45`, count 12), the
+    twelve values, then `ff`.
+    It holds no serial, so it is stored unmasked. A 0x05 reply shorter than 20 bytes, with
+    `body[3]`/`body[5]` other than `0x3a`/`0x45`, with enables or level outside 0/1, or with timer
+    bytes outside 0-23 / 0-59 refuses the write before any SET; timer bytes are never invented. Off
+    sends `0x3a` = 0 **and** clears both timer enables (`0x3c`, `0x41`), keeping the times: the unit
+    ignores `0x3a` = 0 while `0x3c` = 1 (script replay, 2026-11-30). The level (`0x3b`) is kept
+    while Silent is off and selecting it does not switch Silent on.
+  - Subtype 0x05 for the level comes from an `OptionalProbe` with `command="ffff050505ff"` on every
+    KJRH-120L poll whose status carries `body[21]` (the dialect does not see the latch). The cloud
+    rejects the standard long C3 query on this controller, so the coordinator sends the probe's own
+    query through `ILetComfortClient.query_subtype_with_command`. It shares the `0x05_silent`
+    `ProbeState`: the first rejection or short reply disables it for the session and the level
+    select goes unavailable; Silent writes still try their own fresh read. On a push rebuild the
+    retained 0x05 level applies only while its `0x3a` agrees with the pushed `body[21]` (the ATW
+    rule). Pure-DHW units are probed too, at one query per poll; no Silent entity is created there.
+  - Not written: the curve type (`0x2d`, only values 1 and 6 captured, range unknown) and the Silent
+    timer times (never changed in the app).
 - Outdoor ambient temperature (`t4_temp`) is decoded from `body[57] - 196` (v0.20.0, #156), live-
   verified on v0.22.0 (#142 `@keramys`: `0xca` → 6.0 °C matching app 6 °C). In `@keramys`'s Normal vs
-  Silent Level 2 capture diff, `body[21]` and `body[31]` both flipped `0x00 → 0x01` (candidates
-  only; not decoded yet) while `body[49]` remained `0xdd` (tank temp remains unmapped). `@keramys`'s
-  working unit also reports `authStatus=0, activeStatus=0` in `appliance` metadata, so those zero
-  flags alone do not explain `code=1214` (relevant to #121).
+  Silent Level 2 capture diff, `body[21]` and `body[31]` both flipped `0x00 → 0x01` (#69
+  confirmed them as `silence_set_state` and `silence_on_state`; only `body[21]` is decoded)
+  while `body[49]` remained `0xdd` (tank temp remains unmapped). `@keramys`'s working unit also
+  reports `authStatus=0, activeStatus=0` in `appliance` metadata, so those zero flags alone do not
+  explain `code=1214` (relevant to #121).
 - **The KJRH-120L `0x02` frame is mostly zero and no field in it has ever matched the app, so nothing
   from it is published** (#119, #131, #136, #142). It is not byte-identical across captures: #119's two
   differ at `body[12]` (`0x1e`/`0x00`), and #142 v0.18.3 has `03,64,08` at `body[14..16]` (decoded as
@@ -761,8 +807,10 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   than the grace, `push_outage_exceeded` is True and `push_live` False; after the reconnect both
   go back and `energy_flags_stale` is True until the next live `0x04` frame. Values only, no
   identifier.
-- **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no write was ever captured for them
-  (they sent DHW-OFF before #229 and refuse since). Because they used to be created for every model,
+- **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no Boost write was ever captured,
+  and the legacy three-level Silent Mode select (`<code>_mute`) does not match the KJRH-120L Silent
+  block (they sent DHW-OFF before #229 and refuse since). Silent on that controller is the Silent
+  Mode switch and Silent Level select of the Zone-1 group (#69, see the KJRH-120L section). Because they used to be created for every model,
   `entity.async_remove_unsupported` removes exactly the `<code>_boost` / `<code>_mute` registry entries
   owned by the config entry when the dialect says they are not `possible`, at setup and, while `sn8`
   is unknown, on coordinator updates until the profile settles (so a late KJRH resolution also removes
@@ -924,9 +972,9 @@ live late duplicate.
 | `scripts/c3_probe.py` | **Dev tool, not shipped, read-only** — sends C3 queries for `171H120F` units and decodes them (midea-local C3 layouts); reads only `ILET_EMAIL`/`ILET_PASSWORD`/`ILET_REGION` from `.env`. Cannot send SET frames. Masks the `0x10` unit serial before it prints or stores a reply. |
 | `protocols/__init__.py` / `protocols/profile.py` | Dialect selection: `ModelProfile` enum, `_SN8_PROFILES` table, `resolve_profile`, and the adapter registry `get_adapter(sn8)`. |
 | `protocols/{standard,aquapura,atw,kjrh120l,kjr86t3,kjrh120l2}.py` | One `ProtocolAdapter` per dialect (`kjr86t3`: table reads/writes, #126; `kjrh120l2`: read-only page reads, #272): query encoding, status/sensors decode, optional probes and overlays, write planning, entity projections and capability flags. **Add new model support here** (see §4 "Adding a dialect"). |
-| `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`, `sanitize`): what a dialect asks the coordinator to probe. `sanitize` maps the reply body to the stored form (ATW `0x10`: serial masked). |
+| `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`, `sanitize`, `command`): what a dialect asks the coordinator to probe. `sanitize` maps the reply body to the stored form (ATW `0x10`: serial masked). `command` is the dialect's own query (KJRH-120L `0x05`: `ffff050505ff`); None uses the standard C3 query. |
 | `protocols/redact.py` | `redact_frame_for_log` / `redact_frame_hex_for_log`: mask the KJR-86T3 table 1000 serial and the ATW `0x10` serial in a frame for log text. Use it for every frame hex in a log line. |
-| `protocols/snapshot.py` | `build_snapshot(adapter, status, sensors, raw_frames, *, retained_subtypes=False, energy_notify=None)` — the **one** pure step that applies the profile sensors decode and every ATW overlay (0x10 → 0x0A → 0x05/0x07 when C3 basic → 0x04 last). `_poll`, `_apply_push_status` and `_apply_push_energy` and the corpus contract all use it (#225); never re-implement the overlay chain elsewhere. Pushes pass `retained_subtypes=True` (0x10 counters only, 0x05 reconciled with the 0x01 Silent bit) and the coordinator's sentinel-filtered 0x04 state as `energy_notify`; `raw_frames[0x04]` stays literal. The overlay chain itself is the dialect's `apply_overlays` (ATW: `atw.apply_atw_overlays`; no-op elsewhere). What to probe is the dialect's `optional_probes`; running the probes stays in the coordinator. |
+| `protocols/snapshot.py` | `build_snapshot(adapter, status, sensors, raw_frames, *, retained_subtypes=False, energy_notify=None)` — the **one** pure step that applies the profile sensors decode and every ATW overlay (0x10 → 0x0A → 0x05/0x07 when C3 basic → 0x04 last). `_poll`, `_apply_push_status` and `_apply_push_energy` and the corpus contract all use it (#225); never re-implement the overlay chain elsewhere. Pushes pass `retained_subtypes=True` (0x10 counters only, 0x05 reconciled with the 0x01 Silent bit) and the coordinator's sentinel-filtered 0x04 state as `energy_notify`; `raw_frames[0x04]` stays literal. The overlay chain itself is the dialect's `apply_overlays` (ATW: `atw.apply_atw_overlays`; KJRH-120L: the 0x05 Silent level; no-op elsewhere). What to probe is the dialect's `optional_probes`; running the probes stays in the coordinator. |
 | `c3_basic.py` | Standard Midea C3 basic status decode (`decode_c3_basic`, `C3BasicStatus`) and validated SET builders (`apply_basic_changes`, `build_basic_set`, `build_feature_set`) for `171H120F`; used by the ATW dialect's `plan_write`. |
 | `c3_frame.py` | Low-level C3 framing (`build_c3_frame`, `build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`, `_temp_offset`). |
 | `energy_history.py` | **Pure, stdlib only** (#276): `parse_hourly(data, window, rule)` / `parse_daily(data, first_day, last_day, rule)` convert the `data` object of the vendor energy-statistics responses into sorted `EnergyPoint(start_utc, metric, category, kwh: Decimal)` plus typed `ParseIssue`s (never raises; no labels or values in issue text or `repr`). `RequestWindow` (the request day) is separate from `TimeRule` (the label zone/position); `TimeRule` has no default: `TimeRule.local_start/local_end(tz)`, `UTC_START`, `UTC_END` (`candidate_rules`) until #281 decides. `null`/`""` → no point; sentinels, non-kWh units and values above 100 kWh/h (2400 kWh/day) are dropped; unknown category types are dropped with an issue; the three thermal fields are three `Metric`s (only `allEnergyProduce`, the total, is imported). `merge_results` joins days. DST rules: `docs/ENERGY_HISTORY_DESIGN.md`. |

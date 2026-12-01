@@ -130,7 +130,7 @@ def test_command_validation_rejects_invalid_and_contradictory_intents() -> None:
     with pytest.raises(ValueError, match="Zone 1"):
         SetZoneRunModeCommand(zone=2, mode="heat")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Zone run mode"):
-        SetZoneRunModeCommand(zone=1, mode="auto")  # type: ignore[arg-type]
+        SetZoneRunModeCommand(zone=1, mode="dry")  # type: ignore[arg-type]
 
 
 class _Transport:

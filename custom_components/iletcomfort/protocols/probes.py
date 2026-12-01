@@ -22,6 +22,10 @@ class OptionalProbe:
     The coordinator applies it before the body goes into ``raw_frames`` or the
     transient cache, so identifiers in a reply (the ATW 0x10 unit serial)
     never reach diagnostics. It is not part of equality.
+
+    ``command`` (optional) is the dialect's wire query for this subtype. None
+    uses the coordinator's standard C3 subtype query; the KJRH-120L cloud
+    rejects that form and needs its short ``ffff<ss><ss><ss>ff`` query.
     """
 
     subtype: int
@@ -29,6 +33,7 @@ class OptionalProbe:
     min_len: int
     requires: int | None = None
     sanitize: Callable[[bytes], bytes] | None = field(default=None, compare=False)
+    command: str | None = None
 
 
 @dataclass(frozen=True)

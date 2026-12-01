@@ -18,8 +18,10 @@ from ..commands import (
     SetFastDhwCommand,
     SetHvacModeCommand,
     SetPowerCommand,
+    SetSilentLevelCommand,
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
+    SetTbhCommand,
     SetZoneCurveCommand,
     SetZonePowerCommand,
     SetZoneRunModeCommand,
@@ -41,6 +43,7 @@ from .views import (
 from .write import (
     C3_CONTROL_DISABLED,
     STATUS_NOT_REPORTED,
+    FreshRead,
     WriteContext,
     WritePlan,
     WriteRefused,
@@ -61,10 +64,64 @@ KJRH120L_ZONE1_POWER_INDEX = 8  # field 0x00, 1 = on, 0 = off
 KJRH120L_RUN_MODE_INDEX = 11  # field 0x03
 KJRH120L_RUN_MODE_HEAT = 3
 KJRH120L_RUN_MODE_COOL = 2
+KJRH120L_RUN_MODE_AUTO = 5
 KJRH120L_ZONE1_HEAT_MAX_INDEX = 37
 KJRH120L_ZONE1_HEAT_MIN_INDEX = 38
 KJRH120L_ZONE1_COOL_MAX_INDEX = 39
 KJRH120L_ZONE1_COOL_MIN_INDEX = 40
+KJRH120L_TBH_INDEX = 18  # field 0x0a
+KJRH120L_FAST_DHW_INDEX = 19  # field 0x0b
+# Field 0x36 (Zone 1 weather curve) does not follow body[8 + N]: its state
+# reads at body[16] and body[80], which moved together in the 2026-12-01
+# capture (unit in heat). The vendor has separate heat and cool curve states
+# and which byte is which is unknown, so both are read: on when either is 1,
+# off only when both are 0, unknown otherwise (kjrh120l_zone1_curve_state).
+KJRH120L_ZONE1_CURVE_INDEX = 16
+KJRH120L_ZONE1_CURVE_INDEX_B = 80
+# Vendor silence_set_state, set while Silent is enabled. body[31] is
+# silence_on_state, whether the unit runs quiet right now; a timer window can
+# clear it while Silent stays enabled, so it is not used.
+KJRH120L_SILENT_SET_INDEX = 21
+
+# Group 00 field ids of the 2026-12-01 capture (#69), all read back.
+KJRH120L_FIELD_TBH = 0x0A
+KJRH120L_FIELD_FAST_DHW = 0x0B
+KJRH120L_FIELD_ZONE1_CURVE = 0x36
+
+# Silent: status subtype 0x05 holds the group 02 Silent block, field N at
+# body[N - 0x32], so fields 0x3a..0x45 read at body[8..19]. The 2026-12-01
+# reply is 21 bytes: 05 fe 02 3a 02 45 00 0c, the twelve values, then ff.
+# body[3] and body[5] are the first and last field ids of the block.
+KJRH120L_SILENT_SUBTYPE = 0x05
+KJRH120L_SILENT_QUERY = "ffff050505ff"
+KJRH120L_SILENT_ENABLE = 0x3A
+KJRH120L_SILENT_LEVEL = 0x3B  # 0 = Silent, 1 = Super silent
+KJRH120L_SILENT_TIMER1_ENABLE = 0x3C
+KJRH120L_SILENT_TIMER2_ENABLE = 0x41
+KJRH120L_SILENT_FIELDS = tuple(range(0x3A, 0x46))
+KJRH120L_SILENT_FIELD_OFFSET = 0x32
+KJRH120L_SILENT_MIN_LEN = KJRH120L_SILENT_FIELDS[-1] - KJRH120L_SILENT_FIELD_OFFSET + 1
+_SILENT_FIRST_FIELD_INDEX = 3
+_SILENT_LAST_FIELD_INDEX = 5
+# Timer start/end bytes, read as hour then minute (12,0,15,0 and 22,0,7,0 in
+# the capture). Only used to refuse a 0x05 reply that is not a Silent block.
+_SILENT_HOUR_FIELDS = (0x3D, 0x3F, 0x42, 0x44)
+_SILENT_MINUTE_FIELDS = (0x3E, 0x40, 0x43, 0x45)
+
+KJRH120L_ZONE1_CURVE_ACTIVE = (
+    "Zone 1 weather curve is on: the heat pump sets the Zone 1 target from "
+    "the curve and ignores a fixed target. Turn Zone 1 Weather Curve off to "
+    "set it"
+)
+KJRH120L_RUN_MODE_CURVE_ACTIVE = (
+    "Zone 1 weather curve is on: a mode change also writes the Zone 1 target, "
+    "which would store the curve's target as the fixed one. Turn Zone 1 "
+    "Weather Curve off first"
+)
+KJRH120L_ZONE1_CURVE_UNKNOWN = (
+    "The heat pump has not reported whether the Zone 1 weather curve is off, "
+    "so the Zone 1 target could be the curve's; write refused"
+)
 
 # Outdoor ambient temperature (T4) in status subtype 0x01: raw = T4 + 196.
 KJRH120L_OUTDOOR_TEMP_INDEX = 57
@@ -88,7 +145,11 @@ KJRH120L_TEMP_MIN = 20
 KJRH120L_TEMP_MAX = 70
 KJRH120L_ZONE1_POWER_ON = "00000101ff"
 KJRH120L_ZONE1_POWER_OFF = "00000100ff"
-_KJRH120L_CAPTURED_RUN_MODES = (KJRH120L_RUN_MODE_HEAT, KJRH120L_RUN_MODE_COOL)
+_KJRH120L_CAPTURED_RUN_MODES = (
+    KJRH120L_RUN_MODE_HEAT,
+    KJRH120L_RUN_MODE_COOL,
+    KJRH120L_RUN_MODE_AUTO,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -103,7 +164,7 @@ class Kjrh120lStatus:
     dhw_setpoint: float | None = None
     zone1_power: bool | None = None  # body[8]
     dhw_power: bool | None = None  # body[10]
-    run_mode: int | None = None  # body[11], heat=3, cool=2
+    run_mode: int | None = None  # body[11], heat=3, cool=2, auto=5
     zone1_setpoint: float | None = None  # body[12]
     zone1_heat_max: int | None = None  # body[37]
     zone1_heat_min: int | None = None  # body[38]
@@ -111,6 +172,12 @@ class Kjrh120lStatus:
     zone1_cool_min: int | None = None  # body[40]
     # Outdoor ambient temp (body[57] - 196; #148/#142/#136/#119).
     outdoor_temp: float | None = None
+    zone1_curve: bool | None = None  # body[16] and body[80], field 0x36
+    tbh: bool | None = None  # body[18], field 0x0a
+    fast_dhw: bool | None = None  # body[19], field 0x0b
+    silent: bool | None = None  # body[21], silence_set_state
+    # Subtype 0x05 body[9] (field 0x3b), overlaid by apply_overlays.
+    super_silent: bool | None = None
 
 
 _NO_KJRH120L_STATUS = Kjrh120lStatus()
@@ -193,6 +260,14 @@ def _decode_kjrh120l_zone1(body: bytearray | bytes) -> dict[str, Any]:
         fields["zone1_heat_min"] = body[KJRH120L_ZONE1_HEAT_MIN_INDEX]
         fields["zone1_cool_max"] = body[KJRH120L_ZONE1_COOL_MAX_INDEX]
         fields["zone1_cool_min"] = body[KJRH120L_ZONE1_COOL_MIN_INDEX]
+    fields["zone1_curve"] = kjrh120l_zone1_curve_state(body)
+    for name, index in (
+        ("tbh", KJRH120L_TBH_INDEX),
+        ("fast_dhw", KJRH120L_FAST_DHW_INDEX),
+        ("silent", KJRH120L_SILENT_SET_INDEX),
+    ):
+        if body_len > index:
+            fields[name] = {0: False, 1: True}.get(body[index])
     if body_len > KJRH120L_OUTDOOR_TEMP_INDEX:
         raw_t4 = body[KJRH120L_OUTDOOR_TEMP_INDEX]
         if raw_t4 != 0xFF:
@@ -200,6 +275,37 @@ def _decode_kjrh120l_zone1(body: bytearray | bytes) -> dict[str, Any]:
             if KJRH120L_OUTDOOR_TEMP_MIN <= t4 <= KJRH120L_OUTDOOR_TEMP_MAX:
                 fields["outdoor_temp"] = float(t4)
     return fields
+
+
+def kjrh120l_zone1_curve_state(body: bytearray | bytes) -> bool | None:
+    """Return the Zone 1 weather curve state from status body[16] and body[80].
+
+    True when either byte is 1, False only when both are exactly 0, else None
+    (another value, or a body too short to hold body[80]).
+    """
+    if len(body) <= KJRH120L_ZONE1_CURVE_INDEX_B:
+        return None
+    pair = (body[KJRH120L_ZONE1_CURVE_INDEX], body[KJRH120L_ZONE1_CURVE_INDEX_B])
+    if 1 in pair:
+        return True
+    if pair == (0, 0):
+        return False
+    return None
+
+
+def _require_zone1_curve_off(ctx: WriteContext, active_message: str) -> None:
+    """Refuse a write that sends field 0x04 unless the curve is known to be off.
+
+    Fails closed: an unknown curve state refuses as well. Without a status the
+    caller's own refusal (no status or no range) applies.
+    """
+    if ctx.status is None:
+        return
+    curve = kjrh120l_status(ctx.status).zone1_curve
+    if curve is True:
+        raise WriteRefused(active_message)
+    if curve is None:
+        raise WriteRefused(KJRH120L_ZONE1_CURVE_UNKNOWN)
 
 
 def build_kjrh120l_set_temperature(temp: int) -> str:
@@ -221,8 +327,133 @@ def build_kjrh120l_zone1_setpoint(temp: int) -> str:
 def build_kjrh120l_run_mode(run_mode: int, zone1_setpoint: int) -> str:
     """Return the run mode write paired with the Zone 1 setpoint."""
     if isinstance(run_mode, bool) or run_mode not in _KJRH120L_CAPTURED_RUN_MODES:
-        raise ValueError(f"KJRH-120L run mode must be 2 or 3, got {run_mode!r}")
+        raise ValueError(f"KJRH-120L run mode must be 2, 3 or 5, got {run_mode!r}")
     return ("000301%02xff" % run_mode) + build_kjrh120l_zone1_setpoint(zone1_setpoint)
+
+
+def build_kjrh120l_flag(field: int, on: bool) -> str:
+    """Return the on/off write ``00 <field> 01 <0/1> ff`` for a captured flag field."""
+    if field not in (KJRH120L_FIELD_TBH, KJRH120L_FIELD_FAST_DHW, KJRH120L_FIELD_ZONE1_CURVE):
+        raise ValueError(f"KJRH-120L field 0x{field:02x} is not a captured on/off field")
+    if not isinstance(on, bool):
+        raise ValueError(f"KJRH-120L field 0x{field:02x} value must be a bool, got {on!r}")
+    return "00%02x01%02xff" % (field, 1 if on else 0)
+
+
+def kjrh120l_silent_block(body: bytes) -> dict[int, int]:
+    """Return the Silent block fields 0x3a..0x45 from a subtype 0x05 reply body.
+
+    Raises ``ValueError`` unless the body is a subtype 0x05 reply long enough
+    to hold all twelve fields, its header names fields 0x3a to 0x45, the
+    enables and the level are 0 or 1, and the timer bytes are a valid hour
+    (0-23) and minute (0-59). A write is never built from a reply that fails
+    this, so no timer byte is ever invented.
+    """
+    if len(body) < KJRH120L_SILENT_MIN_LEN or body[0] != KJRH120L_SILENT_SUBTYPE:
+        raise ValueError(
+            "The heat pump did not report its Silent settings (subtype 0x05, "
+            f"{len(body)} body bytes); nothing was sent"
+        )
+    if (
+        body[_SILENT_FIRST_FIELD_INDEX] != KJRH120L_SILENT_FIELDS[0]
+        or body[_SILENT_LAST_FIELD_INDEX] != KJRH120L_SILENT_FIELDS[-1]
+    ):
+        raise ValueError(
+            "The heat pump's subtype 0x05 reply does not hold the Silent block "
+            "(fields 0x3a to 0x45); nothing was sent"
+        )
+    block = {
+        field: body[field - KJRH120L_SILENT_FIELD_OFFSET]
+        for field in KJRH120L_SILENT_FIELDS
+    }
+    flags = (
+        KJRH120L_SILENT_ENABLE,
+        KJRH120L_SILENT_LEVEL,
+        KJRH120L_SILENT_TIMER1_ENABLE,
+        KJRH120L_SILENT_TIMER2_ENABLE,
+    )
+    valid = (
+        all(block[field] in (0, 1) for field in flags)
+        and all(block[field] <= 23 for field in _SILENT_HOUR_FIELDS)
+        and all(block[field] <= 59 for field in _SILENT_MINUTE_FIELDS)
+    )
+    if not valid:
+        raise ValueError(
+            "The heat pump reported Silent settings (subtype 0x05) outside the "
+            "known layout; nothing was sent"
+        )
+    return block
+
+
+def build_kjrh120l_silent(body: bytes, changes: Mapping[int, int]) -> str:
+    """Return the full Silent block write, built from a fresh subtype 0x05 body.
+
+    The app always sends all twelve group 02 fields 0x3a..0x45 in one command
+    (``02 <field> 01 <value> ff`` each). Every value is copied from ``body``
+    except the fields in ``changes``, so the unit's timer times and enables
+    stay as they are.
+    """
+    block = kjrh120l_silent_block(body)
+    for field, value in changes.items():
+        if field not in block or value not in (0, 1):
+            raise ValueError(f"Unsupported KJRH-120L Silent change 0x{field:02x}={value!r}")
+        block[field] = value
+    return "".join("02%02x01%02xff" % (field, block[field]) for field in KJRH120L_SILENT_FIELDS)
+
+
+def kjrh120l_silent_changes(command: SetSilentModeCommand | SetSilentLevelCommand) -> dict[int, int]:
+    """Return the Silent block fields a command changes.
+
+    Off also clears both timer enables (0x3c, 0x41): the unit ignores 0x3a = 0
+    while timer 1 is enabled, and applied off only when 0x3a = 0 and 0x3c = 0
+    came in the same frame (script replay, 2026-11-30). The timer times stay.
+    """
+    if isinstance(command, SetSilentLevelCommand):
+        return {KJRH120L_SILENT_LEVEL: 1 if command.super_silent else 0}
+    if command.enabled:
+        return {KJRH120L_SILENT_ENABLE: 1}
+    return {
+        KJRH120L_SILENT_ENABLE: 0,
+        KJRH120L_SILENT_TIMER1_ENABLE: 0,
+        KJRH120L_SILENT_TIMER2_ENABLE: 0,
+    }
+
+
+def _plan_kjrh120l_silent(command: SetSilentModeCommand | SetSilentLevelCommand) -> WritePlan:
+    """Plan a Silent write as a fresh subtype 0x05 read, then the full block."""
+    changes = kjrh120l_silent_changes(command)
+    return WritePlan.read_modify_write(
+        FreshRead(subtype=KJRH120L_SILENT_SUBTYPE, command=KJRH120L_SILENT_QUERY),
+        lambda body: build_kjrh120l_silent(body, changes),
+        "kjrh120l silent " + " ".join(f"0x{f:02x}={v}" for f, v in changes.items()),
+    )
+
+
+def apply_kjrh120l_silent(
+    status: ITSStatus, silent_body: bytes | None, *, retained: bool
+) -> ITSStatus:
+    """Overlay the Super silent level from a subtype 0x05 reply onto ``status``.
+
+    ``retained`` (a push rebuild) means the 0x05 frame is from an earlier
+    poll. No 0x01 byte carries the level, so the level is kept only while the
+    frame's enable (0x3a) still agrees with the pushed silence_set_state
+    (body[21]); otherwise it reads unknown (the ATW rule for its 0x05 frame).
+    """
+    if silent_body is None:
+        return status
+    try:
+        block = kjrh120l_silent_block(bytes(silent_body))
+    except ValueError:
+        return status
+    kjrh = kjrh120l_status(status)
+    if retained and kjrh.silent is not bool(block[KJRH120L_SILENT_ENABLE]):
+        return status
+    return dataclasses.replace(
+        status,
+        kjrh120l=dataclasses.replace(
+            kjrh, super_silent=bool(block[KJRH120L_SILENT_LEVEL])
+        ),
+    )
 
 
 def build_kjrh120l_zone1_power(on: bool) -> str:
@@ -262,15 +493,24 @@ def kjrh120l_zone1_range(
 
 
 def kjrh120l_mode_change_setpoint(status: ITSStatus, run_mode: int) -> int:
-    """Return the Zone 1 setpoint to pair with a switch to ``run_mode``."""
+    """Return the Zone 1 setpoint to pair with a switch to ``run_mode``.
+
+    Heat and cool clamp the current setpoint into the destination mode's
+    reported range. No Auto range is decoded, so Auto sends the current
+    setpoint unchanged, as the app did (``00030105ff00040123ff``).
+    """
     if run_mode not in _KJRH120L_CAPTURED_RUN_MODES:
-        raise ValueError(f"KJRH-120L run mode must be 2 or 3, got {run_mode!r}")
-    limits = kjrh120l_zone1_range(status, run_mode)
-    if limits is None:
-        raise ValueError("The device has not reported a valid Zone 1 range for that mode")
+        raise ValueError(f"KJRH-120L run mode must be 2, 3 or 5, got {run_mode!r}")
+    limits: tuple[int, int] | None = None
+    if run_mode != KJRH120L_RUN_MODE_AUTO:
+        limits = kjrh120l_zone1_range(status, run_mode)
+        if limits is None:
+            raise ValueError("The device has not reported a valid Zone 1 range for that mode")
     current = kjrh120l_status(status).zone1_setpoint
     if current is None or not math.isfinite(current):
         raise ValueError("The device has not reported a Zone 1 setpoint")
+    if limits is None:
+        return _kjrh120l_byte(int(current), "Zone 1 setpoint")
     low, high = limits
     return max(low, min(int(current), high))
 
@@ -278,6 +518,7 @@ def kjrh120l_mode_change_setpoint(status: ITSStatus, run_mode: int) -> int:
 _RUN_MODE_INTENTS: dict[str, int] = {
     "heat": KJRH120L_RUN_MODE_HEAT,
     "cool": KJRH120L_RUN_MODE_COOL,
+    "auto": KJRH120L_RUN_MODE_AUTO,
 }
 
 
@@ -286,9 +527,10 @@ def zone1_run_mode_setpoint(
 ) -> tuple[int, int]:
     """Return ``(run_mode, clamped Zone 1 setpoint)`` for a run mode switch.
 
-    The app always pairs field 0x03 with the Zone 1 setpoint clamped into the
-    destination mode's device-reported range. Raises ``WriteRefused`` when the
-    status needed to clamp is missing or invalid.
+    The app always pairs field 0x03 with the Zone 1 setpoint: for heat and
+    cool clamped into the destination mode's device-reported range, for auto
+    unchanged. Raises ``WriteRefused`` when the status needed is missing or
+    invalid.
     """
     if ctx.status is None:
         raise WriteRefused(STATUS_NOT_REPORTED)
@@ -348,13 +590,22 @@ def kjrh120l_zone1_target(status: ITSStatus | None, value: float) -> int:
 
 
 def plan_kjrh120l_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
-    """Plan a KJRH-120L write as one captured short command (no status read).
+    """Plan a KJRH-120L write as a captured short command, or Silent after a 0x05 read.
 
     Fields (``00 <field> 01 <value> ff``): 0x00 Zone 1 power, 0x02 DHW power,
-    0x03 run mode (paired with the clamped 0x04 setpoint), 0x04 Zone 1
-    setpoint (never 0x08, which always forced 23 °C), 0x07 DHW setpoint.
-    Climate targets are clamped to the climate view's 20–70 °C, DHW targets to
-    35–60 °C, and Zone 1 targets are validated against the reported range.
+    0x03 run mode (paired with the 0x04 setpoint), 0x04 Zone 1 setpoint (never
+    0x08, which always forced 23 °C), 0x07 DHW setpoint, 0x0a TBH, 0x0b Fast
+    DHW, 0x36 Zone 1 weather curve. Climate targets are clamped to the climate
+    view's 20–70 °C, DHW targets to 35–60 °C, and Zone 1 targets are validated
+    against the reported range. Zone 1 target and run mode writes are refused
+    unless the weather curve is known to be off.
+
+    Silent is the one read-modify-write plan: a fresh subtype 0x05 read, then
+    the full group 02 block (``build_kjrh120l_silent``).
+
+    The unit acks Fast DHW and TBH with code 0 but drops them unless the tank
+    is below the DHW setpoint, so their state comes from the next status read
+    only.
     """
     if isinstance(command, (SetPowerCommand, SetDhwPowerCommand)):
         on = command.on
@@ -385,28 +636,50 @@ def plan_kjrh120l_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePla
             build_kjrh120l_zone1_power(command.on), f"kjrh120l zone1_power={command.on}"
         )
     if isinstance(command, SetZoneTargetCommand) and command.zone == 1:
+        _require_zone1_curve_off(ctx, KJRH120L_ZONE1_CURVE_ACTIVE)
         temp = kjrh120l_zone1_target(ctx.status, command.temperature)
         return WritePlan.static(
             build_kjrh120l_zone1_setpoint(temp), f"kjrh120l zone1_target={temp}"
         )
     if isinstance(command, SetZoneRunModeCommand):
+        # No capture shows a mode change with the curve on, and body[12] then
+        # holds the curve's target, which the paired 0x04 write would store.
+        _require_zone1_curve_off(ctx, KJRH120L_RUN_MODE_CURVE_ACTIVE)
         run_mode, setpoint = zone1_run_mode_setpoint(ctx, command.mode)
         return WritePlan.static(
             build_kjrh120l_run_mode(run_mode, setpoint),
             f"kjrh120l run_mode={run_mode} zone1_target={setpoint}",
         )
+    if isinstance(command, SetZoneCurveCommand) and command.zone == 1:
+        return WritePlan.static(
+            build_kjrh120l_flag(KJRH120L_FIELD_ZONE1_CURVE, command.enabled),
+            f"kjrh120l zone1_curve={command.enabled}",
+        )
+    if isinstance(command, SetFastDhwCommand):
+        return WritePlan.static(
+            build_kjrh120l_flag(KJRH120L_FIELD_FAST_DHW, command.enabled),
+            f"kjrh120l fast_dhw={command.enabled}",
+        )
+    if isinstance(command, SetTbhCommand):
+        return WritePlan.static(
+            build_kjrh120l_flag(KJRH120L_FIELD_TBH, command.on),
+            f"kjrh120l tbh={command.on}",
+        )
+    if isinstance(command, SetSilentLevelCommand) or (
+        isinstance(command, SetSilentModeCommand) and command.enabled is not None
+    ):
+        return _plan_kjrh120l_silent(command)
     if isinstance(command, SetBoostCommand) or (
         isinstance(command, SetSilentModeCommand) and command.level is not None
     ):
-        # No boost/silent write has been captured for this controller. Before
+        # No boost write has been captured for this controller, and the legacy
+        # three-level Silent select does not match its Silent block. Before
         # #113 these fell through to the DHW-OFF frame; refuse them instead.
         raise WriteRefused("Boost and silent mode are not supported on the KJRH-120L")
     if isinstance(
         command,
         (
-            SetSilentModeCommand,
             SetEcoModeCommand,
-            SetFastDhwCommand,
             SetZoneCurveCommand,
             SetZonePowerCommand,
             SetZoneTargetCommand,
@@ -414,6 +687,14 @@ def plan_kjrh120l_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePla
     ):
         raise WriteRefused(C3_CONTROL_DISABLED)
     raise WriteRefused(f"Unsupported command intent: {command!r}")
+
+
+_KJRH120L_SILENT_PROBE = OptionalProbe(
+    subtype=KJRH120L_SILENT_SUBTYPE,
+    label="silent",
+    min_len=KJRH120L_SILENT_MIN_LEN,
+    command=KJRH120L_SILENT_QUERY,
+)
 
 
 class Kjrh120lAdapter:
@@ -456,7 +737,12 @@ class Kjrh120lAdapter:
     def optional_probes(
         self, status: ITSStatus, raw_frames: Mapping[int, bytes]
     ) -> tuple[OptionalProbe, ...]:
-        return ()
+        # The Silent level is only in subtype 0x05. Ask for it when the status
+        # frame carries the Silent state (body[21]); the coordinator disables
+        # the probe for the session after a rejection or a short reply.
+        if kjrh120l_status(status).silent is None:
+            return ()
+        return (_KJRH120L_SILENT_PROBE,)
 
     def apply_overlays(
         self,
@@ -468,6 +754,11 @@ class Kjrh120lAdapter:
         energy_notify: bytes | None,
         context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
+        status = apply_kjrh120l_silent(
+            status,
+            raw_frames.get(KJRH120L_SILENT_SUBTYPE),
+            retained=retained_subtypes,
+        )
         return status, sensors
 
 
@@ -526,8 +817,11 @@ class Kjrh120lAdapter:
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext
     ) -> EntityCapabilities:
-        # No Boost or Silent write has been captured for this controller, so
-        # those entities are not exposed (#192; the writes refuse since #229).
+        # No Boost write has been captured for this controller, and the legacy
+        # three-level Silent Mode select does not match its Silent block, so
+        # neither is exposed (#192; both writes refuse since #229). Silent is
+        # the Silent Mode switch and Silent Level select of the Zone 1 group
+        # (#69).
         latched = ctx.kjrh120l_zone1_latched
         return EntityCapabilities(
             kjrh120l_zone1=EntitySupport(

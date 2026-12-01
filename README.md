@@ -204,6 +204,29 @@ Control does not change.
   entry already has it stored as on (for example from a test build), push
   starts after the upgrade without a new options save.
 
+## `17100003` units (KJRH-120L controller)
+
+Units whose diagnostics show `sn8` **`17100003`** with a Zone 1 (seen once in
+a status frame, then remembered) get these controls. The **Heat Pump** climate
+shows the Zone 1 target read-only. Writes use the command format the
+iLetComfort app sends, and the state comes from the next status read.
+
+| Entity | What it does |
+|---|---|
+| **Zone 1 Power** / **DHW Power** (switches) | Zone 1 and hot water on/off |
+| **Zone 1 Target** / **DHW Setpoint** (numbers) | Zone 1 water target (limits come from the unit) and hot water target, 35 to 60 °C |
+| **Mode** (select) | `heat`, `cool` or `auto`. Heat and cool move the Zone 1 target into that mode's range. Auto keeps the current target, and Zone 1 Target is unavailable in Auto because the unit reports no Auto range. Refused while Zone 1 Weather Curve is on: turn the curve off first |
+| **Zone 1 Weather Curve** (switch) | Weather-compensation curve on/off. While it is on, the unit sets the Zone 1 target from the curve: **Zone 1 Target** shows that value and refuses changes. If the unit does not report the curve state clearly, the switch shows unknown and Zone 1 Target and Mode refuse changes too |
+| **Fast DHW** / **TBH** (switches) | Fast hot water and the tank backup heater. The unit accepts them only while the tank is below the DHW setpoint; otherwise it ignores the request without an error and the switch stays off |
+| **Silent Mode** (switch) | Silent on/off. Turning it off also turns off both Silent timers, because the unit ignores off while a timer is on. The timer times are kept |
+| **Silent Level** (select) | `Silent` or `Super silent`. Changing it does not turn Silent on or off. Unavailable until the unit answers the Silent query |
+
+Silent writes first read the unit's Silent settings and send them back with
+only the changed field. If that read fails or looks wrong, nothing is sent.
+The weather-curve type and the Silent timer times cannot be changed from Home
+Assistant. Close the phone app or give Home Assistant its own account: while
+the app is logged in, commands can be acknowledged without reaching the unit.
+
 ## `17100007` units (KJRH-120L2 controller, e.g. Kaisai KHC-12RY3-B)
 
 Units whose diagnostics show `sn8` **`17100007`** do not answer the standard

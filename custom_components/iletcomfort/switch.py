@@ -19,6 +19,7 @@ from .commands import (
     SetEcoModeCommand,
     SetFastDhwCommand,
     SetSilentModeCommand,
+    SetTbhCommand,
     SetZoneCurveCommand,
     SetZonePowerCommand,
 )
@@ -62,6 +63,10 @@ async def async_setup_entry(
         lambda: [
             ILetComfortKjrh120lZone1PowerSwitch(coordinator),
             ILetComfortKjrh120lDhwPowerSwitch(coordinator),
+            ILetComfortKjrh120lZone1CurveSwitch(coordinator),
+            ILetComfortKjrh120lFastDhwSwitch(coordinator),
+            ILetComfortKjrh120lTbhSwitch(coordinator),
+            ILetComfortKjrh120lSilentSwitch(coordinator),
         ],
     )
     async_add_supported(
@@ -193,6 +198,134 @@ class ILetComfortKjrh120lDhwPowerSwitch(
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.async_send_command(SetDhwPowerCommand(on=False))
+
+
+class ILetComfortKjrh120lZone1CurveSwitch(
+    CoordinatorEntity[ILetComfortCoordinator], SwitchEntity
+):
+    """KJRH-120L Zone 1 weather curve, written with field 0x36.
+
+    State is status body[16]. With the curve on, the unit sets the Zone 1
+    target from the curve (shown by Zone 1 Target) and refuses a fixed one.
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "Zone 1 Weather Curve"
+    _attr_icon = "mdi:chart-bell-curve-cumulative"
+
+    def __init__(self, coordinator: ILetComfortCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_zone1_curve"
+        self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def is_on(self) -> bool | None:
+        state = self.coordinator.data
+        return state.zone1_curve_enabled if state is not None else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_send_command(
+            SetZoneCurveCommand(zone=1, enabled=True)
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.async_send_command(
+            SetZoneCurveCommand(zone=1, enabled=False)
+        )
+
+
+class ILetComfortKjrh120lFastDhwSwitch(
+    CoordinatorEntity[ILetComfortCoordinator], SwitchEntity
+):
+    """KJRH-120L Fast DHW, written with field 0x0b.
+
+    State is status body[19], from the read after the write only. The unit
+    acks the write but drops it unless the tank is below the DHW setpoint, so
+    the switch can stay off after it is turned on.
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "Fast DHW"
+    _attr_icon = "mdi:water-boiler-alert"
+
+    def __init__(self, coordinator: ILetComfortCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_fast_dhw"
+        self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def is_on(self) -> bool | None:
+        state = self.coordinator.data
+        return state.fast_dhw_enabled if state is not None else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_send_command(SetFastDhwCommand(enabled=True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.async_send_command(SetFastDhwCommand(enabled=False))
+
+
+class ILetComfortKjrh120lTbhSwitch(
+    CoordinatorEntity[ILetComfortCoordinator], SwitchEntity
+):
+    """KJRH-120L tank backup heater (TBH), written with field 0x0a.
+
+    State is status body[18], from the read after the write only. Like Fast
+    DHW, the unit drops the request unless the tank is below the DHW setpoint.
+    It holds body[18] at 1 until it receives ``000a0100ff``.
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "TBH"
+    _attr_icon = "mdi:heating-coil"
+
+    def __init__(self, coordinator: ILetComfortCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_tbh"
+        self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def is_on(self) -> bool | None:
+        state = self.coordinator.data
+        return state.tbh_enabled if state is not None else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_send_command(SetTbhCommand(on=True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.async_send_command(SetTbhCommand(on=False))
+
+
+class ILetComfortKjrh120lSilentSwitch(
+    CoordinatorEntity[ILetComfortCoordinator], SwitchEntity
+):
+    """KJRH-120L Silent on/off, written as the full group 02 Silent block.
+
+    State is status body[21] (silence_set_state). Each write re-reads
+    subtype 0x05 and copies the unit's timer times. Turning Silent off also
+    clears both timer enables, because the unit ignores off while a timer is
+    enabled.
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "Silent Mode"
+    _attr_icon = "mdi:volume-off"
+
+    def __init__(self, coordinator: ILetComfortCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_silent"
+        self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def is_on(self) -> bool | None:
+        state = self.coordinator.data
+        return state.silent_enabled if state is not None else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.coordinator.async_send_command(SetSilentModeCommand(enabled=True))
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.coordinator.async_send_command(SetSilentModeCommand(enabled=False))
 
 
 class _ILetComfortC3Switch(CoordinatorEntity[ILetComfortCoordinator], SwitchEntity):

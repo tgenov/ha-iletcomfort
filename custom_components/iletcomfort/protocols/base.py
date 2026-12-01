@@ -12,6 +12,7 @@ from ..c3_basic import C3BasicStatus
 from ..commands import HeatPumpCommand
 from .atw import atw_features
 from .kjrh120l import (
+    KJRH120L_RUN_MODE_AUTO,
     KJRH120L_RUN_MODE_COOL,
     KJRH120L_RUN_MODE_HEAT,
     kjrh120l_status,
@@ -307,7 +308,12 @@ class HeatPumpState:
 
     @property
     def silent_enabled(self) -> bool | None:
-        """Whether silent mode is on (ATW 0x05, else C3 basic flag, else legacy)."""
+        """Whether silent mode is on (KJRH-120L body[21], ATW 0x05, C3 basic, legacy)."""
+        if self.profile is ModelProfile.KJRH120L:
+            # body[21] only. A byte that is not 0/1, or a body too short to
+            # hold it, is unknown: the legacy ctrl_flag below is not decoded
+            # for this controller.
+            return kjrh120l_status(self.status).silent
         silent_mode = atw_features(self.status).silent_mode
         if silent_mode is not None:
             return silent_mode
@@ -317,6 +323,11 @@ class HeatPumpState:
         if self.sensors is None:
             return None
         return self.sensors.ctrl_flag == 1
+
+    @property
+    def super_silent_selected(self) -> bool | None:
+        """Whether the KJRH-120L Silent level is Super silent (0x05 field 0x3b)."""
+        return kjrh120l_status(self.status).super_silent
 
     @property
     def eco_enabled(self) -> bool | None:
@@ -340,12 +351,14 @@ class HeatPumpState:
 
     @property
     def zone1_run_mode(self) -> str | None:
-        """Zone 1 run mode ``"heat"`` / ``"cool"``; None for other or unknown codes."""
+        """Zone 1 run mode ``"heat"`` / ``"cool"`` / ``"auto"``; None for other codes."""
         run_mode = kjrh120l_status(self.status).run_mode
         if run_mode == KJRH120L_RUN_MODE_HEAT:
             return "heat"
         if run_mode == KJRH120L_RUN_MODE_COOL:
             return "cool"
+        if run_mode == KJRH120L_RUN_MODE_AUTO:
+            return "auto"
         return None
 
     @property
@@ -392,7 +405,10 @@ class HeatPumpState:
 
     @property
     def zone1_curve_enabled(self) -> bool | None:
-        """Whether the Zone 1 weather curve is on (C3 basic)."""
+        """Whether the Zone 1 weather curve is on (KJRH-120L body[16], else C3 basic)."""
+        zone1_curve = kjrh120l_status(self.status).zone1_curve
+        if zone1_curve is not None:
+            return zone1_curve
         basic = self.atw_c3_basic
         return basic.zone1_curve if basic is not None else None
 
@@ -413,9 +429,17 @@ class HeatPumpState:
 
     @property
     def fast_dhw_enabled(self) -> bool | None:
-        """Whether Fast DHW is on (C3 basic)."""
+        """Whether Fast DHW is on (KJRH-120L body[19], else C3 basic)."""
+        fast_dhw = kjrh120l_status(self.status).fast_dhw
+        if fast_dhw is not None:
+            return fast_dhw
         basic = self.atw_c3_basic
         return basic.fast_dhw if basic is not None else None
+
+    @property
+    def tbh_enabled(self) -> bool | None:
+        """Whether the KJRH-120L tank backup heater (TBH) is switched on (body[18])."""
+        return kjrh120l_status(self.status).tbh
 
     @property
     def dhw_target_temp(self) -> float | None:

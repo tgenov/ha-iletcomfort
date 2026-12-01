@@ -92,8 +92,9 @@ class EntityCapabilities:
     c3_controls: EntitySupport = UNSUPPORTED
     zone2_curve: EntitySupport = UNSUPPORTED
     fast_dhw: EntitySupport = UNSUPPORTED
-    # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint
-    # and Zone 1 Target.
+    # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint,
+    # Zone 1 Target, Zone 1 Weather Curve, Fast DHW, TBH, Silent Mode and
+    # Silent Level (#69).
     kjrh120l_zone1: EntitySupport = UNSUPPORTED
     # Read-only entities fed only by the MQTT 0x04 push (#129): DHW Active and
     # Last Energy Update.
