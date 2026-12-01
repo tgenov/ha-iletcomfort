@@ -294,19 +294,19 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
     @property
     def _atw_unit_params_supported(self) -> bool | None:
-        return self.capabilities.atw_unit_params.supported
+        return self.capabilities.probe("atw_unit_params").supported
 
     @_atw_unit_params_supported.setter
     def _atw_unit_params_supported(self, value: bool | None) -> None:
-        self.capabilities.atw_unit_params.supported = value
+        self.capabilities.probe("atw_unit_params").supported = value
 
     @property
     def _atw_hmi_params_supported(self) -> bool | None:
-        return self.capabilities.atw_hmi_params.supported
+        return self.capabilities.probe("atw_hmi_params").supported
 
     @_atw_hmi_params_supported.setter
     def _atw_hmi_params_supported(self, value: bool | None) -> None:
-        self.capabilities.atw_hmi_params.supported = value
+        self.capabilities.probe("atw_hmi_params").supported = value
 
     @property
     def last_on_state(self) -> tuple[int, int] | None:

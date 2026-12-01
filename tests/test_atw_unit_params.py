@@ -446,7 +446,7 @@ async def test_coordinator_transient_api_error_after_0x10_supported_retries_next
         await coord._poll()
         data3 = await coord._poll()
 
-    assert coord.capabilities.atw_unit_params.supported is True
+    assert coord.capabilities.probe("atw_unit_params").supported is True
     assert client.query_atw_unit_params.call_count == 3
     assert data3.status.total_kwh == 6463
 
