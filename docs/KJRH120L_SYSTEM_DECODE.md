@@ -27,8 +27,9 @@ For write group `00`, field N lands at `body[8+N]`. The frames are in `KJRH120L_
 | 14 | 48 | 48 | room setpoint | byte / 2 gives degrees C, 24 in both. Field `0x06`, not exercised |
 | 15 | 40 | 35 | DHW setpoint, degrees C | write field `0x07` |
 | 30 | 1 | 0 | `time_set_state` | weekly timer master |
-| 37 | 75 | 75 | `zone1_heat_max_set_temp` | limit |
-| 38 | 35 | 35 | `zone1_heat_min_set_temp` | limit |
+| 34 | 1 | 1 | `zone1_terminal_type` | 1 radiator, 2 floor heating. See "Zone 1 terminal type" below |
+| 37 | 75 | 75 | `zone1_heat_max_set_temp` | limit. The unit changes it when the terminal type changes |
+| 38 | 35 | 35 | `zone1_heat_min_set_temp` | limit. The unit changes it when the terminal type changes |
 | 39 | 25 | 25 | `zone1_cool_max_set_temp` | limit |
 | 40 | 5 | 5 | `zone1_cool_min_set_temp` | limit |
 | 41 | 55 | 55 | `zone2_heat_max_set_temp` | limit |
@@ -117,10 +118,12 @@ these bytes, clock bytes left out:
 | `body[38]` | 35 | 25 | `zone1_heat_min_set_temp` 25 |
 | `body[12]` | 35 | 30 | `zone1_temp_set` 30 |
 | `body[53]` | 6 | 2 | `zone1_curve_type` 2 |
-| `body[8]`, `body[9]`, `body[10]` | 1 | 0 | `zone1_power_state` off |
+| `body[8]`, `body[9]`, `body[10]` | 1 | 0 | `zone1_power_state` off. Zone 2 and DHW power are not in the report |
 | `body[49]`, `body[57]` | 244, 191 | 243, 193 | temperatures |
 
 The unit moved the Zone 1 heat limits, the setpoint and the curve type by itself. Nobody wrote them.
+The new setpoint is not a clamp: the old setpoint, 35, is in the new 25 to 55 range, but the unit
+set 30.
 The three power bytes also read 0 after the change. Whether the terminal change switched them off or
 the owner did is not established.
 
