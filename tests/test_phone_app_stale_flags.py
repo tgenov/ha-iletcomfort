@@ -11,18 +11,22 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
+from custom_components.iletcomfort.api import ITSSensors, ITSStatus
 from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
 from custom_components.iletcomfort.coordinator import (
     PUSH_OUTAGE_GRACE_SECONDS,
     ILetComfortCoordinator,
 )
 from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
-from tests.push_helpers import push_energy, push_link, start_fake_push
-from tests.test_combined_availability import _coordinator, _frame
+from custom_components.iletcomfort.protocols import get_adapter
+from tests.push_helpers import push_energy, push_link, push_status, start_fake_push
+from tests.snapshot_helpers import make_state
+from tests.test_combined_availability import ATW_SN8, _coordinator, _frame
 
 GRACE = PUSH_OUTAGE_GRACE_SECONDS
 
@@ -115,3 +119,65 @@ def test_reconnect_without_a_clock_keeps_the_old_behaviour() -> None:
     t = sm.on_push_connected(True, sn8=None, cached_state=None, last_update_success=False)
     assert t.state is None
     assert sm.merge_snapshot.energy_flags_stale is False
+
+
+async def test_a_status_push_while_stale_keeps_the_flags_unknown(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    coordinator = await _phone_app(hass)
+    push_link(coordinator, False)
+    await _tick(hass, freezer, GRACE + 1)
+    push_link(coordinator, True)
+
+    status = get_adapter(ATW_SN8).decode_status(ITSStatus(raw_body=_frame("0x01")))
+    push_status(coordinator, status)
+
+    assert _flags(coordinator) == (None, None, None)
+
+
+def test_a_push_stop_ends_the_outage_clock() -> None:
+    """Unload or a client stop is not an outage: the next client starts fresh."""
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8=ATW_SN8
+    )
+    sm.on_push_connected(
+        False, sn8=ATW_SN8, cached_state=None, last_update_success=True, now=0.0
+    )
+    sm.on_push_stopped()
+    sm.on_push_connected(
+        True, sn8=ATW_SN8, cached_state=None, last_update_success=True, now=1000.0
+    )
+    assert sm.merge_snapshot.energy_flags_stale is False
+
+
+def test_a_long_outage_before_any_snapshot_marks_the_flags_for_the_next_push() -> None:
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8=ATW_SN8
+    )
+    sm.on_push_connected(
+        False, sn8=ATW_SN8, cached_state=None, last_update_success=False, now=0.0
+    )
+    t = sm.on_push_connected(
+        True, sn8=ATW_SN8, cached_state=None, last_update_success=False, now=1000.0
+    )
+    assert t.state is None
+    assert sm.merge_snapshot.energy_flags_stale is True
+
+
+@pytest.mark.parametrize("sn8", [None, "171000AU", "17100003", "17186T3A", "17100007"])
+def test_dialects_without_push_energy_frames_are_never_marked_stale(
+    sn8: str | None,
+) -> None:
+    """No 0x04 frame could ever end the stale state there (#368 review)."""
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8=sn8
+    )
+    cached = make_state(ITSStatus(mode=1), ITSSensors(), sn8=sn8)
+    sm.on_push_connected(
+        False, sn8=sn8, cached_state=cached, last_update_success=False, now=0.0
+    )
+    t = sm.on_push_connected(
+        True, sn8=sn8, cached_state=cached, last_update_success=False, now=1000.0
+    )
+    assert sm.merge_snapshot.energy_flags_stale is False
+    assert t.state is cached  # the cached snapshot, as before

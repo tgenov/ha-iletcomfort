@@ -622,7 +622,10 @@ class AcquisitionHealthStateMachine:
             down_since = self._push_down_since
             self._push_down_since = None
             if (
-                now is not None
+                # Only a dialect with push energy frames has 0x04 flags, and
+                # only its next live frame can end the stale state.
+                adapter.push_energy is not None
+                and now is not None
                 and down_since is not None
                 and now - down_since > PUSH_OUTAGE_GRACE_SECONDS
             ):
