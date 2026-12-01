@@ -9,15 +9,19 @@ impossible combination cannot exist.
 from __future__ import annotations
 
 import dataclasses
+import logging
 
 import pytest
 
-from custom_components.iletcomfort.health import (
+from custom_components.iletcomfort.counter_source import (
     UNDECIDED_POLLS_BEFORE_PUSH,
+    CounterSourceTracker,
     Latched,
     Undecided,
+    counter_source_record,
     observe_live_energy,
     resolve_counter_source,
+    stored_counter_source,
 )
 
 
@@ -118,3 +122,62 @@ def test_a_preferred_poll_without_live_frames_keeps_waiting() -> None:
     for _ in range(UNDECIDED_POLLS_BEFORE_PUSH + 2):
         state = resolve_counter_source(state, "push", final=False)
     assert isinstance(state, Undecided)
+
+
+# -- the session tracker and the stored record (#358) --------------------------------
+
+
+def test_the_tracker_restores_once_per_dialect() -> None:
+    tracker = CounterSourceTracker()
+    tracker.restore("poll", final=True)
+    assert tracker.state == Undecided(prefer_poll=True)
+    tracker.restore("push", final=True)  # a second restore is ignored
+    assert tracker.state == Undecided(prefer_poll=True)
+    tracker.reset()  # a dialect change allows one more restore
+    assert tracker.state == Undecided()
+    tracker.restore("push", final=False)
+    assert tracker.state == Latched(source="push", final=False)
+    assert tracker.latched == "push"
+
+
+def test_the_tracker_logs_the_fallback_of_a_stored_poll() -> None:
+    tracker = CounterSourceTracker()
+    tracker.restore("poll", final=False)
+    assert tracker.decide("push", final=True) == (
+        (
+            logging.INFO,
+            "The stored counter source poll cannot deliver this session; using push",
+        ),
+    )
+    assert tracker.state == Latched(source="push", final=True)
+    assert tracker.decide("poll", final=True) == ()  # latched stays
+    tracker.observe_live()
+    assert tracker.state == Latched(source="push", final=True, live_seen=True)
+
+
+def test_only_a_latched_source_gives_a_record() -> None:
+    assert counter_source_record(Undecided(candidate="push"), "ATW") is None
+    assert counter_source_record(Latched(source="poll", final=True), "ATW") == {
+        "source": "poll",
+        "final": True,
+        "dialect": "ATW",
+    }
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ({"source": "push", "final": False, "dialect": "ATW"}, ("push", False)),
+        ({"source": "poll", "final": True, "dialect": "ATW"}, ("poll", True)),
+        ({"source": "push", "final": False, "dialect": "STANDARD"}, None),
+        ({"source": "undecided", "final": False, "dialect": "ATW"}, None),
+        ({"source": "push", "final": "yes", "dialect": "ATW"}, None),
+        ({"source": "push", "final": False}, None),
+        ("push", None),
+        (["push"], None),
+    ],
+)
+def test_a_stored_record_is_restored_only_when_valid(
+    stored: object, expected: tuple[str, bool] | None
+) -> None:
+    assert stored_counter_source(stored, "ATW") == expected

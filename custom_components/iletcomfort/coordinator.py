@@ -60,9 +60,9 @@ from .health import (
     AcquisitionHealthStateMachine,
     AcquisitionTransition,
     HealthSnapshot,
-    Latched,
     MergeSnapshot,
 )
+from .counter_source import counter_source_record, stored_counter_source
 from .probe_runner import OptionalProbeRunner
 from .push_supervisor import (
     PRIMARY_PUSH_RETRY_SECONDS as PRIMARY_PUSH_RETRY_SECONDS,
@@ -463,20 +463,14 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         sn8 = self.sn8
         if sn8 is None:
             return
-        source = stored.get("source") if isinstance(stored, dict) else None
-        final = stored.get("final") if isinstance(stored, dict) else None
-        if (
-            source not in ("poll", "push")
-            or not isinstance(final, bool)
-            or stored.get("dialect") != dialect_label(sn8)
-        ):
+        restored = stored_counter_source(stored, dialect_label(sn8))
+        if restored is None:
             _LOGGER.debug("Clearing the stored energy counter source (dialect changed)")
             self._clear_stored_counter_source()
             return
+        source, final = restored
         self._apply_transition(
-            self.health_machine.on_counter_source_restored(
-                "poll" if source == "poll" else "push", final=final
-            ),
+            self.health_machine.on_counter_source_restored(source, final=final),
             publish=False,
         )
 
@@ -488,15 +482,14 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """
         if not self._stores_counter_source:
             return
-        state = self.health_machine.counter_source_state
         sn8 = self.sn8
-        if not isinstance(state, Latched) or sn8 is None:
+        if sn8 is None:
             return
-        record = {
-            "source": state.source,
-            "final": state.final,
-            "dialect": dialect_label(sn8),
-        }
+        record = counter_source_record(
+            self.health_machine.counter_source_state, dialect_label(sn8)
+        )
+        if record is None:
+            return
         if self.entry.data.get(CONF_COUNTER_SOURCE) == record:
             return
         self.hass.config_entries.async_update_entry(

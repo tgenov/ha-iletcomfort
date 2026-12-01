@@ -19,6 +19,7 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "c3_frame.py",
     PACKAGE_ROOT / "capabilities.py",
     PACKAGE_ROOT / "commands.py",
+    PACKAGE_ROOT / "counter_source.py",
     PACKAGE_ROOT / "energy_history.py",
     PACKAGE_ROOT / "health.py",
     PACKAGE_ROOT / "mqtt_credentials.py",

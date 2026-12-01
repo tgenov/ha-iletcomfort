@@ -29,17 +29,13 @@ from .protocols import (
     build_snapshot,
     get_adapter,
 )
-from .protocols.push_energy import (
-    UNDECIDED_POLLS_BEFORE_PUSH as UNDECIDED_POLLS_BEFORE_PUSH,
-    CounterGuard,
+from .counter_source import (
     CounterSourceState,
-    EnergyLedger,
+    CounterSourceTracker,
     Latched,
     LatchedSource,
-    Undecided,
-    observe_live_energy,
-    resolve_counter_source,
 )
+from .protocols.push_energy import CounterGuard, EnergyLedger
 from .session import SessionPolicy
 
 # Number of consecutive polls in which both status and sensors fall back to
@@ -154,6 +150,9 @@ class AcquisitionHealthStateMachine:
         # applies, the literal last frame and the retained-frame guard. The
         # dialect of each event gives their meaning (#348).
         self._energy = EnergyLedger()
+        # HA-primary mode with push (#314): the session energy counter
+        # source, latched so it never alternates (session policy, #358).
+        self._counter_source = CounterSourceTracker()
         # Receive times of the last 0x01 / 0x04 frames (#129), stamped on
         # every snapshot so entities can show the data age.
         self._status_received_at: datetime | None = None
@@ -165,8 +164,7 @@ class AcquisitionHealthStateMachine:
         # monotonic time decides the order against the poll start (#347).
         self._pending_push_status: tuple[ITSStatus, datetime, float] | None = None
         # HA-primary mode (#314): the optional subtypes the last poll reused
-        # without asking again (counters only). The session energy counter
-        # source is in the energy ledger (#348).
+        # without asking again (counters only).
         self._reused_subtypes: frozenset[int] = frozenset()
         # HA-primary mode with push (#315, #347): the MQTT outage outlasted
         # the grace period (the coordinator owns only the timer), and after
@@ -198,10 +196,8 @@ class AcquisitionHealthStateMachine:
                 counter_source="undecided",
                 reused_subtypes=self._reused_subtypes,
             )
-        state = self._energy.counter_source
-        source: CounterSource = (
-            state.source if isinstance(state, Latched) else "undecided"
-        )
+        latched = self._counter_source.latched
+        source: CounterSource = latched if latched is not None else "undecided"
         return OverlayContext(
             regular_polling=True,
             counter_source=source,
@@ -214,14 +210,14 @@ class AcquisitionHealthStateMachine:
     ) -> tuple[tuple[int, str], ...]:
         """Latch the session energy counter source from this poll (#314).
 
-        The rules are in :func:`resolve_counter_source`. In combined mode the
+        The rules are in ``counter_source.resolve_counter_source``. In combined mode the
         coordinator stores the latched source and restores it after a restart
         (:meth:`on_counter_source_restored`, #347).
         """
-        if isinstance(self._energy.counter_source, Latched):
+        if self._counter_source.latched is not None:
             return ()
         candidate = adapter.counter_source_candidate(probe_outcomes)
-        return self._energy.decide_counter_source(
+        return self._counter_source.decide(
             candidate,
             final=candidate is not None
             and adapter.counter_source_final(probe_outcomes),
@@ -283,7 +279,8 @@ class AcquisitionHealthStateMachine:
           the last value before the restart can dip the total once (a small
           drop that HA statistics do not count as a reset; the next live
           frame corrects it), the same trade-off as #334/#344.
-        - "poll": ``Undecided(prefer_poll=True)``, see :class:`Undecided`.
+        - "poll": ``Undecided(prefer_poll=True)``, see
+          ``counter_source.Undecided``.
           After its fallback the stored record is "push", which later
           restarts keep.
 
@@ -291,18 +288,18 @@ class AcquisitionHealthStateMachine:
         with push only; a source that is already latched stays.
         """
         if self._combined:
-            self._energy.restore_counter_source(source, final=final)
+            self._counter_source.restore(source, final=final)
         return AcquisitionTransition(health=self._health)
 
     @property
     def counter_source_state(self) -> CounterSourceState:
         """The session counter-source state (#347)."""
-        return self._energy.counter_source
+        return self._counter_source.state
 
     @property
     def merge_snapshot(self) -> MergeSnapshot:
         """Current immutable poll/push merge projection (#345)."""
-        state = self._energy.counter_source
+        state = self._counter_source.state
         latched = isinstance(state, Latched)
         return MergeSnapshot(
             counter_source=state.source if isinstance(state, Latched) else state.candidate,
@@ -365,6 +362,7 @@ class AcquisitionHealthStateMachine:
             return AcquisitionTransition(health=self._health)
         self._last_on_state = None
         self._energy.reset()
+        self._counter_source.reset()
         self._pending_push_status = None
         self._reused_subtypes = frozenset()
         self._energy_flags_stale = False
@@ -738,9 +736,8 @@ class AcquisitionHealthStateMachine:
         if received_at is not None:
             # A live frame (not a retained broker replay): the push source
             # delivers, so a pending "push" latches (#314).
-            self._energy.observe_live()
-        source_state = self._energy.counter_source
-        latched_poll = isinstance(source_state, Latched) and source_state.source == "poll"
+            self._counter_source.observe_live()
+        latched_poll = self._counter_source.latched == "poll"
         log_events = self._energy.record(
             rules,
             energy_body,
@@ -854,18 +851,11 @@ class AcquisitionHealthStateMachine:
 __all__ = [
     "AcquisitionHealthStateMachine",
     "AcquisitionTransition",
-    "CounterSourceState",
     "HealthSnapshot",
-    "Latched",
-    "LatchedSource",
     "MergeSnapshot",
     "OFFLINE_REPAIR_THRESHOLD",
     "QueryKind",
     "RepairAction",
     "SUSTAINED_FAILURE_THRESHOLD",
-    "UNDECIDED_POLLS_BEFORE_PUSH",
-    "Undecided",
     "WatchdogAction",
-    "observe_live_energy",
-    "resolve_counter_source",
 ]
