@@ -70,7 +70,9 @@ Use the **Last Status Update** diagnostic sensor to see the age of the DHW tank
 temperature, the setpoints and the fault code. Use **Last Energy Update** for
 the energy counters, **IBH Running**, **DHW Active** and **Heating Active**. These
 binary sensors come only from the push frames, so they are unknown until the first
-push frame arrives.
+push frame arrives. After an MQTT outage of more than 60 seconds they are unknown
+again until the next live push frame, because a flag can change while the link is
+down.
 Live compressor, flow and water temperatures need **HA is the primary client**
 mode. If
 Home Assistant stays running until the certificate nears its X.509 expiry, it
@@ -287,8 +289,8 @@ It includes:
 - `reused_subtypes`: the frames that the last poll did not ask again, for
   example `0x10`.
 - `energy_flags_stale`: IBH Running, DHW Active and Heating Active are unknown after an outage
-  of more than 60 seconds. During the outage these push-only entities are
-  unavailable and this value is `false`. It becomes `true` only after the
+  of more than 60 seconds (also in phone app mode, #368). During the outage these
+  push-only entities are unavailable and this value is `false`. It becomes `true` only after the
   reconnect, and stays `true` until the next live `0x04` frame.
 - `push_live`: `false` only while requested push data cannot arrive (an outage
   of more than 60 seconds, or push not running). It is `true` when push is not

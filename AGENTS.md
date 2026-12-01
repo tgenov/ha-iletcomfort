@@ -158,6 +158,10 @@ user to do hard work — re-read the whole thread and check the new signal again
   so the 45-minute watchdog expired on a healthy link in every test. The heartbeat is therefore gated
   per dialect (`ProtocolAdapter.periodic_status_push`, `False` for ATW). ATW availability follows MQTT
   connect/disconnect only. Unknown `sn8` → STANDARD keeps the heartbeat.
+  After an MQTT outage longer than `PUSH_OUTAGE_GRACE_SECONDS` (60 s, `const.py`), the `0x04`
+  flags (IBH Running, DHW Active, Heating Active, TBH) read unknown until the next **live** `0x04`
+  frame, in phone app mode too (#368; combined mode since #315). The outage is measured from the
+  first disconnect in `health.on_push_connected`; a shorter outage republishes the cached snapshot.
   On ATW units, phone-app mode only sees the optional subtypes from the setup poll; pushes carry 0x01
   and/or 0x04 only, if anything (#225). Cumulative counters (0x10 energy, 0x0A run hours) are kept on
   push, but live 0x10 telemetry (compressor frequency/running, pressures, EXV) is only available from the

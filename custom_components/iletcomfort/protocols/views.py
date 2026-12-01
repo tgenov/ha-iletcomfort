@@ -37,7 +37,7 @@ class ViewContext:
     polling (``supports_primary_push``) exposes no push-only entity.
     ``push_live`` is False only in HA-primary mode with push requested, after
     push data could not arrive for longer than the grace period
-    (``coordinator.PUSH_OUTAGE_GRACE_SECONDS``, 60 s): the client is not
+    (``const.PUSH_OUTAGE_GRACE_SECONDS``, 60 s): the client is not
     running (a failed start, or the retry is pending) or the MQTT link is
     down (#315). Polling still drives every other entity there, so only the
     push-only data goes unavailable. In phone app mode it stays True: an MQTT
