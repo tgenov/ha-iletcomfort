@@ -19,6 +19,7 @@ from .kjrh120l import (
     kjrh120l_zone1_range,
 )
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import ClimateView, EntityCapabilities, ViewContext, status_active_setpoint
@@ -309,11 +310,9 @@ class HeatPumpState:
     @property
     def silent_enabled(self) -> bool | None:
         """Whether silent mode is on (KJRH-120L body[21], ATW 0x05, C3 basic, legacy)."""
-        if self.profile is ModelProfile.KJRH120L:
-            # body[21] only. A byte that is not 0/1, or a body too short to
-            # hold it, is unknown: the legacy ctrl_flag below is not decoded
-            # for this controller.
-            return kjrh120l_status(self.status).silent
+        kjrh_silent = kjrh120l_status(self.status).silent
+        if kjrh_silent is not None:
+            return kjrh_silent
         silent_mode = atw_features(self.status).silent_mode
         if silent_mode is not None:
             return silent_mode
@@ -321,6 +320,12 @@ class HeatPumpState:
         if basic is not None:
             return basic.silent_mode
         if self.sensors is None:
+            return None
+        from . import get_adapter
+
+        # The KJRH-120L does not decode ctrl_flag: a body without body[21],
+        # also one too short to decode at all, is unknown, not off.
+        if not get_adapter(self.profile).legacy_silent_flag:
             return None
         return self.sensors.ctrl_flag == 1
 
@@ -487,6 +492,11 @@ class ProtocolAdapter(Protocol):
     # Whether an unsolicited MQTT 0x04 energy notification carries values this
     # dialect overlays (``apply_overlays(energy_notify=...)``).
     accepts_energy_notify: bool
+    # What an unsolicited MQTT energy frame means for this dialect (#348):
+    # its subtype, the merge and the retained-frame counter guard. Set
+    # exactly when ``accepts_energy_notify`` is True; the health machine keeps
+    # the frames in an ``EnergyLedger``.
+    push_energy: PushEnergyRules | None
     # Whether an MQTT 0x01 status push is decoded and published. False keeps
     # the polled state when the dialect does not use the 0x01 layout.
     accepts_status_push: bool
@@ -501,6 +511,15 @@ class ProtocolAdapter(Protocol):
     # Whether a Zone-1 observation is latched in the config entry (once seen,
     # kept across Zone-1-off frames and restarts) and honoured afterwards.
     latches_zone1_capability: bool
+    # Whether the legacy ITS sensors ctrl_flag may stand for Silent on/off
+    # when no other frame reports it. False where that byte is not decoded,
+    # so Silent reads unknown instead of a false "off".
+    legacy_silent_flag: bool
+    # Every optional subtype probe this dialect can return from
+    # ``optional_probes`` (#348). The coordinator reports the session outcome
+    # of each one after every poll (``counter_source_candidate``), also when
+    # this poll did not ask for it. Empty when the dialect has no probes.
+    probe_catalogue: tuple[OptionalProbe, ...]
 
     def build_query(self, subtype: int) -> str:
         """Build the wire hex query command for ``subtype``."""
@@ -529,12 +548,29 @@ class ProtocolAdapter(Protocol):
         """Whether ``status`` shows a Zone 1 worth latching (see latches_zone1_capability)."""
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool = False,
     ) -> tuple[OptionalProbe, ...]:
         """Optional subtypes to query this poll, in order (pure, #110).
 
         ``status`` is this poll's dialect-decoded status and ``raw_frames``
-        the 0x01/0x02 frames collected so far.
+        the 0x01/0x02 frames collected so far. ``zone1_latched`` is the
+        coordinator's latched Zone 1 observation (``latches_zone1_capability``),
+        the same gate as the Zone 1 entities.
+        """
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
+        """Subtypes a poll may reuse from the last poll without asking (#314, #348).
+
+        A subtype from ``probe_catalogue`` whose probe is confirmed for the
+        session, that this poll did not fetch, is re-added from the last
+        valid reply and reported in ``OverlayContext.reused_subtypes`` (the
+        overlay then applies only its cumulative counters). In the order
+        returned. ``regular_polling`` is True in HA-primary mode. Empty when
+        the dialect reuses nothing.
         """
 
     def apply_overlays(

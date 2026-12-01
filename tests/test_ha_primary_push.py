@@ -32,7 +32,7 @@ from custom_components.iletcomfort.protocols import get_adapter
 from tests.snapshot_helpers import make_state
 
 ATW_SN8 = "171H120F"
-PUSH_CLS = "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+PUSH_CLS = "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
 MONOTONIC = "custom_components.iletcomfort.coordinator.time.monotonic"
 
 
@@ -216,7 +216,7 @@ async def test_phone_app_entry_with_stored_toggle_is_plain_phone_app(
 ) -> None:
     coordinator = _coordinator(hass, OPERATION_MODE_PHONE_APP, push=True)
     coordinator.schedule_push_sync()
-    assert coordinator._push_sync_task is None
+    assert coordinator.push_supervisor.sync_task is None
     with patch(PUSH_CLS) as push_cls:
         push_cls.return_value.async_start = AsyncMock()
         await coordinator.async_sync_push()
@@ -273,13 +273,13 @@ async def test_unload_during_in_flight_start_leaves_no_client(hass: HomeAssistan
         coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
         coordinator.schedule_push_sync()
         await started.wait()
-        task = coordinator._push_sync_task
+        task = coordinator.push_supervisor.sync_task
 
         await coordinator.async_stop_push()
 
     assert task is not None and task.done()
     client.async_stop.assert_awaited_once()
-    assert coordinator._push_client is None
+    assert not coordinator.push_supervisor.running
 
 
 async def test_poll_after_unload_does_not_start_push(hass: HomeAssistant) -> None:
@@ -291,7 +291,7 @@ async def test_poll_after_unload_does_not_start_push(hass: HomeAssistant) -> Non
         await coordinator.async_start_push()
         await hass.async_block_till_done()
     push_cls.assert_not_called()
-    assert coordinator._push_sync_task is None
+    assert coordinator.push_supervisor.sync_task is None
 
 
 async def test_unload_entry_stops_ha_primary_push(hass: HomeAssistant) -> None:

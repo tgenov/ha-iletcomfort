@@ -97,10 +97,14 @@ bytes, not from `fullQuery`.
 Bytes that differ between A and B: `body[8]`, `body[9]`, `body[12]`, `body[15]`, `body[30]`,
 `body[49]`, `body[57]` and the clock bytes `body[86]` to `body[88]`.
 
-Other boolean state flags sit around `body[21]`, `body[31]`, `body[34]` and `body[35]`. They did not
-change between A and B. In #142 (Inventor MX290-10S), enabling Silent Level 2 flipped both `body[21]`
-and `body[31]` from `0x00` to `0x01` (with `body[53]` changing `0x06 → 0x09`), making them candidates
-for silent/super-silent state; they are not decoded yet.
+`body[21]` is `silence_set_state` and `body[31]` is `silence_on_state`, confirmed by the 2026-12-01
+capture (see `KJRH120L_CONTROL_PROTOCOL.md`). `body[53]` is the Zone 1 weather curve type, confirmed
+in the same capture. In #142 (Inventor MX290-10S), enabling Silent Level 2 flipped both `body[21]` and
+`body[31]` from `0x00` to `0x01`, which agrees. `body[53]` changed `0x06 → 0x09` in that report too.
+That was most likely a curve type change, not part of Silent.
+
+Other boolean state flags sit around `body[34]` and `body[35]`. They did not change between A and B
+and are not decoded yet.
 
 ## Other subtypes
 

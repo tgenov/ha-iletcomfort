@@ -29,6 +29,7 @@ from ..commands import (
     ZoneRunModeIntent,
 )
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
@@ -90,10 +91,12 @@ KJRH120L_FIELD_ZONE1_CURVE = 0x36
 
 # Silent: status subtype 0x05 holds the group 02 Silent block, field N at
 # body[N - 0x32], so fields 0x3a..0x45 read at body[8..19]. The 2026-12-01
-# reply is 21 bytes: 05 fe 02 3a 02 45 00 0c, the twelve values, then ff.
-# body[3] and body[5] are the first and last field ids of the block.
+# reply is 21 bytes: the header 05 fe 02 3a 02 45 00 0c (subtype, fe, group
+# 02, first field 0x3a, group 02, last field 0x45, count 12 as a big-endian
+# u16), the twelve values, then ff. A reply whose header differs is not this
+# block: the probe disables itself and a Silent write is refused.
 KJRH120L_SILENT_SUBTYPE = 0x05
-KJRH120L_SILENT_QUERY = "ffff050505ff"
+KJRH120L_SILENT_HEADER = bytes.fromhex("05fe023a0245000c")
 KJRH120L_SILENT_ENABLE = 0x3A
 KJRH120L_SILENT_LEVEL = 0x3B  # 0 = Silent, 1 = Super silent
 KJRH120L_SILENT_TIMER1_ENABLE = 0x3C
@@ -101,12 +104,12 @@ KJRH120L_SILENT_TIMER2_ENABLE = 0x41
 KJRH120L_SILENT_FIELDS = tuple(range(0x3A, 0x46))
 KJRH120L_SILENT_FIELD_OFFSET = 0x32
 KJRH120L_SILENT_MIN_LEN = KJRH120L_SILENT_FIELDS[-1] - KJRH120L_SILENT_FIELD_OFFSET + 1
-_SILENT_FIRST_FIELD_INDEX = 3
-_SILENT_LAST_FIELD_INDEX = 5
 # Timer start/end bytes, read as hour then minute (12,0,15,0 and 22,0,7,0 in
 # the capture). Only used to refuse a 0x05 reply that is not a Silent block.
 _SILENT_HOUR_FIELDS = (0x3D, 0x3F, 0x42, 0x44)
 _SILENT_MINUTE_FIELDS = (0x3E, 0x40, 0x43, 0x45)
+_SILENT_HOUR_MAX = 23
+_SILENT_MINUTE_MAX = 59
 
 KJRH120L_ZONE1_CURVE_ACTIVE = (
     "Zone 1 weather curve is on: the heat pump sets the Zone 1 target from "
@@ -121,6 +124,10 @@ KJRH120L_RUN_MODE_CURVE_ACTIVE = (
 KJRH120L_ZONE1_CURVE_UNKNOWN = (
     "The heat pump has not reported whether the Zone 1 weather curve is off, "
     "so the Zone 1 target could be the curve's; write refused"
+)
+KJRH120L_SILENT_NEEDS_ZONE1 = (
+    "Silent Mode and Silent Level are only supported on a KJRH-120L that has "
+    "reported a Zone 1"
 )
 
 # Outdoor ambient temperature (T4) in status subtype 0x01: raw = T4 + 196.
@@ -235,7 +242,7 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
             status.t5s_def = float(dhw_setpoint)
             status.set_temperature = dhw_setpoint
 
-    fields.update(_decode_kjrh120l_zone1(body))
+    fields.update(_decode_kjrh120l_fields(body))
     decoded = Kjrh120lStatus(**fields)
     # None when nothing was decoded, so an empty sub-struct never differs
     # from an absent one.
@@ -243,8 +250,8 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
     return status
 
 
-def _decode_kjrh120l_zone1(body: bytearray | bytes) -> dict[str, Any]:
-    """Return the Zone 1 ``Kjrh120lStatus`` fields of a KJRH-120L status body."""
+def _decode_kjrh120l_fields(body: bytearray | bytes) -> dict[str, Any]:
+    """Return the Zone 1, TBH, Fast DHW, Silent and T4 ``Kjrh120lStatus`` fields."""
     fields: dict[str, Any] = {}
     body_len = len(body)
     if body_len > KJRH120L_ZONE1_POWER_INDEX:
@@ -308,6 +315,16 @@ def _require_zone1_curve_off(ctx: WriteContext, active_message: str) -> None:
         raise WriteRefused(KJRH120L_ZONE1_CURVE_UNKNOWN)
 
 
+def build_kjrh120l_query(subtype: int) -> str:
+    """Return the KJRH-120L short query ``ffff <ss> <ss> <ss> ff`` for ``subtype``.
+
+    The cloud rejects the standard long C3 query on this controller (code
+    1214); the app sends this form for every subtype it reads.
+    """
+    byte = _kjrh120l_byte(subtype, "query subtype")
+    return "ffff%02x%02x%02xff" % (byte, byte, byte)
+
+
 def build_kjrh120l_set_temperature(temp: int) -> str:
     """Return the KJRH-120L short DHW-setpoint write command for ``temp`` °C."""
     return "000701%02xff" % temp
@@ -344,20 +361,19 @@ def kjrh120l_silent_block(body: bytes) -> dict[int, int]:
     """Return the Silent block fields 0x3a..0x45 from a subtype 0x05 reply body.
 
     Raises ``ValueError`` unless the body is a subtype 0x05 reply long enough
-    to hold all twelve fields, its header names fields 0x3a to 0x45, the
-    enables and the level are 0 or 1, and the timer bytes are a valid hour
-    (0-23) and minute (0-59). A write is never built from a reply that fails
-    this, so no timer byte is ever invented.
+    to hold all twelve fields, it starts with the full header
+    ``05 fe 02 3a 02 45 00 0c``, the enables and the level are 0 or 1, and the
+    timer bytes are a valid hour (0-23) and minute (0-59). A write is never
+    built from a reply that fails this, so no timer byte is ever invented. The
+    0x05 probe (``ILetComfortClient.query_kjrh120l_silent``) uses the same
+    check, so an invalid block disables it for the session.
     """
     if len(body) < KJRH120L_SILENT_MIN_LEN or body[0] != KJRH120L_SILENT_SUBTYPE:
         raise ValueError(
             "The heat pump did not report its Silent settings (subtype 0x05, "
             f"{len(body)} body bytes); nothing was sent"
         )
-    if (
-        body[_SILENT_FIRST_FIELD_INDEX] != KJRH120L_SILENT_FIELDS[0]
-        or body[_SILENT_LAST_FIELD_INDEX] != KJRH120L_SILENT_FIELDS[-1]
-    ):
+    if bytes(body[: len(KJRH120L_SILENT_HEADER)]) != KJRH120L_SILENT_HEADER:
         raise ValueError(
             "The heat pump's subtype 0x05 reply does not hold the Silent block "
             "(fields 0x3a to 0x45); nothing was sent"
@@ -374,8 +390,8 @@ def kjrh120l_silent_block(body: bytes) -> dict[int, int]:
     )
     valid = (
         all(block[field] in (0, 1) for field in flags)
-        and all(block[field] <= 23 for field in _SILENT_HOUR_FIELDS)
-        and all(block[field] <= 59 for field in _SILENT_MINUTE_FIELDS)
+        and all(block[field] <= _SILENT_HOUR_MAX for field in _SILENT_HOUR_FIELDS)
+        and all(block[field] <= _SILENT_MINUTE_MAX for field in _SILENT_MINUTE_FIELDS)
     )
     if not valid:
         raise ValueError(
@@ -404,9 +420,12 @@ def build_kjrh120l_silent(body: bytes, changes: Mapping[int, int]) -> str:
 def kjrh120l_silent_changes(command: SetSilentModeCommand | SetSilentLevelCommand) -> dict[int, int]:
     """Return the Silent block fields a command changes.
 
-    Off also clears both timer enables (0x3c, 0x41): the unit ignores 0x3a = 0
-    while timer 1 is enabled, and applied off only when 0x3a = 0 and 0x3c = 0
-    came in the same frame (script replay, 2026-11-30). The timer times stay.
+    On changes only 0x3a and the level only 0x3b. Off sets 0x3a = 0 and both
+    timer enables (0x3c, 0x41) to 0, as the app does: in the iOS capture of
+    2026-12-01 (third session), Silent off with timer 1 enabled sent 0x3a = 0
+    with 0x3c = 0, and the unit then read Silent off with every enable 0. The
+    unit holds 0x3a at 1 while either enable is 1 (script replay, same day),
+    so 0x41 is cleared too. The timer times are copied unchanged.
     """
     if isinstance(command, SetSilentLevelCommand):
         return {KJRH120L_SILENT_LEVEL: 1 if command.super_silent else 0}
@@ -423,7 +442,10 @@ def _plan_kjrh120l_silent(command: SetSilentModeCommand | SetSilentLevelCommand)
     """Plan a Silent write as a fresh subtype 0x05 read, then the full block."""
     changes = kjrh120l_silent_changes(command)
     return WritePlan.read_modify_write(
-        FreshRead(subtype=KJRH120L_SILENT_SUBTYPE, command=KJRH120L_SILENT_QUERY),
+        FreshRead(
+            subtype=KJRH120L_SILENT_SUBTYPE,
+            command=build_kjrh120l_query(KJRH120L_SILENT_SUBTYPE),
+        ),
         lambda body: build_kjrh120l_silent(body, changes),
         "kjrh120l silent " + " ".join(f"0x{f:02x}={v}" for f, v in changes.items()),
     )
@@ -566,6 +588,32 @@ def kjrh120l_climate_view(status: ITSStatus | None, ctx: ViewContext) -> Climate
     )
 
 
+def kjrh120l_zone1_target_support(
+    status: ITSStatus | None, latched: bool
+) -> EntitySupport:
+    """Return the Zone 1 Target and Mode support, which follows the weather curve.
+
+    Both write field 0x04, so both need the curve known to be off. While it is
+    on or unknown, Zone 1 Target is unavailable (as in Auto, where no range is
+    decoded) and Mode keeps its state but refuses a change with the reason.
+    ``plan_kjrh120l_write`` refuses the same writes as the last guard.
+    """
+    curve = kjrh120l_status(status).zone1_curve
+    if curve is False:
+        return EntitySupport(
+            exists=latched, possible=True, available=latched, writable=True
+        )
+    return EntitySupport(
+        exists=latched,
+        possible=True,
+        available=False,
+        writable=False,
+        read_only_reason=(
+            KJRH120L_RUN_MODE_CURVE_ACTIVE if curve else KJRH120L_ZONE1_CURVE_UNKNOWN
+        ),
+    )
+
+
 def kjrh120l_zone1_target(status: ITSStatus | None, value: float) -> int:
     """Validate a Zone 1 target against the device-reported range (whole °C).
 
@@ -668,6 +716,9 @@ def plan_kjrh120l_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePla
     if isinstance(command, SetSilentLevelCommand) or (
         isinstance(command, SetSilentModeCommand) and command.enabled is not None
     ):
+        # The same Zone 1 evidence as the Silent entities and the 0x05 probe.
+        if not kjrh120l_is_dual(ctx.status, ctx.kjrh120l_zone1_latched):
+            raise WriteRefused(KJRH120L_SILENT_NEEDS_ZONE1)
         return _plan_kjrh120l_silent(command)
     if isinstance(command, SetBoostCommand) or (
         isinstance(command, SetSilentModeCommand) and command.level is not None
@@ -691,10 +742,12 @@ def plan_kjrh120l_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePla
 
 _KJRH120L_SILENT_PROBE = OptionalProbe(
     subtype=KJRH120L_SILENT_SUBTYPE,
-    label="silent",
+    label="KJRH-120L silent",
     min_len=KJRH120L_SILENT_MIN_LEN,
-    command=KJRH120L_SILENT_QUERY,
+    fetcher="query_kjrh120l_silent",
+    capability="kjrh120l_silent",
 )
+KJRH120L_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (_KJRH120L_SILENT_PROBE,)
 
 
 class Kjrh120lAdapter:
@@ -704,13 +757,18 @@ class Kjrh120lAdapter:
     periodic_status_push = True
     accepts_status_push = True
     accepts_energy_notify = False
+    push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
     supports_primary_push = False
+    probe_catalogue: tuple[OptionalProbe, ...] = KJRH120L_PROBE_CATALOGUE
     latches_zone1_capability = True
     polls_extended_telemetry = False
+    # Silent is status body[21] only; the legacy ITS ctrl_flag is not decoded
+    # for this controller, so a body without body[21] reads unknown.
+    legacy_silent_flag = False
 
     def build_query(self, subtype: int) -> str:
-        return "ffff%02x%02x%02xff" % (subtype, subtype, subtype)
+        return build_kjrh120l_query(subtype)
 
     def plan_status_read(self) -> ReadPlan[ITSStatus]:
         return c3_status_read_plan(self)
@@ -735,14 +793,25 @@ class Kjrh120lAdapter:
         return None
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool = False,
     ) -> tuple[OptionalProbe, ...]:
-        # The Silent level is only in subtype 0x05. Ask for it when the status
-        # frame carries the Silent state (body[21]); the coordinator disables
-        # the probe for the session after a rejection or a short reply.
+        # The Silent level is only in subtype 0x05. Ask for it only on a unit
+        # with the Silent entities (the latched Zone 1, or Zone 1 seen in this
+        # frame), so a pure-DHW unit never sends it, and only when the status
+        # carries the Silent state (body[21]). The probe runner disables the
+        # probe for the session after a rejection or an invalid block.
+        if not kjrh120l_is_dual(status, zone1_latched):
+            return ()
         if kjrh120l_status(status).silent is None:
             return ()
         return (_KJRH120L_SILENT_PROBE,)
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
+        return ()
 
     def apply_overlays(
         self,
@@ -760,7 +829,6 @@ class Kjrh120lAdapter:
             retained=retained_subtypes,
         )
         return status, sensors
-
 
     def counter_source_candidate(
         self, probe_outcomes: Mapping[int, ProbeOutcome]
@@ -827,6 +895,7 @@ class Kjrh120lAdapter:
             kjrh120l_zone1=EntitySupport(
                 exists=latched, possible=True, available=latched, writable=True
             ),
+            kjrh120l_zone1_target=kjrh120l_zone1_target_support(status, latched),
         )
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:

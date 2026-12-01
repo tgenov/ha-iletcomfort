@@ -32,12 +32,14 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
     caps = DeviceCapabilities()
     caps.atw_unit_params.mark_supported()
     caps.atw_hmi_params.mark_unsupported("code=1214")
+    caps.kjrh120l_silent.mark_supported()
 
     assert caps.probes_as_dict() == {
         "0x10_unit_params": {"supported": True, "error": None},
         "0x0a_hmi_params": {"supported": False, "error": "code=1214"},
         "0x05_silent": {"supported": None, "error": None},
         "0x07_eco": {"supported": None, "error": None},
+        "0x05_kjrh120l_silent": {"supported": True, "error": None},
     }
 
     caps.reset_probes()
@@ -46,6 +48,7 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
         "0x0a_hmi_params": {"supported": None, "error": None},
         "0x05_silent": {"supported": None, "error": None},
         "0x07_eco": {"supported": None, "error": None},
+        "0x05_kjrh120l_silent": {"supported": None, "error": None},
     }
 
 

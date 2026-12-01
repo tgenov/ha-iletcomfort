@@ -521,24 +521,38 @@ class ILetComfortClient(DollinCloudClient):
             )
         return bytes(body)
 
-    def query_subtype_with_command(
-        self,
-        appliance_code: str,
-        command: str,
-        *,
-        subtype: int,
-        min_len: int,
-        label: str,
-    ) -> bytes:
-        """Query ``subtype`` with a dialect's own wire query (``OptionalProbe.command``)."""
-        return self._query_c3_subtype(
-            appliance_code,
-            subtype,
-            expected_types=(subtype,),
-            min_len=min_len,
-            label=label,
-            command=command,
+    def query_kjrh120l_silent(self, appliance_code: str) -> bytes:
+        """Query the KJRH-120L subtype 0x05 Silent block with the short query (#69).
+
+        The reply must be the full group 02 block 0x3a..0x45
+        (``kjrh120l_silent_block``); any other reply is an ``ApiError``, so the
+        probe runner disables the probe for the session before a first valid
+        reply. The text gives only the body length, never the reply.
+        """
+        from .protocols.kjrh120l import (
+            KJRH120L_SILENT_MIN_LEN,
+            KJRH120L_SILENT_SUBTYPE,
+            build_kjrh120l_query,
+            kjrh120l_silent_block,
         )
+
+        label = "KJRH-120L silent (0x05)"
+        body = self._query_c3_subtype(
+            appliance_code,
+            KJRH120L_SILENT_SUBTYPE,
+            expected_types=(KJRH120L_SILENT_SUBTYPE,),
+            min_len=KJRH120L_SILENT_MIN_LEN,
+            label=label,
+            command=build_kjrh120l_query(KJRH120L_SILENT_SUBTYPE),
+        )
+        try:
+            kjrh120l_silent_block(body)
+        except ValueError as err:
+            raise ApiError(
+                f"{label} returned a reply that is not the Silent block "
+                f"({len(body)} body bytes)"
+            ) from err
+        return body
 
     def query_atw_unit_params(self, appliance_code: str) -> bytes:
         """Query ATW subtype 0x10 unit parameters for live telemetry (#120)."""

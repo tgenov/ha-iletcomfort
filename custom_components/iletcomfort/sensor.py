@@ -26,7 +26,6 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
@@ -37,7 +36,7 @@ from .energy_sync import (
     sensor_attributes,
     sync_state,
 )
-from .entity import async_add_supported, build_device_info
+from .entity import CapabilityGatedEntity, async_add_supported, build_device_info
 from .error_codes import ERROR_CODES
 from .protocols import EntityCapabilities, EntitySupport, HeatPumpState
 
@@ -307,7 +306,7 @@ async def async_setup_entry(
         )
 
 
-class ILetComfortSensor(CoordinatorEntity[ILetComfortCoordinator], SensorEntity):
+class ILetComfortSensor(CapabilityGatedEntity, SensorEntity):
     """Sensor entity for iLetComfort heat pump."""
 
     _attr_has_entity_name = True
@@ -322,14 +321,6 @@ class ILetComfortSensor(CoordinatorEntity[ILetComfortCoordinator], SensorEntity)
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.appliance_code}_{description.key}"
         self._attr_device_info = build_device_info(coordinator)
-
-    @property
-    def available(self) -> bool:
-        support_fn = self.entity_description.support_fn
-        return super().available and (
-            support_fn is None
-            or support_fn(self.coordinator.entity_capabilities).available
-        )
 
     @property
     def native_value(self) -> Any:

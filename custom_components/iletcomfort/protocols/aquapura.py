@@ -9,6 +9,7 @@ from ..api import ITSSensors, ITSStatus
 from ..c3_basic import C3BasicStatus
 from ..c3_frame import build_c3_query
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from ..commands import HeatPumpCommand
@@ -69,9 +70,12 @@ class AquapuraAdapter:
     periodic_status_push = True
     accepts_status_push = True
     accepts_energy_notify = False
+    push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
     supports_primary_push = False
+    probe_catalogue: tuple[OptionalProbe, ...] = ()
     latches_zone1_capability = False
+    legacy_silent_flag = True
     polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
@@ -102,8 +106,15 @@ class AquapuraAdapter:
         return None
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool = False,
     ) -> tuple[OptionalProbe, ...]:
+        return ()
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
         return ()
 
     def apply_overlays(

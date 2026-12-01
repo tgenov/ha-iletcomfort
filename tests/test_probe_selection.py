@@ -63,8 +63,8 @@ FETCHERS = {
     0x05: "query_atw_silent",
     0x07: "query_atw_eco",
 }
-# The KJRH-120L asks for 0x05 with its own short query (``OptionalProbe.command``).
-COMMAND_FETCHER = "query_subtype_with_command"
+# The KJRH-120L asks for 0x05 with its own short query and session state.
+COMMAND_FETCHER = "query_kjrh120l_silent"
 # The KJRH-120L unit's real 0x05 reply body of 2026-12-01 (Silent off, Super
 # silent, timers off, 12:00-15:00 and 22:00-07:00).
 KJRH120L_SILENT_REPLY = bytes.fromhex(
@@ -118,11 +118,13 @@ EXPECTED_ALL_OK: dict[str, list[str]] = {
     "aquapura_issue12_tank_temp_in_box_bottom": [],
     "aquapura_issue12_real_capture_v060": [],
     "aquapura_null_fill_tank_live_inlet_outlet": [],
-    # 0x05 Silent level with the KJRH short query (#69), on every KJRH-120L
-    # frame that carries the Silent state at body[21].
-    "kjrh120l_pure_dhw_off_issue5": ["kjrh_silent"],
+    # 0x05 Silent level with the KJRH short query (#69), only with the Zone 1
+    # evidence of the Silent entities: Zone 1 in this frame or the latch. These
+    # coordinators start unlatched, so the pure-DHW frame and the dual frame
+    # with Zone 1 off are never probed.
+    "kjrh120l_pure_dhw_off_issue5": [],
     "kjrh120l_dual_snapshot_a_issue148": ["kjrh_silent"],
-    "kjrh120l_dual_snapshot_b_zone1_off_issue148": ["kjrh_silent"],
+    "kjrh120l_dual_snapshot_b_zone1_off_issue148": [],
     "kjrh120l_dual_issue142_keramys_v0183": ["kjrh_silent"],
 }
 
@@ -174,8 +176,8 @@ def _make_coordinator(
         fetcher = getattr(client, name)
         fetcher.return_value = REPLIES[subtype]
         manager.attach_mock(fetcher, name)
-    client.query_subtype_with_command.return_value = KJRH120L_SILENT_REPLY
-    manager.attach_mock(client.query_subtype_with_command, COMMAND_FETCHER)
+    client.query_kjrh120l_silent.return_value = KJRH120L_SILENT_REPLY
+    manager.attach_mock(client.query_kjrh120l_silent, COMMAND_FETCHER)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
     return coord, client, manager
 
@@ -254,7 +256,8 @@ async def test_every_probe_rejected_disables_all_for_the_session(
     assert probes["0x0a_hmi_params"]["supported"] is None
     for key, names in (
         ("0x10_unit_params", ("unit",)),
-        ("0x05_silent", ("silent", "kjrh_silent")),
+        ("0x05_silent", ("silent",)),
+        ("0x05_kjrh120l_silent", ("kjrh_silent",)),
         ("0x07_eco", ("eco",)),
     ):
         probed = any(name in expected for name in names)
@@ -287,7 +290,8 @@ async def test_transient_error_after_support_keeps_cached_frame(
     for key, names in (
         ("0x10_unit_params", ("unit",)),
         ("0x0a_hmi_params", ("hmi",)),
-        ("0x05_silent", ("silent", "kjrh_silent")),
+        ("0x05_silent", ("silent",)),
+        ("0x05_kjrh120l_silent", ("kjrh_silent",)),
         ("0x07_eco", ("eco",)),
     ):
         probed = any(name in expected for name in names)
@@ -442,7 +446,7 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
     sentinel = MagicMock()
     coord.data = sentinel
     coord.capabilities.atw_unit_params.mark_unsupported("earlier")
-    coord._last_atw_subtypes[0x10] = b"\x10stale"
+    coord.probe_runner.last_frames[0x10] = b"\x10stale"
 
     async def _fetch_meta() -> None:
         coord.appliance_meta = {"applianceCode": "APPL1", "sn8": after}
@@ -460,37 +464,50 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
 
     if invalidated:
         assert seen["data_at_query"] is None
-        assert coord._last_atw_subtypes.get(0x10) != b"\x10stale"
+        assert coord.probe_runner.last_frames.get(0x10) != b"\x10stale"
         assert coord.capabilities.atw_unit_params.error != "earlier"
     else:
         assert seen["data_at_query"] is sentinel
-        assert coord._last_atw_subtypes[0x10] == b"\x10stale"
+        assert coord.probe_runner.last_frames[0x10] == b"\x10stale"
         assert coord.capabilities.atw_unit_params.supported is False
 
 
-async def test_every_optional_probe_subtype_has_a_coordinator_target(
-    hass: HomeAssistant,
-) -> None:
-    """Guard the coordinator's subtype → (ProbeState, fetcher) map (#110 review).
+def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None:
+    """Guard the probe keys the coordinator resolves (#110 review, #348).
 
-    A dialect decides *which* optional subtypes to probe; the coordinator owns
-    the ProbeState and client fetcher per subtype. An unmapped subtype would
-    raise KeyError in ``_poll`` and fail every poll, so every subtype any
-    registered adapter can return for any corpus capture must be mapped, and
-    every ``requires`` must name a probe returned earlier in the same tuple.
+    A dialect decides *which* optional subtypes to probe and names the client
+    method (``fetcher``) and the ``DeviceCapabilities`` field (``capability``)
+    for each. A wrong name would raise AttributeError in ``_poll`` and fail
+    every poll, so every probe any registered adapter can return for any
+    corpus capture must name a real client method and a ``ProbeState``, must
+    be in the dialect's ``probe_catalogue``, and every ``requires`` must name
+    a probe returned earlier in the same tuple. Every reusable subtype is in
+    the catalogue too.
     """
+    from custom_components.iletcomfort.api import ILetComfortClient
+    from custom_components.iletcomfort.capabilities import (
+        DeviceCapabilities,
+        ProbeState,
+    )
     from custom_components.iletcomfort.protocols import _ADAPTERS
 
-    coord, _, _ = _make_coordinator(hass, CASES[0])
+    capabilities = DeviceCapabilities()
     seen: set[int] = set()
     for adapter in _ADAPTERS.values():
+        catalogue = set(adapter.probe_catalogue)
+        catalogued = {spec.subtype for spec in catalogue}
+        for regular in (False, True):
+            assert set(adapter.reusable_subtypes(regular_polling=regular)) <= catalogued
+        for spec in catalogue:
+            assert callable(getattr(ILetComfortClient, spec.fetcher))
+            assert isinstance(getattr(capabilities, spec.capability), ProbeState)
         for case in CASES:
             frames = _frames(case)
             status = adapter.decode_status(decode_its_status(bytearray(frames[0x01])))
             probes = adapter.optional_probes(status, frames)
             earlier: set[int] = set()
             for spec in probes:
-                coord._probe_target(spec.subtype)  # raises KeyError if unmapped
+                assert spec in catalogue
                 if spec.requires is not None:
                     assert spec.requires in earlier, (
                         f"{adapter.profile}: 0x{spec.subtype:02x} requires "

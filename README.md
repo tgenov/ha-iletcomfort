@@ -179,9 +179,16 @@ Control does not change.
 - **One source for the energy counters.** For each session, HA uses one source
   for **Total Energy** and **Total Thermal Energy**: the polled `0x10` values if
   the unit answers that query, else the pushed values. The source does not
-  change until HA restarts or the integration reloads, so the counters never
-  jump between two sources. After a restart HA can select the other source;
-  both are the unit's own counters.
+  change during a session, so the counters never jump between two sources. HA
+  also remembers the source across a restart or a reload. A remembered push
+  source is always used again. A remembered `0x10` source is used again while
+  the unit answers `0x10`; if it does not (for example the query is now
+  rejected), HA changes to push one time and then keeps push. After a restart
+  the counter can drop a little one time if the broker replays an older frame;
+  the next live frame corrects it. To make HA forget the source,
+  turn **Also receive MQTT push** off and on again (each change reloads the
+  integration). A change of the operation mode or of the unit model also
+  clears it.
 - **A replayed old frame cannot lower a counter.** The MQTT broker can send an
   old frame again (a retained message). If that frame has a lower counter, HA
   keeps the current value. A live frame always applies, so a real meter reset
@@ -215,14 +222,14 @@ iLetComfort app sends, and the state comes from the next status read.
 |---|---|
 | **Zone 1 Power** / **DHW Power** (switches) | Zone 1 and hot water on/off |
 | **Zone 1 Target** / **DHW Setpoint** (numbers) | Zone 1 water target (limits come from the unit) and hot water target, 35 to 60 °C |
-| **Mode** (select) | `heat`, `cool` or `auto`. Heat and cool move the Zone 1 target into that mode's range. Auto keeps the current target, and Zone 1 Target is unavailable in Auto because the unit reports no Auto range. Refused while Zone 1 Weather Curve is on: turn the curve off first |
-| **Zone 1 Weather Curve** (switch) | Weather-compensation curve on/off. While it is on, the unit sets the Zone 1 target from the curve: **Zone 1 Target** shows that value and refuses changes. If the unit does not report the curve state clearly, the switch shows unknown and Zone 1 Target and Mode refuse changes too |
+| **Mode** (select) | `heat`, `cool` or `auto`. Heat and cool move the Zone 1 target into that mode's range. Auto keeps the current target, and Zone 1 Target is unavailable in Auto because the unit reports no Auto range. While Zone 1 Weather Curve is on or its state is unknown, Mode shows the current mode but refuses a change: turn the curve off first |
+| **Zone 1 Weather Curve** (switch) | Weather-compensation curve on/off. While it is on, the unit sets the Zone 1 target from the curve: **Zone 1 Target** is unavailable and the **Heat Pump** climate shows the curve's target. If the unit does not report the curve state clearly, the switch shows unknown, Zone 1 Target is unavailable and Mode refuses changes |
 | **Fast DHW** / **TBH** (switches) | Fast hot water and the tank backup heater. The unit accepts them only while the tank is below the DHW setpoint; otherwise it ignores the request without an error and the switch stays off |
-| **Silent Mode** (switch) | Silent on/off. Turning it off also turns off both Silent timers, because the unit ignores off while a timer is on. The timer times are kept |
+| **Silent Mode** (switch) | Silent on/off. Turning it off also turns off both Silent timers, as the iLetComfort app does: the unit keeps Silent on while a timer is on. The timer times are kept, so you can turn a timer on again in the app |
 | **Silent Level** (select) | `Silent` or `Super silent`. Changing it does not turn Silent on or off. Unavailable until the unit answers the Silent query |
 
 Silent writes first read the unit's Silent settings and send them back with
-only the changed field. If that read fails or looks wrong, nothing is sent.
+only the changed fields. If that read fails or looks wrong, nothing is sent.
 The weather-curve type and the Silent timer times cannot be changed from Home
 Assistant. Close the phone app or give Home Assistant its own account: while
 the app is logged in, commands can be acknowledged without reaching the unit.

@@ -70,6 +70,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -341,6 +345,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -616,6 +624,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -888,6 +900,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1158,6 +1174,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -1433,6 +1453,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1706,6 +1730,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1836,16 +1864,16 @@
    "raw_body": "01,00,77,91,03,03,32,1e,36,26,41,23,19,05,37,19,19,05,3c,22,3c,14,29,00,80"
   },
   "sensors": {
-   "status_byte": 10,
-   "online_num": 6,
+   "status_byte": 0,
+   "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 41.0,
-   "water_pres": 16,
-   "water_flow": 0,
-   "capacity_hp": 5,
+   "water_pres": 0,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -1855,7 +1883,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -2005,6 +2033,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2135,16 +2167,16 @@
    "raw_body": "01,00,77,91,03,03,32,1e,36,26,41,23,19,05,37,19,19,05,3c,22,3c,14,29,00,80"
   },
   "sensors": {
-   "status_byte": 10,
-   "online_num": 6,
+   "status_byte": 0,
+   "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 41.0,
-   "water_pres": 16,
-   "water_flow": 0,
-   "capacity_hp": 5,
+   "water_pres": 0,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -2154,7 +2186,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -2302,6 +2334,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -2533,6 +2569,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2760,6 +2800,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -2991,6 +3035,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3220,6 +3268,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3353,13 +3405,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 40.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -3369,15 +3421,15 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
-   "idu_version": "2001-08-30 v0",
-   "odu_version": "2000-00-00 v0",
-   "hmi_version": "2000-00-03 v30",
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
    "ctrl_flag": 0,
    "mute_level": 0,
-   "dc_voltage": 0,
-   "ibh1_total_run_hours": 3,
-   "ibh2_total_run_hours": 30,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
    "tbh_total_run_hours": 0,
    "ahs_total_run_hours": 0,
    "hpc_value": 0,
@@ -3556,6 +3608,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3689,13 +3745,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 40.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -3705,15 +3761,15 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
-   "idu_version": "2001-08-30 v0",
-   "odu_version": "2000-00-00 v0",
-   "hmi_version": "2000-00-03 v30",
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
    "ctrl_flag": 0,
    "mute_level": 0,
-   "dc_voltage": 0,
-   "ibh1_total_run_hours": 3,
-   "ibh2_total_run_hours": 30,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
    "tbh_total_run_hours": 0,
    "ahs_total_run_hours": 0,
    "hpc_value": 0,
@@ -3892,6 +3948,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4027,13 +4087,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": 14.0,
    "tp_temp": 34.0,
    "th_temp": 44.0,
    "water_pres": 0,
    "water_flow": 87,
-   "capacity_hp": 3,
+   "capacity_hp": 0,
    "t3_temp": -2.0,
    "t4_temp": 0.0,
    "t2_temp": 28.0,
@@ -4044,14 +4104,14 @@
    "odu_current": null,
    "odu_voltage": 236,
    "dc_current": 3,
-   "idu_version": "2001-08-30 v0",
-   "odu_version": "2000-00-00 v0",
-   "hmi_version": "2000-00-03 v30",
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
    "ctrl_flag": 0,
    "mute_level": 0,
    "dc_voltage": 370,
-   "ibh1_total_run_hours": 3,
-   "ibh2_total_run_hours": 30,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
    "tbh_total_run_hours": 0,
    "ahs_total_run_hours": 0,
    "hpc_value": 0,
@@ -4230,6 +4290,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4365,13 +4429,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 44.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -4381,15 +4445,15 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
-   "idu_version": "2001-08-30 v0",
-   "odu_version": "2000-00-00 v0",
-   "hmi_version": "2000-00-03 v30",
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
    "ctrl_flag": 0,
    "mute_level": 0,
-   "dc_voltage": 0,
-   "ibh1_total_run_hours": 3,
-   "ibh2_total_run_hours": 30,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
    "tbh_total_run_hours": 0,
    "ahs_total_run_hours": 0,
    "hpc_value": 0,
@@ -4566,6 +4630,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -4794,6 +4862,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5018,6 +5090,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -5247,6 +5323,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5474,6 +5554,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5604,16 +5688,16 @@
    "raw_body": "01,09,05,11,03,03,32,28,3c,3c,41,23,19,05,41,23,19,05,3c,22,3c,14,25,00,80"
   },
   "sensors": {
-   "status_byte": 19,
-   "online_num": 8,
-   "odu_mac_type": 50,
-   "limit_frq_code": 3,
+   "status_byte": 0,
+   "online_num": 0,
+   "odu_mac_type": 0,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 37.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -5623,7 +5707,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 50,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -5773,6 +5857,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5903,16 +5991,16 @@
    "raw_body": "01,09,05,11,03,03,32,28,3c,3c,41,23,19,05,41,23,19,05,3c,22,3c,14,25,00,80"
   },
   "sensors": {
-   "status_byte": 19,
-   "online_num": 8,
-   "odu_mac_type": 50,
-   "limit_frq_code": 3,
+   "status_byte": 0,
+   "online_num": 0,
+   "odu_mac_type": 0,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 37.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -5922,7 +6010,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 50,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -6070,6 +6158,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -6298,6 +6390,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6524,6 +6620,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6657,13 +6757,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": null,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -6673,7 +6773,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -6823,6 +6923,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6956,13 +7060,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": null,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -6972,7 +7076,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -7122,6 +7226,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7255,13 +7363,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 44.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -7271,7 +7379,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -7421,6 +7529,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7554,13 +7666,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 44.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -7570,7 +7682,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -7720,6 +7832,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7853,13 +7969,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 2,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 49.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 2,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -7869,7 +7985,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -8019,6 +8135,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8152,13 +8272,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 2,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 49.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 2,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -8168,7 +8288,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -8318,6 +8438,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8451,15 +8575,15 @@
   },
   "sensors": {
    "status_byte": 0,
-   "online_num": 2,
+   "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": 21.0,
    "tp_temp": 25.0,
    "th_temp": 46.0,
-   "water_pres": 20,
+   "water_pres": 0,
    "water_flow": 61,
-   "capacity_hp": 3,
+   "capacity_hp": 0,
    "t3_temp": 14.0,
    "t4_temp": 14.0,
    "t2_temp": 24.0,
@@ -8470,14 +8594,14 @@
    "odu_current": null,
    "odu_voltage": 237,
    "dc_current": 0,
-   "idu_version": "2001-08-30 v0",
-   "odu_version": "2000-00-00 v0",
-   "hmi_version": "2000-00-03 v30",
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
    "ctrl_flag": 0,
    "mute_level": 0,
    "dc_voltage": 320,
-   "ibh1_total_run_hours": 3,
-   "ibh2_total_run_hours": 30,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
    "tbh_total_run_hours": 0,
    "ahs_total_run_hours": 0,
    "hpc_value": 0,
@@ -8656,6 +8780,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8789,15 +8917,15 @@
   },
   "sensors": {
    "status_byte": 0,
-   "online_num": 2,
+   "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 46.0,
-   "water_pres": 20,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_pres": 0,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -8807,15 +8935,15 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
-   "idu_version": "2001-08-30 v0",
-   "odu_version": "2000-00-00 v0",
-   "hmi_version": "2000-00-03 v30",
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
    "ctrl_flag": 0,
    "mute_level": 0,
-   "dc_voltage": 0,
-   "ibh1_total_run_hours": 3,
-   "ibh2_total_run_hours": 30,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
    "tbh_total_run_hours": 0,
    "ahs_total_run_hours": 0,
    "hpc_value": 0,
@@ -8994,6 +9122,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9124,16 +9256,16 @@
    "raw_body": "01,0d,17,a1,03,03,21,1e,28,30,37,19,19,05,37,19,19,05,3c,22,3c,14,27,00,60,05,00"
   },
   "sensors": {
-   "status_byte": 5,
+   "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 5,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 39.0,
-   "water_pres": 22,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_pres": 0,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -9143,15 +9275,15 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
-   "idu_version": "2001-08-30 v0",
-   "odu_version": "2000-00-00 v0",
-   "hmi_version": "2000-00-03 v30",
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
    "ctrl_flag": 0,
    "mute_level": 0,
-   "dc_voltage": 0,
-   "ibh1_total_run_hours": 3,
-   "ibh2_total_run_hours": 30,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
    "tbh_total_run_hours": 0,
    "ahs_total_run_hours": 0,
    "hpc_value": 0,
@@ -9330,6 +9462,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9460,16 +9596,16 @@
    "raw_body": "01,0d,17,a1,03,03,21,1e,28,30,37,19,19,05,37,19,19,05,3c,22,3c,14,27,00,60,05,00"
   },
   "sensors": {
-   "status_byte": 5,
+   "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 5,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 39.0,
-   "water_pres": 22,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_pres": 0,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -9479,15 +9615,15 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
-   "idu_version": "2001-08-30 v0",
-   "odu_version": "2000-00-00 v0",
-   "hmi_version": "2000-00-03 v30",
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
    "ctrl_flag": 0,
    "mute_level": 0,
-   "dc_voltage": 0,
-   "ibh1_total_run_hours": 3,
-   "ibh2_total_run_hours": 30,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
    "tbh_total_run_hours": 0,
    "ahs_total_run_hours": 0,
    "hpc_value": 0,
@@ -9666,6 +9802,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9799,13 +9939,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 50.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -9815,7 +9955,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -9965,6 +10105,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10098,13 +10242,13 @@
    "status_byte": 0,
    "online_num": 0,
    "odu_mac_type": 0,
-   "limit_frq_code": 3,
+   "limit_frq_code": 0,
    "tf_temp": null,
    "tp_temp": null,
    "th_temp": 50.0,
    "water_pres": 0,
-   "water_flow": 0,
-   "capacity_hp": 3,
+   "water_flow": null,
+   "capacity_hp": 0,
    "t3_temp": null,
    "t4_temp": null,
    "t2_temp": null,
@@ -10114,7 +10258,7 @@
    "t1_temp": null,
    "odu_current": null,
    "odu_voltage": null,
-   "dc_current": 0,
+   "dc_current": null,
    "idu_version": "",
    "odu_version": "",
    "hmi_version": "",
@@ -10262,6 +10406,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -10585,6 +10733,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10906,6 +11058,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11176,6 +11332,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -11450,6 +11610,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11720,6 +11884,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -11994,6 +12162,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12264,6 +12436,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }
@@ -12538,6 +12714,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12809,6 +12989,10 @@
      "error": null
     },
     "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
     }

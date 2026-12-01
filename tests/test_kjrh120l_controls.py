@@ -19,10 +19,12 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.iletcomfort.api import (
+    ApiError,
     ILetComfortClient,
     ITSSensors,
     decode_its_status,
 )
+from custom_components.iletcomfort.commands import SetSilentLevelCommand
 from custom_components.iletcomfort.const import (
     CONF_APPLIANCE_CODE,
     CONF_KJRH120L_ZONE1_CAPABLE,
@@ -33,9 +35,12 @@ from custom_components.iletcomfort.const import (
 from custom_components.iletcomfort.number import ILetComfortKjrh120lZone1Setpoint
 from custom_components.iletcomfort.protocols import build_snapshot, get_adapter
 from custom_components.iletcomfort.protocols.kjrh120l import (
-    KJRH120L_SILENT_QUERY,
+    KJRH120L_RUN_MODE_CURVE_ACTIVE,
+    KJRH120L_ZONE1_CURVE_UNKNOWN,
+    build_kjrh120l_query,
     decode_kjrh120l_status,
 )
+from custom_components.iletcomfort.protocols.views import PHONE_APP_READ_ONLY, ViewContext
 from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
 from custom_components.iletcomfort.select import (
     ILetComfortKjrh120lModeSelect,
@@ -62,6 +67,13 @@ SET_SUPER_SILENT = (
 )
 SET_SILENT_OFF_SUPER = (
     "023a0100ff023b0101ff023c0100ff023d010cff023e0100ff023f010fff"
+    "02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff"
+)
+SILENT_QUERY = build_kjrh120l_query(0x05)
+# The app's Silent off with timer 1 enabled (iOS capture 2026-12-01, third
+# session): 0x3a = 0 together with 0x3c = 0, the times copied.
+SET_SILENT_OFF_APP_TIMER1 = (
+    "023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff"
     "02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff"
 )
 
@@ -183,9 +195,7 @@ def test_retained_0x05_keeps_level_only_while_enable_agrees_with_0x01():
 def test_real_0x05_reply_passes_the_client_extract_path():
     client = ILetComfortClient()
     with patch.object(client, "query_hex_command", return_value=SILENT_RAW) as query:
-        body = client.query_subtype_with_command(
-            "APPL1", KJRH120L_SILENT_QUERY, subtype=0x05, min_len=20, label="silent"
-        )
+        body = client.query_kjrh120l_silent("APPL1")
 
     query.assert_called_once_with("APPL1", "ffff050505ff")
     assert body == SILENT_REAL_BODY
@@ -202,18 +212,68 @@ def test_0x05_reply_with_other_field_header_leaves_level_unknown():
     assert _state(KJRH120L_SNAPSHOT_A, other).super_silent_selected is None
 
 
-def test_silent_probe_uses_the_short_query():
+@pytest.mark.parametrize("index", range(8))
+def test_client_rejects_a_0x05_reply_without_the_full_header(index):
+    """Every byte of 05 fe 02 3a 02 45 00 0c is checked, not only body[3]/[5].
+    The ApiError makes the probe runner disable 0x05 for the session."""
+    raw = bytearray(int(x, 16) for x in SILENT_RAW.split(","))
+    raw[10 + index] ^= 0x40
+    client = ILetComfortClient()
+
+    with (
+        patch.object(client, "query_hex_command", return_value=raw.hex(",")),
+        pytest.raises(ApiError) as err,
+    ):
+        client.query_kjrh120l_silent("APPL1")
+
+    assert "21 body bytes" in str(err.value) or "unexpected" in str(err.value)
+    assert raw[10:-1].hex() not in str(err.value).replace(",", "")
+    assert _state(KJRH120L_SNAPSHOT_A, bytes(raw[10:-1])).super_silent_selected is None
+
+
+def test_one_query_builder_for_the_probe_the_reads_and_the_write():
+    adapter = get_adapter(KJRH120L_SN8)
+
+    assert SILENT_QUERY == "ffff050505ff"
+    assert [adapter.build_query(subtype) for subtype in (0x01, 0x02, 0x05)] == [
+        "ffff010101ff",
+        "ffff020202ff",
+        SILENT_QUERY,
+    ]
+    with pytest.raises(ValueError):
+        build_kjrh120l_query(0x100)
+
+
+def test_silent_probe_has_its_own_fetcher_and_session_state():
     adapter = get_adapter(KJRH120L_SN8)
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
 
     (probe,) = adapter.optional_probes(status, {})
 
     assert probe.subtype == 0x05
-    assert probe.command == KJRH120L_SILENT_QUERY == "ffff050505ff"
+    assert probe.fetcher == "query_kjrh120l_silent"
+    assert probe.capability == "kjrh120l_silent"
     assert probe.min_len == 20
-    assert adapter.build_query(0x05) == KJRH120L_SILENT_QUERY
+    assert adapter.probe_catalogue == (probe,)
     # A frame too short to carry body[21] gets no probe.
     assert adapter.optional_probes(decode_kjrh120l_status(KJRH120L_SNAPSHOT_A[:20]), {}) == ()
+
+
+def test_silent_probe_follows_the_zone1_gate():
+    """Same evidence as the Silent entities: the latched Zone 1, or Zone 1 in
+    this frame. A unit never seen with a Zone 1 is never asked for 0x05."""
+    adapter = get_adapter(KJRH120L_SN8)
+    zone1_on = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
+    zone1_off = decode_kjrh120l_status(KJRH120L_SNAPSHOT_B)
+
+    assert len(adapter.optional_probes(zone1_on, {})) == 1
+    assert adapter.optional_probes(zone1_off, {}) == ()
+    assert len(adapter.optional_probes(zone1_off, {}, zone1_latched=True)) == 1
+
+
+def test_silent_level_command_needs_a_bool():
+    with pytest.raises(ValueError, match="must be a bool"):
+        SetSilentLevelCommand(super_silent=1)  # type: ignore[arg-type]
 
 
 # --- Mode select: Auto --------------------------------------------------------
@@ -242,10 +302,45 @@ async def test_mode_select_refused_while_curve_is_on(option):
     0x04 write would store it as the fixed setpoint."""
     entity = ILetComfortKjrh120lModeSelect(_coordinator(_with(KJRH120L_SNAPSHOT_A, b16=1, b12=52)))
 
+    assert entity.current_option == "heat"
     with pytest.raises(HomeAssistantError, match="Turn Zone 1 Weather Curve off first"):
         await entity.async_select_option(option)
 
     entity.coordinator.async_execute_plan.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("changes", "available", "reason"),
+    [
+        ({}, True, None),
+        ({"b16": 1}, False, KJRH120L_RUN_MODE_CURVE_ACTIVE),
+        ({"b16": 2}, False, KJRH120L_ZONE1_CURVE_UNKNOWN),
+    ],
+)
+def test_curve_state_is_projected_for_zone1_target_and_mode(changes, available, reason):
+    coordinator = _coordinator(_with(KJRH120L_SNAPSHOT_A, **changes))
+
+    support = coordinator.entity_capabilities.kjrh120l_zone1_target
+
+    assert support.exists is True
+    assert support.available is available
+    assert support.writable is available
+    assert support.read_only_reason == reason
+    assert ILetComfortKjrh120lZone1Setpoint(coordinator).available is available
+
+
+def test_curve_reason_becomes_the_phone_app_reason_in_phone_app_mode():
+    caps = get_adapter(KJRH120L_SN8).entity_capabilities(
+        decode_kjrh120l_status(_with(KJRH120L_SNAPSHOT_A, b16=1)),
+        ViewContext(kjrh120l_zone1_latched=True),
+    )
+    from custom_components.iletcomfort.protocols.views import read_only_capabilities
+
+    read_only = read_only_capabilities(caps, ViewContext(writes_allowed=False))
+
+    assert read_only.kjrh120l_zone1_target.read_only_reason == PHONE_APP_READ_ONLY
+    assert read_only.kjrh120l_zone1_target.available is False
+    assert read_only.kjrh120l_zone1.read_only_reason is None
 
 
 def test_zone1_number_unavailable_in_auto_without_range():
@@ -320,6 +415,7 @@ async def test_zone1_target_refused_while_curve_state_unknown():
         _coordinator(_with(KJRH120L_SNAPSHOT_A, b16=2, b12=52))
     )
 
+    assert entity.available is False
     assert entity.native_value == 52.0
     with pytest.raises(HomeAssistantError, match="write refused"):
         await entity.async_set_native_value(50)
@@ -340,13 +436,14 @@ def test_silent_unknown_on_short_body_never_legacy_flag(length):
     assert switch.is_on is None
 
 
-async def test_zone1_target_readable_but_refused_while_curve_is_on():
-    """The capture: curve 6 at -5 °C gave 52 on a fixed setpoint of 35."""
+async def test_zone1_target_unavailable_and_refused_while_curve_is_on():
+    """The capture: curve 6 at -5 °C gave 52 on a fixed setpoint of 35. The
+    entity is unavailable; the dialect still refuses a direct write."""
     entity = ILetComfortKjrh120lZone1Setpoint(
         _coordinator(_with(KJRH120L_SNAPSHOT_A, b16=1, b12=52))
     )
 
-    assert entity.available is True
+    assert entity.available is False
     assert entity.native_value == 52.0
     with pytest.raises(HomeAssistantError, match="weather curve is on"):
         await entity.async_set_native_value(50)
@@ -406,13 +503,13 @@ async def test_silent_switch_reads_body21_and_sends_whole_block():
 
     assert entity.is_on is True
     plans = [call.args[0] for call in coordinator.async_execute_plan.await_args_list]
-    assert all(plan.fresh_read.command == KJRH120L_SILENT_QUERY for plan in plans)
+    assert all(plan.fresh_read.command == SILENT_QUERY for plan in plans)
     assert sent_commands(coordinator, _silent_body(1, 1)) == [
         SET_SILENT_OFF_SUPER,
         SET_SUPER_SILENT,
     ]
     assert sent_commands(coordinator, _silent_body(0, 0)) == [
-        # Off from an off state still clears both timer enables.
+        # Off from an off state: 0x3a and both timer enables are already 0.
         "023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff"
         "02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff",
         SET_SILENT_ON,
@@ -421,17 +518,45 @@ async def test_silent_switch_reads_body21_and_sends_whole_block():
     assert entity.name == "Silent Mode"
 
 
-async def test_silent_off_clears_timer_enables_and_keeps_times():
+async def test_silent_off_matches_the_app_capture_with_timer1_armed():
+    """Third session of 2026-12-01: block 1,0,1,12,0,15,0,0,22,0,7,0 and the
+    app's main Silent switch off sent 0x3a = 0 with 0x3c = 0."""
     coordinator = _coordinator(_with(KJRH120L_SNAPSHOT_A, b21=1))
     entity = ILetComfortKjrh120lSilentSwitch(coordinator)
 
     await entity.async_turn_off()
 
-    (sent,) = sent_commands(coordinator, _silent_body(1, 0, timer1=1, timer2=1))
+    assert sent_commands(coordinator, _silent_body(1, 0, timer1=1)) == [
+        SET_SILENT_OFF_APP_TIMER1
+    ]
+
+
+@pytest.mark.parametrize(("timer1", "timer2"), [(1, 0), (0, 1), (1, 1)])
+async def test_silent_off_clears_both_timer_enables_and_keeps_times(timer1, timer2):
+    """The unit holds 0x3a at 1 while 0x3c or 0x41 is 1, so off clears both."""
+    coordinator = _coordinator(_with(KJRH120L_SNAPSHOT_A, b21=1))
+    entity = ILetComfortKjrh120lSilentSwitch(coordinator)
+
+    await entity.async_turn_off()
+
+    (sent,) = sent_commands(coordinator, _silent_body(1, 0, timer1=timer1, timer2=timer2))
     assert "023a0100ff" in sent
     assert "023c0100ff" in sent
     assert "02410100ff" in sent
     assert sent.endswith(SET_SILENT_ON[60:])  # times 12:00-15:00, 22:00-07:00 kept
+
+
+async def test_silent_on_keeps_armed_timers():
+    coordinator = _coordinator(KJRH120L_SNAPSHOT_A)
+    entity = ILetComfortKjrh120lSilentSwitch(coordinator)
+
+    await entity.async_turn_on()
+
+    (sent,) = sent_commands(coordinator, _silent_body(0, 0, timer1=1, timer2=1))
+    assert sent == (
+        "023a0101ff023b0100ff023c0101ff023d010cff023e0100ff023f010fff"
+        "02400100ff02410101ff02420116ff02430100ff02440107ff02450100ff"
+    )
 
 
 async def test_silent_write_refused_on_short_0x05_reply():
@@ -476,7 +601,7 @@ async def test_silent_level_select_unavailable_without_0x05():
     (call,) = coordinator.async_execute_plan.await_args_list
     plan = call.args[0]
     assert plan.command is None
-    assert plan.fresh_read.command == KJRH120L_SILENT_QUERY
+    assert plan.fresh_read.command == SILENT_QUERY
     with pytest.raises(ValueError, match="fresh device read"):
         plan.resolve(None)
     with pytest.raises(ValueError, match="did not report its Silent settings"):
@@ -511,7 +636,7 @@ def mock_client():
         client = cls.return_value
         client.load_token.return_value = True
         client.query_sensors.return_value = ITSSensors()
-        client.query_subtype_with_command.return_value = SILENT_REAL_BODY
+        client.query_kjrh120l_silent.return_value = SILENT_REAL_BODY
         yield client
 
 
@@ -558,14 +683,7 @@ async def test_latched_dual_unit_gets_new_entities_and_probes_0x05(
     ):
         assert hass.states.get(ids[unique_id]).state == STATE_OFF
     assert hass.states.get(ids["APPL1_kjrh120l_silent_level"]).state == "Super silent"
-    call = mock_client.query_subtype_with_command.call_args
-    assert call.args == ("APPL1",)
-    assert call.kwargs == {
-        "command": "ffff050505ff",
-        "subtype": 0x05,
-        "min_len": 20,
-        "label": "silent",
-    }
+    mock_client.query_kjrh120l_silent.assert_called_with("APPL1")
     mock_client.query_atw_silent.assert_not_called()
     mock_client.send_hex_command.assert_not_called()
 
@@ -573,7 +691,7 @@ async def test_latched_dual_unit_gets_new_entities_and_probes_0x05(
 async def test_rejected_0x05_leaves_level_unavailable(hass: HomeAssistant, mock_client):
     from custom_components.iletcomfort.api import ApiError
 
-    mock_client.query_subtype_with_command.side_effect = ApiError("code=1214")
+    mock_client.query_kjrh120l_silent.side_effect = ApiError("code=1214")
     entry = await _setup(hass, mock_client, KJRH120L_SNAPSHOT_B, latched=True)
     coordinator = hass.data[DOMAIN][entry.entry_id]
     await coordinator.async_refresh()
@@ -582,12 +700,14 @@ async def test_rejected_0x05_leaves_level_unavailable(hass: HomeAssistant, mock_
     ids = _entity_ids(hass)
     assert hass.states.get(ids["APPL1_kjrh120l_silent_level"]).state == STATE_UNAVAILABLE
     assert hass.states.get(ids["APPL1_kjrh120l_silent"]).state == STATE_OFF
-    # Disabled for the session after the first rejection.
-    assert mock_client.query_subtype_with_command.call_count == 1
-    assert coordinator.capabilities.atw_silent.supported is False
+    # Disabled for the session after the first rejection, in its own state.
+    assert mock_client.query_kjrh120l_silent.call_count == 1
+    assert coordinator.capabilities.kjrh120l_silent.supported is False
+    assert coordinator.capabilities.atw_silent.supported is None
 
 
 async def test_never_dual_unit_gets_no_new_entities(hass: HomeAssistant, mock_client):
     await _setup(hass, mock_client, KJRH120L_SNAPSHOT_B, latched=False)
 
     assert not any(_entity_ids(hass).values())
+    mock_client.query_kjrh120l_silent.assert_not_called()

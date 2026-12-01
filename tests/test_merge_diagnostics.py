@@ -51,6 +51,7 @@ from custom_components.iletcomfort.health import (
 )
 from custom_components.iletcomfort.protocols import ProbeOutcome, get_adapter
 from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
+from tests.push_helpers import start_fake_push
 
 ATW_SN8 = "171H120F"
 APPLIANCE_CODE = "153931629126443"
@@ -186,9 +187,10 @@ async def _tick(hass: HomeAssistant, freezer: FrozenDateTimeFactory, seconds: fl
     await hass.async_block_till_done()
 
 
-def _set_link(coordinator: ILetComfortCoordinator, *, connected: bool) -> None:
-    """Pretend the push client runs, with the MQTT link up or down."""
-    coordinator._push_client = MagicMock()
+async def _set_link(coordinator: ILetComfortCoordinator, *, connected: bool) -> None:
+    """Run a fake push client, with the MQTT link up or down."""
+    if not coordinator.push_supervisor.running:
+        await start_fake_push(coordinator)
     coordinator._apply_push_connected(connected)
 
 
@@ -198,7 +200,7 @@ async def test_rejected_0x10_latches_push_and_a_long_outage_marks_the_flags_stal
     """#129 unit: rejected 0x10, final latched push, then an outage > 60 s."""
     coordinator, _client, entry = _coordinator(hass, HYUNDAI)
     await _refresh(coordinator)
-    _set_link(coordinator, connected=True)
+    await _set_link(coordinator, connected=True)
     coordinator._apply_push_energy(_frame(HYUNDAI, "0x04"))  # live
 
     merge, dumped = await _merge(hass, entry)
@@ -297,15 +299,15 @@ async def test_phone_app_mode_shows_the_natural_values(hass: HomeAssistant) -> N
 
 
 async def test_plain_ha_primary_shows_the_natural_values(hass: HomeAssistant) -> None:
-    """HA-primary mode without push still decides the source from the poll."""
+    """HA-primary mode without push decides no counter source (#347)."""
     coordinator, _client, entry = _coordinator(hass, HYUNDAI, push=False)
     await _refresh(coordinator)
 
     merge, dumped = await _merge(hass, entry)
     assert merge == {
-        "counter_source": "push",
-        "counter_source_latched": True,
-        "counter_source_final": True,
+        "counter_source": None,
+        "counter_source_latched": False,
+        "counter_source_final": False,
         "undecided_polls": 0,
         "live_energy_seen": False,
         "reused_subtypes": [],
@@ -318,7 +320,7 @@ async def test_plain_ha_primary_shows_the_natural_values(hass: HomeAssistant) ->
 
 def test_merge_snapshot_is_reset_by_a_dialect_change() -> None:
     machine = AcquisitionHealthStateMachine(
-        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8
+        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8, primary_push=True
     )
     assert machine.merge_snapshot == MergeSnapshot()
     machine.on_poll_complete(

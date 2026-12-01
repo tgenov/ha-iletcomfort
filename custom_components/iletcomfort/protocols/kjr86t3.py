@@ -45,6 +45,7 @@ from ..commands import (
     SetTargetTemperatureCommand,
 )
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import (
@@ -336,9 +337,12 @@ class Kjr86t3Adapter:
     # state machine keeps the polled table status (#308).
     accepts_status_push = False
     accepts_energy_notify = False
+    push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
     supports_primary_push = False
+    probe_catalogue: tuple[OptionalProbe, ...] = ()
     latches_zone1_capability = False
+    legacy_silent_flag = True
     polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
@@ -391,8 +395,15 @@ class Kjr86t3Adapter:
         return False
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool = False,
     ) -> tuple[OptionalProbe, ...]:
+        return ()
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
         return ()
 
     def apply_overlays(

@@ -16,10 +16,13 @@ These tests pin:
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from custom_components.iletcomfort.api import (
     ILetComfortClient,
+    ITSSensors,
     build_c3_query,
     decode_its_sensors,
     decode_its_status,
@@ -47,6 +50,7 @@ from custom_components.iletcomfort.protocols.profile import (
     resolve_profile,
 )
 from tests.snapshot_helpers import make_state
+from tests.test_atw_active_schedule import NORDIS_75_BYTE_SCHEDULE
 
 
 def _make_client() -> ILetComfortClient:
@@ -519,6 +523,45 @@ def test_atw_placeholder_keeps_raw_evidence_but_suppresses_all_sensor_entities()
     assert out.t2_temp is None
     assert out.t2b_temp is None
     assert out.t1_temp is None
+
+
+# Kanion S10kW-1N (#341): 75-byte 0x02 template with two schedule-like slots.
+KANION_ATW_PLACEHOLDER_SENSORS_BODY = _bytes(
+    "02,00,03,1e,0d,00,0f,00,03,1e,07,00,16,00,03,1e,00,00,00,00,03,1e,00,00,"
+    "00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,00,03,1e,00,00,00,00,03,1e,00,"
+    "00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,"
+    "00,00,00"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        ATW_PLACEHOLDER_SENSORS_BODY,
+        KANION_ATW_PLACEHOLDER_SENSORS_BODY,
+        NORDIS_75_BYTE_SCHEDULE,
+        *ATW_TEMPLATE_SENSOR_VARIANTS.values(),
+    ],
+)
+def test_atw_placeholder_decodes_no_field_from_the_template(body):
+    """No ITSSensors field comes from a 0x02 template (#341).
+
+    Before #341 the template set the firmware versions (device ``sw_version``
+    "2000-00-00 v0") and diagnostics-only fields (water flow, DC values, online
+    unit count); it could also set the legacy Silent/Boost flags.
+    """
+    assert atw_sensors_are_placeholder(body) is True
+    status = decode_atw_status(ATW_FRAMES["state1"])
+    out = get_adapter(ModelProfile.ATW).decode_sensors(
+        decode_its_sensors(body), status
+    )
+
+    expected = dataclasses.replace(
+        ITSSensors(), raw_body=body, th_temp=status.box_bottom_temp
+    )
+    assert out == expected
+    state = make_state(status, out, sn8=ATW_SN8)
+    assert state.odu_firmware_version is None
 
 
 @pytest.mark.parametrize("name", list(ATW_FRAMES))

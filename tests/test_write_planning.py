@@ -57,7 +57,7 @@ from custom_components.iletcomfort.protocols import (
     get_adapter,
     run_write_plan,
 )
-from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A
+from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B
 from tests.test_api import ISSUE_11_STATUS_BODY
 from tests.test_c3_basic import (
     _rotenso_set,
@@ -176,11 +176,17 @@ KJRH_SILENT_OFF = _reply(_kjrh_silent_body(0, 0, 0, 0))
 KJRH_SILENT_ON = _reply(_kjrh_silent_body(1, 0, 0, 0))
 KJRH_SILENT_ON_SUPER = _reply(_kjrh_silent_body(1, 1, 0, 0))
 KJRH_SILENT_ON_TIMERS = _reply(_kjrh_silent_body(1, 0, 1, 1))
+KJRH_SILENT_ON_TIMER2 = _reply(_kjrh_silent_body(1, 0, 0, 1))
 KJRH_SILENT_OFF_TIMERS = _reply(_kjrh_silent_body(0, 0, 1, 1))
 KJRH_SILENT_BAD_HOUR = _reply(_kjrh_silent_body(1, 0, 0, 0, times=bytes([24, 0, 15, 0])))
 KJRH_SILENT_SHORT = _reply(_kjrh_silent_body(1, 0, 0, 0)[:19])
 # Header naming other fields than 0x3a..0x45 (body[3], body[5]).
 KJRH_SILENT_OTHER_HEADER = _reply(_with(_kjrh_silent_body(1, 0, 0, 0), b3=0x26, b5=0x31))
+# One header byte of 05 fe 02 3a 02 45 00 0c changed at a time (body[1..7]).
+KJRH_SILENT_BAD_HEADER_BYTES = {
+    index: _reply(_with(_kjrh_silent_body(1, 0, 0, 0), **{f"b{index}": 0x99}))
+    for index in range(1, 8)
+}
 # The app's whole-block Silent writes, verbatim from the capture.
 KJRH_SET_SILENT_ON = (
     "023a0101ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff"
@@ -204,12 +210,21 @@ KJRH_SET_SILENT_OFF_SILENT_LEVEL = (
     "023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff"
     "02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff"
 )
-# Not an app frame: Silent off from a state with both timers on. 0x3a and
-# both timer enables go to 0 in one frame (script replay, 2026-11-30); every
-# other byte is the unit's own.
-KJRH_SET_SILENT_OFF_CLEARS_TIMERS = (
+# The app's Silent off with timer 1 enabled (iOS capture 2026-12-01, third
+# session, block 1,0,1,12,0,15,0,0,22,0,7,0): 0x3a = 0 together with 0x3c = 0,
+# the times copied. Both timer enables go to 0; the unit holds 0x3a at 1 while
+# either is 1 (script replay, same day).
+KJRH_SILENT_ON_TIMER1_APP = _reply(_kjrh_silent_body(1, 0, 1, 0))
+KJRH_SET_SILENT_OFF_APP_TIMER1 = (
     "023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff"
     "02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff"
+)
+KJRH_SET_SILENT_OFF_CLEARS_TIMERS = KJRH_SET_SILENT_OFF_APP_TIMER1
+# Super silent with both timers armed: only 0x3b changes, the timer enables
+# stay 1.
+KJRH_SET_SUPER_SILENT_TIMERS = (
+    "023a0101ff023b0101ff023c0101ff023d010cff023e0100ff023f010fff"
+    "02400100ff02410101ff02420116ff02430100ff02440107ff02450100ff"
 )
 
 
@@ -491,9 +506,21 @@ ROWS: dict[str, Row] = {
         KJRH120L_SN8, KJRH_CTX, SetSilentModeCommand(enabled=False),
         (KJRH_Q05, KJRH_SET_SILENT_OFF_SUPER), {KJRH_Q05: KJRH_SILENT_ON_SUPER},
     ),
+    "kjrh_silent_level_keeps_armed_timers": Row(
+        KJRH120L_SN8, KJRH_CTX, SetSilentLevelCommand(super_silent=True),
+        (KJRH_Q05, KJRH_SET_SUPER_SILENT_TIMERS), {KJRH_Q05: KJRH_SILENT_ON_TIMERS},
+    ),
+    "kjrh_silent_off_matches_the_app_with_timer1_armed": Row(
+        KJRH120L_SN8, KJRH_CTX, SetSilentModeCommand(enabled=False),
+        (KJRH_Q05, KJRH_SET_SILENT_OFF_APP_TIMER1), {KJRH_Q05: KJRH_SILENT_ON_TIMER1_APP},
+    ),
     "kjrh_silent_off_clears_both_timer_enables": Row(
         KJRH120L_SN8, KJRH_CTX, SetSilentModeCommand(enabled=False),
         (KJRH_Q05, KJRH_SET_SILENT_OFF_CLEARS_TIMERS), {KJRH_Q05: KJRH_SILENT_ON_TIMERS},
+    ),
+    "kjrh_silent_off_clears_timer2_enable": Row(
+        KJRH120L_SN8, KJRH_CTX, SetSilentModeCommand(enabled=False),
+        (KJRH_Q05, KJRH_SET_SILENT_OFF_CLEARS_TIMERS), {KJRH_Q05: KJRH_SILENT_ON_TIMER2},
     ),
     # --- KJRH-120L refusals ---------------------------------------------------
     "kjrh_zone1_target_refused_while_curve_on": Row(
@@ -541,6 +568,21 @@ ROWS: dict[str, Row] = {
     "kjrh_run_mode_auto_refused_while_curve_on": Row(
         KJRH120L_SN8, KJRH_CURVE_CTX, SetZoneRunModeCommand(1, "auto"),
         error=(WriteRefused, "weather curve is on"),
+    ),
+    **{
+        f"kjrh_silent_refused_on_header_byte_{index}": Row(
+            KJRH120L_SN8, KJRH_CTX, SetSilentModeCommand(enabled=True), (KJRH_Q05,),
+            {KJRH_Q05: reply}, error=(ValueError, "does not hold the Silent block"),
+        )
+        for index, reply in KJRH_SILENT_BAD_HEADER_BYTES.items()
+    },
+    "kjrh_silent_refused_without_zone1_evidence": Row(
+        KJRH120L_SN8,
+        WriteContext(
+            status=decode_kjrh120l_status(KJRH120L_SNAPSHOT_B), kjrh120l_zone1_latched=False
+        ),
+        SetSilentModeCommand(enabled=True),
+        error=(WriteRefused, "reported a Zone 1"),
     ),
     "kjrh_silent_refused_on_invalid_timer_byte": Row(
         KJRH120L_SN8, KJRH_CTX, SetSilentLevelCommand(super_silent=True), (KJRH_Q05,),

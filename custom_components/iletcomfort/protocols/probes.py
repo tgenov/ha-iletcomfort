@@ -12,20 +12,22 @@ class OptionalProbe:
     """One optional C3 subtype a dialect asks the coordinator to query (#110).
 
     The dialect only decides *what* to probe; the coordinator owns the
-    session-scoped ``ProbeState`` (per ``subtype``), the client fetcher, the
-    session-disable on a first ``ApiError`` and the transient cache fallback.
+    session-scoped ``ProbeState``, the client call, the session-disable on a
+    first ``ApiError`` and the transient cache fallback (#348).
     ``requires`` names a subtype whose frame must be present in this poll's
     ``raw_frames`` (a fresh reply or the transient fallback) before this
     probe runs; probes run in the order returned.
+
+    ``fetcher`` is the name of the ``ILetComfortClient`` method that queries
+    the subtype (it takes the appliance code and returns the reply body).
+    ``capability`` is the name of the ``DeviceCapabilities`` field that holds
+    the session ``ProbeState``. With these two keys the coordinator never
+    names a dialect subtype (AGENTS.md §4).
 
     ``sanitize`` (optional) maps the reply body to the form that is stored.
     The coordinator applies it before the body goes into ``raw_frames`` or the
     transient cache, so identifiers in a reply (the ATW 0x10 unit serial)
     never reach diagnostics. It is not part of equality.
-
-    ``command`` (optional) is the dialect's wire query for this subtype. None
-    uses the coordinator's standard C3 subtype query; the KJRH-120L cloud
-    rejects that form and needs its short ``ffff<ss><ss><ss>ff`` query.
     """
 
     subtype: int
@@ -33,7 +35,8 @@ class OptionalProbe:
     min_len: int
     requires: int | None = None
     sanitize: Callable[[bytes], bytes] | None = field(default=None, compare=False)
-    command: str | None = None
+    fetcher: str = field(kw_only=True)
+    capability: str = field(kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -67,7 +70,7 @@ class OverlayContext:
     ``counter_source`` is the health machine's session counter source (None:
     the rule before #314, used in phone app mode only). In HA-primary mode it
     is always a latched source or "undecided", never an unlatched candidate
-    (#344). ``reused_subtypes`` are
+    (#344); without push requested it is always "undecided" (#347). ``reused_subtypes`` are
     ``raw_frames`` entries that a poll reused from an earlier poll without
     asking again: only their cumulative counters may be applied, never their
     live telemetry.

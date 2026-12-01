@@ -100,6 +100,12 @@ class SetSilentLevelCommand:
 
     super_silent: bool
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.super_silent, bool):
+            raise ValueError(
+                f"Silent level super_silent must be a bool, got {self.super_silent!r}"
+            )
+
 
 @dataclass(frozen=True)
 class SetEcoModeCommand:

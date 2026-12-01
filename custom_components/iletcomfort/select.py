@@ -117,6 +117,10 @@ class ILetComfortKjrh120lModeSelect(
     destination mode's reported range, so selecting Cool never sends a
     heating target. For Auto no range is decoded, so the current setpoint is
     sent unchanged, as the app did.
+
+    While the Zone 1 weather curve is on or unknown the mode stays readable
+    but a change is refused with the projected reason
+    (``EntityCapabilities.kjrh120l_zone1_target``), before anything is sent.
     """
 
     _attr_has_entity_name = True
@@ -139,6 +143,9 @@ class ILetComfortKjrh120lModeSelect(
     async def async_select_option(self, option: str) -> None:
         if option not in _KJRH120L_RUN_MODE_OPTIONS:
             raise HomeAssistantError(f"Unsupported KJRH-120L mode {option!r}")
+        reason = self.coordinator.entity_capabilities.kjrh120l_zone1_target.read_only_reason
+        if reason is not None:
+            raise HomeAssistantError(reason)
         mode_intent: str = option
         await self.coordinator.async_send_command(
             SetZoneRunModeCommand(zone=1, mode=mode_intent)  # type: ignore[arg-type]

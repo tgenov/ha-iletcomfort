@@ -64,6 +64,7 @@ from ..commands import (
 )
 from .kjrh120l import zone1_run_mode_setpoint
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .standard import default_climate_temp_bounds
@@ -113,19 +114,6 @@ _ATW_PLACEHOLDER_SENSORS_BODY = (
     + b"\x00"
     + b"\x03\x1e\x00\x00\x00\x00" * 6
 )
-_ATW_PLACEHOLDER_SENSOR_FIELDS = {
-    "tf_temp": None,
-    "tp_temp": None,
-    "t3_temp": None,
-    "t4_temp": None,
-    "t2_temp": None,
-    "t2b_temp": None,
-    "twin_temp": None,
-    "twout_temp": None,
-    "t1_temp": None,
-    "odu_current": None,
-    "odu_voltage": None,
-}
 _ATW_TEMPLATE_GROUP_LEN = 6
 _ATW_TEMPLATE_MIN_GROUPS = 6
 _ATW_ACTIVE_SCHEDULE_LEN = 2 + _ATW_TEMPLATE_MIN_GROUPS * _ATW_TEMPLATE_GROUP_LEN
@@ -600,6 +588,125 @@ def apply_atw_energy_notify(
     return status, sensors
 
 
+_ENERGY_COUNTER_SLICES = (slice(2, 6), slice(6, 10))
+_ENERGY_OUTDOOR_INDEX = 10
+
+
+def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
+    """Return ``new`` with invalid fields carried over from ``previous`` (#129, #225).
+
+    A 0x04 push can carry sentinels (0xFFFFFFFF / 0 counters, 0x7F outdoor)
+    for individual fields. ``apply_atw_energy_notify`` skips those, so keeping
+    only the latest literal frame would lose the last valid value once the
+    snapshot is re-derived. The energy ledger (``push_energy.EnergyLedger``,
+    through ``AtwPushEnergy``) keeps this merged frame (the
+    latest valid value of each field; a counter that
+    ``guard_retained_energy_counters`` blocked keeps the earlier value, or
+    stays the invalid sentinel when there was none) separately and passes it to
+    ``build_snapshot(energy_notify=...)``; ``raw_frames[0x04]`` stays the
+    literal last frame for diagnostics.
+    """
+    if (
+        previous is None
+        or len(previous) < ATW_ENERGY_NOTIFY_MIN_LEN
+        or previous[0] != ATW_ENERGY_NOTIFY_SUBTYPE
+        or len(new) < ATW_ENERGY_NOTIFY_MIN_LEN
+        or new[0] != ATW_ENERGY_NOTIFY_SUBTYPE
+    ):
+        return bytes(new)
+    merged = bytearray(new)
+    for counter in _ENERGY_COUNTER_SLICES:
+        if not valid_energy_counter(int.from_bytes(new[counter], "big")):
+            merged[counter] = previous[counter]
+    if _atw_unit_s8(new[_ENERGY_OUTDOOR_INDEX]) is None:
+        merged[_ENERGY_OUTDOOR_INDEX] = previous[_ENERGY_OUTDOOR_INDEX]
+    return bytes(merged)
+
+
+# The ATW 0x04 counters, by ITSStatus field (#334).
+_ENERGY_COUNTERS = (("total_kwh", slice(2, 6)), ("total_thermal_kwh", slice(6, 10)))
+_INVALID_COUNTER = b"\xff\xff\xff\xff"
+
+
+def guard_retained_energy_counters(
+    frame: bytes,
+    *,
+    total_kwh: float | None,
+    total_thermal_kwh: float | None,
+    merged: bytes | None = None,
+) -> tuple[bytes, tuple[tuple[str, int, float], ...]]:
+    """Keep the counters in use when a retained 0x04 frame is lower (#334).
+
+    Call this only for a *retained* frame (an MQTT broker replay). Each
+    counter that is valid but lower than the counter in use is replaced by
+    the invalid sentinel ``0xFFFFFFFF``. ``merge_atw_energy_notify`` then
+    keeps the previous valid value, and ``apply_atw_energy_notify`` skips it,
+    so the counter in use stays through every later snapshot rebuild. The
+    status flags and t4 are not changed.
+
+    A live frame is never guarded, so a real meter reset (a replaced or reset
+    controller) shows on its first live frame. If a reconnect replays the
+    retained post-reset frame first, the old higher value stays until that
+    next live frame.
+
+    ``merged`` is the merged 0x04 state (``merge_atw_energy_notify``). The
+    counter in use is the higher of the published counter and its valid
+    merged value (#344): while the counter source is not latched, the 0x04
+    counters are not published, but a replay must still not lower the
+    latest live value that a later "push" latch publishes.
+
+    Returns the guarded frame and ``(field, ignored value, value in use)``
+    for each ignored counter.
+    """
+    if len(frame) < ATW_ENERGY_NOTIFY_MIN_LEN or frame[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
+        return bytes(frame), ()
+    in_use: dict[str, float | None] = {
+        "total_kwh": total_kwh,
+        "total_thermal_kwh": total_thermal_kwh,
+    }
+    if (
+        merged is not None
+        and len(merged) >= ATW_ENERGY_NOTIFY_MIN_LEN
+        and merged[0] == ATW_ENERGY_NOTIFY_SUBTYPE
+    ):
+        for name, part in _ENERGY_COUNTERS:
+            kept = int.from_bytes(merged[part], "big")
+            current = in_use[name]
+            if valid_energy_counter(kept) and (current is None or kept > current):
+                in_use[name] = kept
+    guarded = bytearray(frame)
+    ignored: list[tuple[str, int, float]] = []
+    for name, part in _ENERGY_COUNTERS:
+        value = int.from_bytes(frame[part], "big")
+        current = in_use[name]
+        if current is not None and valid_energy_counter(value) and value < current:
+            guarded[part] = _INVALID_COUNTER
+            ignored.append((name, value, current))
+    return bytes(guarded), tuple(ignored)
+
+
+class AtwPushEnergy:
+    """ATW semantics of the MQTT 0x04 energy frame (``PushEnergyRules``, #348)."""
+
+    subtype = ATW_ENERGY_NOTIFY_SUBTYPE
+
+    def merge(self, previous: bytes | None, frame: bytes) -> bytes:
+        return merge_atw_energy_notify(previous, frame)
+
+    def guard_retained(
+        self, frame: bytes, status: ITSStatus, merged: bytes | None
+    ) -> tuple[bytes, tuple[tuple[str, int, float], ...]]:
+        return guard_retained_energy_counters(
+            frame,
+            total_kwh=status.total_kwh,
+            total_thermal_kwh=status.total_thermal_kwh,
+            merged=merged,
+        )
+
+
+ATW_PUSH_ENERGY = AtwPushEnergy()
+
+
 _ATW_UNIT_COUNTER_FIELDS = ("total_kwh", "total_thermal_kwh")
 
 # Optional subtypes the coordinator probes on ATW units (#120, #139, #188).
@@ -608,19 +715,53 @@ _ATW_UNIT_PARAMS_PROBE = OptionalProbe(
     label="unit parameters",
     min_len=ATW_UNIT_PARAMS_MIN_LEN,
     sanitize=mask_atw_unit_params_serial,
+    fetcher="query_atw_unit_params",
+    capability="atw_unit_params",
 )
 _ATW_HMI_PARAMS_PROBE = OptionalProbe(
     subtype=ATW_HMI_PARAMS_SUBTYPE,
     label="HMI parameters",
     min_len=ATW_HMI_PARAMS_MIN_LEN,
     requires=ATW_UNIT_PARAMS_SUBTYPE,
+    fetcher="query_atw_hmi_params",
+    capability="atw_hmi_params",
 )
 _ATW_SILENT_PROBE = OptionalProbe(
-    subtype=ATW_SILENT_SUBTYPE, label="silent", min_len=ATW_SILENT_MIN_LEN
+    subtype=ATW_SILENT_SUBTYPE,
+    label="silent",
+    min_len=ATW_SILENT_MIN_LEN,
+    fetcher="query_atw_silent",
+    capability="atw_silent",
 )
 _ATW_ECO_PROBE = OptionalProbe(
-    subtype=ATW_ECO_SUBTYPE, label="eco", min_len=ATW_ECO_MIN_LEN
+    subtype=ATW_ECO_SUBTYPE,
+    label="eco",
+    min_len=ATW_ECO_MIN_LEN,
+    fetcher="query_atw_eco",
+    capability="atw_eco",
 )
+# Every optional subtype the ATW dialect can ask for (#348): the coordinator
+# reports a session probe outcome for each one after every poll.
+ATW_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (
+    _ATW_UNIT_PARAMS_PROBE,
+    _ATW_HMI_PARAMS_PROBE,
+    _ATW_SILENT_PROBE,
+    _ATW_ECO_PROBE,
+)
+# A confirmed 0x10 (and its 0x0A run hours) that a poll did not ask for is
+# reused from the last poll in HA-primary mode (#314); the overlay then
+# applies only its cumulative counters (``OverlayContext.reused_subtypes``).
+_ATW_REUSABLE_SUBTYPES = (ATW_UNIT_PARAMS_SUBTYPE, ATW_HMI_PARAMS_SUBTYPE)
+
+
+def atw_reusable_subtypes(*, regular_polling: bool) -> tuple[int, ...]:
+    """Return the ATW subtypes a poll may reuse without asking again (#314, #348).
+
+    Only in HA-primary mode (``regular_polling``): there the reused frame is
+    at most one poll interval old and gives only its counters. Phone app
+    mode keeps the rule before #314 (no reuse).
+    """
+    return _ATW_REUSABLE_SUBTYPES if regular_polling else ()
 
 
 def atw_optional_probes(
@@ -742,8 +883,8 @@ def atw_counter_source_candidate(
       schedule template): "push".
 
     The health machine latches the result for the session, so it never
-    switches. After a restart the decision runs again and can pick the other
-    source; both are the unit's own counters.
+    switches. In combined mode the coordinator keeps the latched source in
+    entry.data, so a restart does not decide again (#347).
     """
     unit = probe_outcomes.get(ATW_UNIT_PARAMS_SUBTYPE)
     if unit is None or unit.supported is False:
@@ -1076,10 +1217,13 @@ class AtwAdapter:
     periodic_status_push = False
     accepts_status_push = True
     accepts_energy_notify = True
+    push_energy: PushEnergyRules | None = ATW_PUSH_ENERGY
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True
     supports_primary_push = True
+    probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
     latches_zone1_capability = False
+    legacy_silent_flag = True
     polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
@@ -1098,8 +1242,10 @@ class AtwAdapter:
         self, sensors: ITSSensors, status: ITSStatus
     ) -> ITSSensors:
         if atw_sensors_are_placeholder(sensors.raw_body):
-            placeholder_fields: dict[str, Any] = dict(_ATW_PLACEHOLDER_SENSOR_FIELDS)
-            sensors = dataclasses.replace(sensors, **placeholder_fields)
+            # The template has no telemetry: keep only the frame for
+            # diagnostics. Before #341 the firmware versions (device
+            # sw_version), water flow and DC values came from it.
+            sensors = ITSSensors(raw_body=sensors.raw_body)
         if status is not None and status.box_bottom_temp is not None:
             return dataclasses.replace(sensors, th_temp=status.box_bottom_temp)
         if _atw_reports_no_dhw(status):
@@ -1114,9 +1260,16 @@ class AtwAdapter:
         return False
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool = False,
     ) -> tuple[OptionalProbe, ...]:
         return atw_optional_probes(status, raw_frames)
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
+        return atw_reusable_subtypes(regular_polling=regular_polling)
 
     def apply_overlays(
         self,
