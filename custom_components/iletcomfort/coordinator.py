@@ -31,7 +31,7 @@ from .api import (
     mask_identifier,
 )
 from .c3_basic import C3BasicStatus
-from .capabilities import DeviceCapabilities, ProbeState
+from .capabilities import DeviceCapabilities
 from .cloud import call_with_stale_retry
 from .commands import HeatPumpCommand
 from . import const
@@ -66,13 +66,11 @@ from .health import (
 )
 from .mqtt import ILetComfortPushClient
 from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
+from .probe_runner import OptionalProbeRunner
 from .protocols import (
     ClimateView,
-    OptionalProbe,
-    ProbeOutcome,
     EntityCapabilities,
     HeatPumpState,
-    ProtocolAdapter,
     ViewContext,
     get_adapter,
     project_climate_view,
@@ -226,15 +224,12 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._push_link_token: object | None = None
         # entity_capabilities cache: (data, sn8, view context, result).
         self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
-        # Centralized runtime probe / capability state (#171).
+        # Centralized runtime probe / capability state (#171), and the runner
+        # of the dialect's optional subtype probes (#348).
         self.capabilities = DeviceCapabilities()
-        # Last valid optional ATW subtype bodies (0x10, 0x0A, 0x05, 0x07),
-        # retained as transient-error fallback so a single cloud blip never
-        # drops telemetry to unknown or resets TOTAL_INCREASING energy (#118).
-        self._last_atw_subtypes: dict[int, bytes] = {}
-        # Optional subtypes the dialect asked for in the current poll (#314):
-        # an undecided probe that is asked again differs from one not asked.
-        self._requested_subtypes: set[int] = set()
+        self.probe_runner = OptionalProbeRunner(
+            self.capabilities, run_blocking=hass.async_add_executor_job
+        )
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
         if not self._stores_counter_source and CONF_COUNTER_SOURCE in entry.data:
@@ -643,9 +638,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         if transition.reset_capabilities:
             self.data = None  # type: ignore[assignment]
-            self._last_atw_subtypes.clear()
-            self._requested_subtypes.clear()
-            self.capabilities.reset_probes()
+            self.probe_runner.reset()
 
         if transition.disable_polling:
             self.update_interval = None
@@ -813,35 +806,16 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         # The dialect decides which optional subtypes to probe (e.g. ATW 0x10
         # then 0x0A on a 0x02 schedule template, #120; 0x05/0x07 on a C3 basic
-        # status, #139/#188). Units that reject a subtype on the initial probe
-        # (e.g. code=1214 on Rotenso) latch unsupported; transient errors after
-        # a subtype is confirmed retry on the next poll and reuse its last frame.
-        self._requested_subtypes = set()
-        for spec in adapter.optional_probes(status, raw_frames):
-            self._requested_subtypes.add(spec.subtype)
-            if spec.requires is not None and spec.requires not in raw_frames:
-                continue
-            await self._async_probe_optional_subtype(spec, raw_frames)
-        # A confirmed 0x10 (and its 0x0A run hours) that this poll did not
-        # ask for (its 0x02 frame was not a schedule template this time) is
-        # reused from the last poll, as on a transient error, so the counters
-        # keep their polled value and never fall back to another source
-        # (#314). It is marked reused: the dialect then applies only its
-        # cumulative counters, never its live telemetry, which would hide
-        # this poll's fresh 0x02 values. Only in HA-primary mode: phone app
-        # mode keeps the rule before #314.
-        reused_subtypes: set[int] = set()
-        regular_polling = self.health_machine.policy.allows_background_polling
-        catalogue = {spec.subtype: spec for spec in adapter.probe_catalogue}
-        for subtype in adapter.reusable_subtypes(regular_polling=regular_polling):
-            probe, _ = self._probe_target(catalogue[subtype])
-            if (
-                probe.supported is True
-                and subtype not in raw_frames
-                and subtype in self._last_atw_subtypes
-            ):
-                raw_frames[subtype] = self._last_atw_subtypes[subtype]
-                reused_subtypes.add(subtype)
+        # status, #139/#188) and which confirmed ones a poll may reuse (#314);
+        # the runner keeps the session probe state (#348).
+        probes = await self.probe_runner.async_run(
+            adapter,
+            status,
+            raw_frames,
+            client=self.client,
+            appliance_code=self.appliance_code,
+            regular_polling=self.health_machine.policy.allows_background_polling,
+        )
 
         self._observe_kjrh120l_zone1(status)
 
@@ -849,10 +823,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             sn8=sn8,
             status=status,
             sensors=sensors,
-            raw_frames=raw_frames,
+            raw_frames=probes.raw_frames,
             status_received_at=status_received_at,
-            probe_outcomes=self._probe_outcomes(adapter),
-            reused_subtypes=frozenset(reused_subtypes),
+            probe_outcomes=probes.outcomes,
+            reused_subtypes=probes.reused,
             poll_started_at=poll_started_at,
         )
         self._apply_transition(transition, publish=False)
@@ -864,98 +838,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # A push that is requested but not up starts the outage grace (#315).
         self._track_push_link()
         return transition.state
-
-    def _probe_outcomes(self, adapter: ProtocolAdapter) -> dict[int, ProbeOutcome]:
-        """Return the session outcome of each probe the dialect can ask (#314, #348)."""
-        return {
-            spec.subtype: ProbeOutcome(
-                supported=self._probe_target(spec)[0].supported,
-                requested=spec.subtype in self._requested_subtypes,
-            )
-            for spec in adapter.probe_catalogue
-        }
-
-    def _probe_target(
-        self, spec: OptionalProbe
-    ) -> tuple[ProbeState, Callable[[str], bytes]]:
-        """Return the session probe state and client fetcher that ``spec`` names."""
-        probe: ProbeState = getattr(self.capabilities, spec.capability)
-        fetcher: Callable[[str], bytes] = getattr(self.client, spec.fetcher)
-        return probe, fetcher
-
-    async def _async_probe_optional_subtype(
-        self, spec: OptionalProbe, raw_frames: dict[int, bytes]
-    ) -> bytes | None:
-        """Probe one optional C3 subtype, disabling for the session on ApiError."""
-        subtype, label, min_len = spec.subtype, spec.label, spec.min_len
-        probe, fetcher = self._probe_target(spec)
-        if not probe.should_probe:
-            return None
-        try:
-            body = await self.hass.async_add_executor_job(
-                fetcher, self.appliance_code,
-            )
-        except AuthError:
-            raise
-        except ApiError as err:
-            if probe.supported is None:
-                probe.mark_unsupported(str(err))
-                _LOGGER.info(
-                    "ATW subtype 0x%02X %s not supported (%s); "
-                    "disabling 0x%02X polling for this session",
-                    subtype,
-                    label,
-                    err,
-                    subtype,
-                )
-            else:
-                _LOGGER.debug(
-                    "Transient ATW subtype 0x%02X %s ApiError (retrying next poll): %s",
-                    subtype,
-                    label,
-                    err,
-                )
-        except Exception as err:  # noqa: BLE001 — transient error, retry later
-            _LOGGER.debug(
-                "ATW subtype 0x%02X %s query failed: %s", subtype, label, err
-            )
-        else:
-            if isinstance(body, (bytes, bytearray)) and len(body) >= min_len:
-                probe.mark_supported()
-                raw = bytes(body)
-                if spec.sanitize is not None:
-                    # Before storage: the reply can hold the unit serial.
-                    raw = spec.sanitize(raw)
-                self._last_atw_subtypes[subtype] = raw
-                raw_frames[subtype] = raw
-                return raw
-            reply_len = len(body) if isinstance(body, (bytes, bytearray)) else 0
-            if probe.supported is None:
-                # Before any valid reply, an invalid frame disables the probe
-                # for the session, as an ApiError does (AGENTS.md §4). Without
-                # this, a unit that always answers short would stay undecided
-                # and hide its push energy counters all session (#314).
-                probe.mark_unsupported(f"short/invalid reply ({reply_len} bytes)")
-                _LOGGER.info(
-                    "ATW subtype 0x%02X %s returned an invalid reply (%d bytes); "
-                    "disabling 0x%02X polling for this session",
-                    subtype,
-                    label,
-                    reply_len,
-                    subtype,
-                )
-            else:
-                _LOGGER.debug(
-                    "ATW subtype 0x%02X %s returned short/invalid reply (%d bytes)",
-                    subtype,
-                    label,
-                    reply_len,
-                )
-        if probe.supported is True and subtype in self._last_atw_subtypes:
-            cached = self._last_atw_subtypes[subtype]
-            raw_frames[subtype] = cached
-            return cached
-        return None
 
     async def _async_login(self) -> None:
         """Authenticate and store the token."""

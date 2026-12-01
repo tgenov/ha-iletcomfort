@@ -430,7 +430,7 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
     sentinel = MagicMock()
     coord.data = sentinel
     coord.capabilities.atw_unit_params.mark_unsupported("earlier")
-    coord._last_atw_subtypes[0x10] = b"\x10stale"
+    coord.probe_runner.last_frames[0x10] = b"\x10stale"
 
     async def _fetch_meta() -> None:
         coord.appliance_meta = {"applianceCode": "APPL1", "sn8": after}
@@ -448,11 +448,11 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
 
     if invalidated:
         assert seen["data_at_query"] is None
-        assert coord._last_atw_subtypes.get(0x10) != b"\x10stale"
+        assert coord.probe_runner.last_frames.get(0x10) != b"\x10stale"
         assert coord.capabilities.atw_unit_params.error != "earlier"
     else:
         assert seen["data_at_query"] is sentinel
-        assert coord._last_atw_subtypes[0x10] == b"\x10stale"
+        assert coord.probe_runner.last_frames[0x10] == b"\x10stale"
         assert coord.capabilities.atw_unit_params.supported is False
 
 
