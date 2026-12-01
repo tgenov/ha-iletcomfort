@@ -272,7 +272,7 @@ def test_the_ignored_values_are_logged_at_debug_with_the_retain_flag() -> None:
 
 def test_combined_push_source_ignores_a_retained_lower_counter_across_polls() -> None:
     sm = AcquisitionHealthStateMachine(
-        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8
+        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8, primary_push=True
     )
     never_asked = ProbeOutcome(supported=None, requested=False)
     state = _poll(sm, HYUNDAI, at=_T0, with_0x10=False, unit_params=never_asked)
@@ -291,7 +291,7 @@ def test_combined_push_source_ignores_a_retained_lower_counter_across_polls() ->
 def test_poll_source_skips_the_guard_and_its_log() -> None:
     """On the "poll" source 0x04 counters never apply, so nothing is "ignored"."""
     sm = AcquisitionHealthStateMachine(
-        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8
+        operation_mode=OPERATION_MODE_HA_PRIMARY, initial_sn8=ATW_SN8, primary_push=True
     )
     state = _poll(sm, NORDIS, at=_T0, with_0x10=True)  # latches "poll"
     transition = sm.on_push_energy(
@@ -315,6 +315,8 @@ async def test_coordinator_passes_the_retain_flag(hass: HomeAssistant) -> None:
     coordinator.data = None  # type: ignore[assignment]
     coordinator.appliance_meta = {"sn8": ATW_SN8}
     coordinator._push_closed = False  # no __init__: push is not stopped
+    coordinator._phone_app = True  # no __init__: phone app mode stores no source
+    coordinator._primary_push_requested = False
     with (
         patch.object(
             AcquisitionHealthStateMachine, "on_push_energy", autospec=True

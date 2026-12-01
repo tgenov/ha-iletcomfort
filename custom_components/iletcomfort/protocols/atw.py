@@ -742,8 +742,8 @@ def atw_counter_source_candidate(
       schedule template): "push".
 
     The health machine latches the result for the session, so it never
-    switches. After a restart the decision runs again and can pick the other
-    source; both are the unit's own counters.
+    switches. In combined mode the coordinator keeps the latched source in
+    entry.data, so a restart does not decide again (#347).
     """
     unit = probe_outcomes.get(ATW_UNIT_PARAMS_SUBTYPE)
     if unit is None or unit.supported is False:

@@ -223,8 +223,24 @@ option.
 
 **Energy counters.** HA uses one source for the energy counters in each session:
 the polled `0x10` values when the unit answers that query, else the pushed
-values. The source stays the same until a restart or a reload, so the counters
-never change between two sources. A retained (replayed) MQTT frame with a lower
+values. The source does not change during a session, so the counters never
+change between two sources. HA remembers the source across a restart or a reload
+and the source changes at most once, from `poll` to `push`. A remembered `push`
+source is always used again, also when `0x10` answers; the replayed frame on
+subscribe shows the counters at once. If the broker replays a frame older than
+the last value before the restart, the total can drop a little one time (HA
+statistics do not count it as a meter reset); the next live frame corrects it. If
+push cannot run in a session with a remembered `push` source (push does not
+start, or the MQTT broker cannot be reached), Total Energy and Total Thermal
+Energy show unknown until push runs, also when the unit answers `0x10`. The
+Repair card **MQTT push is not running; polling continues** shows this. HA does
+not change to `0x10` then, because the source must never change from `push` to
+`poll`. A remembered `poll` source waits for the `0x10` answer; if `0x10` is now rejected,
+or is not asked for three polls while live frames arrive, HA uses `push` (and
+keeps it on later restarts) and logs one INFO line ("The stored counter source
+poll cannot deliver this session; using push"). The `0x10` and `0x04` counters
+are two meters, so at this one change the total can step up or down one time. To make HA forget the source, turn **Also receive MQTT push** off and on
+again. A change of the operation mode or of the unit model also clears it. A retained (replayed) MQTT frame with a lower
 counter does not change the counter; a live frame always applies, so a real meter
 reset still shows. A debug log shows each ignored value with `retain=True`.
 
@@ -256,10 +272,13 @@ It includes:
 
 - `counter_source`: where the energy counters come from. `poll` is the polled
   `0x10` frame, `push` is the pushed `0x04` frame, and `undecided` means that
-  HA has not decided yet. It is `null` before the first decision and always in
-  phone app mode.
-- `counter_source_latched`: the source is fixed until a restart or a model
-  change. Only a latched source shows counters.
+  HA has not decided yet. It is `null` before the first decision, always in
+  phone app mode, and in HA primary mode without push (then only the polled
+  `0x10` values can give counters).
+- `counter_source_latched`: the source is fixed for this session. Only a
+  latched source shows counters. HA remembers it across restarts as a
+  preference (see above) until the push option, the operation mode or the unit
+  model changes.
 - `counter_source_final`: the `0x10` result is known (it answered, so `poll`,
   or it was rejected, so `push`), so the source cannot change.
 - `undecided_polls`: the number of undecided polls in a row. After three, with

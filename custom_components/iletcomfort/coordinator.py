@@ -38,6 +38,7 @@ from . import const
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_C3_BASIC_CONTROL,
+    CONF_COUNTER_SOURCE,
     CONF_ENABLE_MQTT_PUSH,
     CONF_HA_PRIMARY_PUSH,
     CONF_KJRH120L_ZONE1_CAPABLE,
@@ -60,6 +61,7 @@ from .health import (
     AcquisitionHealthStateMachine,
     AcquisitionTransition,
     HealthSnapshot,
+    Latched,
     MergeSnapshot,
 )
 from .mqtt import ILetComfortPushClient
@@ -208,8 +210,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             reauth_hook=lambda: self._async_login(),
         )
         # Framework-independent acquisition & health state machine (#112).
+        # The 0x04 merge rules run only with push requested (#347).
         self.health_machine = AcquisitionHealthStateMachine(
             operation_mode=operation_mode,
+            primary_push=self._primary_push_requested,
         )
         # Serialises writes for this appliance: a C3 basic SET is built from a
         # fresh status read, so overlapping read/modify/write transactions
@@ -219,11 +223,11 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             entry.options.get(CONF_C3_BASIC_CONTROL, DEFAULT_C3_BASIC_CONTROL)
         )
         self._push_status_watchdog: Callable[[], None] | None = None
-        # HA-primary push link (#315): the grace timer for an outage, whether
-        # an outage outlasted it, and the token of the current client's link
-        # callbacks (a late callback from an older client is dropped).
+        # HA-primary push link (#315): the grace timer for an outage (the
+        # health machine owns the outage state, #347), and the token of the
+        # current client's link callbacks (a late callback from an older
+        # client is dropped).
         self._push_outage_timer: Callable[[], None] | None = None
-        self._push_outage_exceeded = False
         self._push_link_token: object | None = None
         # entity_capabilities cache: (data, sn8, view context, result).
         self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
@@ -238,6 +242,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._requested_subtypes: set[int] = set()
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
+        if not self._stores_counter_source and CONF_COUNTER_SOURCE in entry.data:
+            # The operation mode or the push option changed (each change
+            # reloads the entry): a stored source no longer applies (#347).
+            self._clear_stored_counter_source()
 
     @property
     def health_snapshot(self) -> HealthSnapshot:
@@ -260,9 +268,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         It goes back to False when the link is up again; the 0x04 flags then
         stay unknown (``MergeSnapshot.energy_flags_stale``) until the next
-        live 0x04 frame.
+        live 0x04 frame. The health machine owns it (#347).
         """
-        return self._push_outage_exceeded
+        return self.health_machine.push_outage_exceeded
+
+    @property
+    def _push_outage_exceeded(self) -> bool:
+        return self.health_machine.push_outage_exceeded
 
     @property
     def atw_energy_notify(self) -> bytes | None:
@@ -414,7 +426,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         """
         if self._phone_app or not self._primary_push_requested:
             return True
-        return self._push_link_up or not self._push_outage_exceeded
+        return self._push_link_up or self.health_machine.push_data_live
 
     @property
     def _push_link_up(self) -> bool:
@@ -433,6 +445,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         timer. After an outage that outlasted the timer, the 0x04 status
         flags read unknown until the next 0x04 frame, because they may have
         changed while the link was down.
+
+        The coordinator owns only the timer; the health machine owns the
+        outage and the stale flags (#347): ``on_link_outage_exceeded``,
+        ``on_link_restored`` and ``on_link_outage_cleared``.
         """
         if (
             self._phone_app
@@ -444,19 +460,20 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             # ``_push_wanted``: that is also False during the hourly retry
             # after a failed start, which is the outage this must catch.
             self._cancel_push_outage_timer()
-            self._push_outage_exceeded = False
+            self._apply_transition(self.health_machine.on_link_outage_cleared())
             return
         if self._push_link_up:
             self._cancel_push_outage_timer()
-            if self._push_outage_exceeded:
-                self._push_outage_exceeded = False
-                self._apply_transition(
-                    self.health_machine.on_push_flags_stale(
-                        sn8=self.sn8, cached_state=self.data
-                    )
+            self._apply_transition(
+                self.health_machine.on_link_restored(
+                    sn8=self.sn8, cached_state=self.data
                 )
+            )
             return
-        if self._push_outage_exceeded or self._push_outage_timer is not None:
+        if (
+            self.health_machine.push_outage_exceeded
+            or self._push_outage_timer is not None
+        ):
             return
         self._push_outage_timer = async_call_later(
             self.hass,
@@ -480,7 +497,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._push_outage_timer = None
         if self._push_link_up or self._push_closed:
             return
-        self._push_outage_exceeded = True
+        self._apply_transition(self.health_machine.on_link_outage_exceeded())
         self.async_update_listeners()
 
     @property
@@ -534,6 +551,73 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self.hass.config_entries.async_update_entry(
             self.entry,
             data={**self.entry.data, CONF_KJRH120L_ZONE1_CAPABLE: True},
+        )
+
+    @property
+    def _stores_counter_source(self) -> bool:
+        """The latched counter source is kept in entry.data (#347).
+
+        Only in HA-primary mode with push requested (combined mode, #314):
+        phone app mode and plain HA-primary mode never store it.
+        """
+        return not self._phone_app and self._primary_push_requested
+
+    def _clear_stored_counter_source(self) -> None:
+        data = {**self.entry.data}
+        data.pop(CONF_COUNTER_SOURCE, None)
+        self.hass.config_entries.async_update_entry(self.entry, data=data)
+
+    def _restore_counter_source(self) -> None:
+        """Restore a stored counter source once the dialect is known (#347).
+
+        While ``sn8`` is unknown (the STANDARD default) nothing changes: that
+        is no proof of a dialect change. A known ``sn8`` of another dialect,
+        or a record that is not valid, clears the stored source.
+        """
+        stored = self.entry.data.get(CONF_COUNTER_SOURCE)
+        if stored is None or not self._stores_counter_source:
+            return
+        sn8 = self.sn8
+        if sn8 is None:
+            return
+        source = stored.get("source") if isinstance(stored, dict) else None
+        final = stored.get("final") if isinstance(stored, dict) else None
+        if (
+            source not in ("poll", "push")
+            or not isinstance(final, bool)
+            or stored.get("dialect") != dialect_label(sn8)
+        ):
+            _LOGGER.debug("Clearing the stored energy counter source (dialect changed)")
+            self._clear_stored_counter_source()
+            return
+        self._apply_transition(
+            self.health_machine.on_counter_source_restored(
+                "poll" if source == "poll" else "push", final=final
+            ),
+            publish=False,
+        )
+
+    def _store_counter_source(self) -> None:
+        """Keep a newly latched counter source in entry.data (#347).
+
+        Written only on a change; the entry update listener does not reload
+        for a data-only change (as for the KJRH-120L Zone 1 latch).
+        """
+        if not self._stores_counter_source:
+            return
+        state = self.health_machine.counter_source_state
+        sn8 = self.sn8
+        if not isinstance(state, Latched) or sn8 is None:
+            return
+        record = {
+            "source": state.source,
+            "final": state.final,
+            "dialect": dialect_label(sn8),
+        }
+        if self.entry.data.get(CONF_COUNTER_SOURCE) == record:
+            return
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, CONF_COUNTER_SOURCE: record}
         )
 
     async def _async_update_data(self) -> HeatPumpState:
@@ -629,9 +713,14 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             ),
             publish=False,
         )
+        self._restore_counter_source()
         cached: HeatPumpState | None = self.data
         sn8 = self.sn8
 
+        # The poll start on the monotonic clock (#314 decision, #347): a 0x01
+        # push that arrives from now on wins over this poll's status reply,
+        # which can show the state from before the push.
+        poll_started_at = time.monotonic()
         try:
             status: ITSStatus = await self.hass.async_add_executor_job(
                 self.client.query_status, self.appliance_code, sn8,
@@ -769,8 +858,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             status_received_at=status_received_at,
             probe_outcomes=self._probe_outcomes(),
             reused_subtypes=frozenset(reused_subtypes),
+            poll_started_at=poll_started_at,
         )
         self._apply_transition(transition, publish=False)
+        self._store_counter_source()
         assert transition.state is not None
         # The dialect can settle or change on any poll: start or stop
         # HA-primary push to match (#313). No-op unless the owner enabled it.
@@ -1389,6 +1480,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             observed_at=dt_util.utcnow(),
         )
         self._apply_transition(transition)
+        self._store_counter_source()
 
     def _apply_push_status(self, status: ITSStatus, token: object | None = None) -> None:
         """Publish a pushed status to entities, reusing the last polled sensors.
