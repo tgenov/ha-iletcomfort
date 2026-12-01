@@ -80,3 +80,30 @@ WRITE 002d0101ff
 WRITE 002d0106ff
            00/0x2d=[6]
   read sub 0x01 changed (offset, old, new): [(63, 1, 6)]   fullQuery zone1_curve_type 1 -> 6
+
+# Script replay 2, same day (pump clock 08:28, outside both Silent timer windows). Start state: curve off, type 6,
+# Zone 1 target 35, Silent off, level 0, both timers off. Each write is followed by a read of sub 0x01 and sub 0x05,
+# 7 seconds later. The sub 0x01 clock bytes (offsets 94 to 99) are left out. A line with [] means both reads were unchanged.
+# The end state equals the start state.
+
+WRITE 00360101ff    # curve on
+  read sub 0x01 changed (offset, old, new): [(22, 35, 46), (26, 0, 1), (43, 0, 1), (90, 0, 1)]
+WRITE 00360100ff    # curve off
+  read sub 0x01 changed (offset, old, new): [(22, 46, 35), (26, 1, 0), (43, 1, 0), (90, 1, 0)]
+WRITE 023a0100ff023b0100ff023c0101ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff    # timer 1 enable alone
+  read sub 0x01 changed (offset, old, new): [(31, 0, 1)]
+  read sub 0x05 changed (offset, old, new): [(18, 0, 1), (20, 0, 1)]
+WRITE 023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410101ff02420116ff02430100ff02440107ff02450100ff    # timer 1 off, timer 2 enable alone
+  read sub 0x05 changed (offset, old, new): [(20, 1, 0), (25, 0, 1)]
+WRITE 023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff    # all clear
+  read sub 0x01 changed (offset, old, new): [(31, 1, 0)]
+  read sub 0x05 changed (offset, old, new): [(18, 1, 0), (25, 1, 0)]
+WRITE 023a0101ff023b0100ff023c0101ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff    # silent on + timer 1 enabled
+  read sub 0x01 changed (offset, old, new): [(31, 0, 1)]
+  read sub 0x05 changed (offset, old, new): [(18, 0, 1), (20, 0, 1)]
+WRITE 023a0100ff023b0100ff023c0101ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff    # silent enable 0, timer 1 still 1
+  read sub 0x01 changed (offset, old, new): []
+  read sub 0x05 changed (offset, old, new): []
+WRITE 023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff    # silent enable 0 and timer 1 0
+  read sub 0x01 changed (offset, old, new): [(31, 1, 0)]
+  read sub 0x05 changed (offset, old, new): [(18, 1, 0), (20, 1, 0)]
