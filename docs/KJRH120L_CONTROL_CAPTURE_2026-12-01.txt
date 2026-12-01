@@ -94,6 +94,7 @@ WRITE 023a0100ff023b0100ff023c0101ff023d010cff023e0100ff023f010fff02400100ff0241
   read sub 0x01 changed (offset, old, new): [(31, 0, 1)]
   read sub 0x05 changed (offset, old, new): [(18, 0, 1), (20, 0, 1)]
 WRITE 023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410101ff02420116ff02430100ff02440107ff02450100ff    # timer 1 off, timer 2 enable alone
+  read sub 0x01 changed (offset, old, new): []
   read sub 0x05 changed (offset, old, new): [(20, 1, 0), (25, 0, 1)]
 WRITE 023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff    # all clear
   read sub 0x01 changed (offset, old, new): [(31, 1, 0)]
@@ -107,3 +108,15 @@ WRITE 023a0100ff023b0100ff023c0101ff023d010cff023e0100ff023f010fff02400100ff0241
 WRITE 023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff    # silent enable 0 and timer 1 0
   read sub 0x01 changed (offset, old, new): [(31, 1, 0)]
   read sub 0x05 changed (offset, old, new): [(18, 1, 0), (20, 1, 0)]
+
+# Third session, same day (app, capture-host time): Silent off from the app's main switch while timer 1 is enabled.
+# First reads at 13:55:52 and 13:55:56: Silent off, both timer enables 0 (sub 0x01 offset 31 = 0, sub 0x05 offsets 18, 20, 25 = 0).
+
+13:56:07 WRITE 023a0101ff023b0100ff023c0101ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff
+           02/0x3a=[1] + 02/0x3b=[0] + 02/0x3c=[1] + 02/0x3d=[12] + 02/0x3e=[0] + 02/0x3f=[15] + 02/0x40=[0] + 02/0x41=[0] + 02/0x42=[22] + 02/0x43=[0] + 02/0x44=[7] + 02/0x45=[0]
+13:56:11   read sub 0x01 changed (offset, old, new): [(31, 0, 1)]
+13:56:14   read sub 0x05 changed (offset, old, new): [(18, 0, 1), (20, 0, 1)]
+13:56:19 WRITE 023a0100ff023b0100ff023c0100ff023d010cff023e0100ff023f010fff02400100ff02410100ff02420116ff02430100ff02440107ff02450100ff
+           02/0x3a=[0] + 02/0x3b=[0] + 02/0x3c=[0] + 02/0x3d=[12] + 02/0x3e=[0] + 02/0x3f=[15] + 02/0x40=[0] + 02/0x41=[0] + 02/0x42=[22] + 02/0x43=[0] + 02/0x44=[7] + 02/0x45=[0]
+13:56:23   read sub 0x01 changed (offset, old, new): [(31, 1, 0)]
+13:56:24   read sub 0x05 changed (offset, old, new): [(18, 1, 0), (20, 1, 0)]

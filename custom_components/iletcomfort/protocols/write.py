@@ -57,8 +57,9 @@ class WriteContext:
     only used to *route* a command (e.g. water vs room target) and for
     HA-side gating. Read-modify-write plans re-validate against the fresh
     reply in ``encode``. ``kjrh120l_zone1_latched`` selects the dual KJRH-120L
-    climate view (and so its bounds); no write is gated on it today (the
-    Zone 1 entities are, which matches pre-#113 behavior).
+    climate view (and so its bounds). The only write gated on it is the
+    KJRH-120L Silent write, which is refused without it; for the rest the
+    Zone 1 entities are gated, which matches pre-#113 behavior.
     """
 
     status: ITSStatus | None = None

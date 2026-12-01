@@ -495,9 +495,14 @@ class ILetComfortClient(DollinCloudClient):
         expected_types: tuple[int, ...],
         min_len: int,
         label: str,
+        command: str | None = None,
     ) -> bytes:
-        """Query a C3 extended subtype and validate its response header and length."""
-        command = build_c3_query(subtype)
+        """Query a C3 extended subtype and validate its response header and length.
+
+        ``command`` is the wire query; None sends the standard C3 query.
+        """
+        if command is None:
+            command = build_c3_query(subtype)
         response_hex = self.query_hex_command(appliance_code, command)
         if _LOGGER.isEnabledFor(logging.DEBUG):
             # Imported lazily to avoid a circular import (protocols imports api).
@@ -515,6 +520,39 @@ class ILetComfortClient(DollinCloudClient):
                 f"(type=0x{body_type:02x}, {len(body)} body bytes)"
             )
         return bytes(body)
+
+    def query_kjrh120l_silent(self, appliance_code: str) -> bytes:
+        """Query the KJRH-120L subtype 0x05 Silent block with the short query (#69).
+
+        The reply must be the full group 02 block 0x3a..0x45
+        (``kjrh120l_silent_block``); any other reply is an ``ApiError``, so the
+        probe runner disables the probe for the session before a first valid
+        reply. The text gives only the body length, never the reply.
+        """
+        from .protocols.kjrh120l import (
+            KJRH120L_SILENT_MIN_LEN,
+            KJRH120L_SILENT_SUBTYPE,
+            build_kjrh120l_query,
+            kjrh120l_silent_block,
+        )
+
+        label = "KJRH-120L silent (0x05)"
+        body = self._query_c3_subtype(
+            appliance_code,
+            KJRH120L_SILENT_SUBTYPE,
+            expected_types=(KJRH120L_SILENT_SUBTYPE,),
+            min_len=KJRH120L_SILENT_MIN_LEN,
+            label=label,
+            command=build_kjrh120l_query(KJRH120L_SILENT_SUBTYPE),
+        )
+        try:
+            kjrh120l_silent_block(body)
+        except ValueError as err:
+            raise ApiError(
+                f"{label} returned a reply that is not the Silent block "
+                f"({len(body)} body bytes)"
+            ) from err
+        return body
 
     def query_atw_unit_params(self, appliance_code: str) -> bytes:
         """Query ATW subtype 0x10 unit parameters for live telemetry (#120)."""

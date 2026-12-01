@@ -416,6 +416,7 @@ class Kjrh120l2Adapter:
     supports_primary_push = False
     probe_catalogue: tuple[OptionalProbe, ...] = ()
     latches_zone1_capability = False
+    legacy_silent_flag = True
     # Each poll reads page 0x2F10 (EXV, flow, DC bus) and 0x2F12 (thermal energy).
     polls_extended_telemetry = True
 
@@ -464,7 +465,11 @@ class Kjrh120l2Adapter:
         return False
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         return ()
 

@@ -12,6 +12,7 @@ from ..c3_basic import C3BasicStatus
 from ..commands import HeatPumpCommand
 from .atw import atw_features
 from .kjrh120l import (
+    KJRH120L_RUN_MODE_AUTO,
     KJRH120L_RUN_MODE_COOL,
     KJRH120L_RUN_MODE_HEAT,
     kjrh120l_status,
@@ -308,7 +309,10 @@ class HeatPumpState:
 
     @property
     def silent_enabled(self) -> bool | None:
-        """Whether silent mode is on (ATW 0x05, else C3 basic flag, else legacy)."""
+        """Whether silent mode is on (KJRH-120L body[21], ATW 0x05, C3 basic, legacy)."""
+        kjrh_silent = kjrh120l_status(self.status).silent
+        if kjrh_silent is not None:
+            return kjrh_silent
         silent_mode = atw_features(self.status).silent_mode
         if silent_mode is not None:
             return silent_mode
@@ -317,7 +321,18 @@ class HeatPumpState:
             return basic.silent_mode
         if self.sensors is None:
             return None
+        from . import get_adapter
+
+        # The KJRH-120L does not decode ctrl_flag: a body without body[21],
+        # also one too short to decode at all, is unknown, not off.
+        if not get_adapter(self.profile).legacy_silent_flag:
+            return None
         return self.sensors.ctrl_flag == 1
+
+    @property
+    def super_silent_selected(self) -> bool | None:
+        """Whether the KJRH-120L Silent level is Super silent (0x05 field 0x3b)."""
+        return kjrh120l_status(self.status).super_silent
 
     @property
     def eco_enabled(self) -> bool | None:
@@ -341,12 +356,14 @@ class HeatPumpState:
 
     @property
     def zone1_run_mode(self) -> str | None:
-        """Zone 1 run mode ``"heat"`` / ``"cool"``; None for other or unknown codes."""
+        """Zone 1 run mode ``"heat"`` / ``"cool"`` / ``"auto"``; None for other codes."""
         run_mode = kjrh120l_status(self.status).run_mode
         if run_mode == KJRH120L_RUN_MODE_HEAT:
             return "heat"
         if run_mode == KJRH120L_RUN_MODE_COOL:
             return "cool"
+        if run_mode == KJRH120L_RUN_MODE_AUTO:
+            return "auto"
         return None
 
     @property
@@ -393,7 +410,10 @@ class HeatPumpState:
 
     @property
     def zone1_curve_enabled(self) -> bool | None:
-        """Whether the Zone 1 weather curve is on (C3 basic)."""
+        """Whether the Zone 1 weather curve is on (KJRH-120L body[16], else C3 basic)."""
+        zone1_curve = kjrh120l_status(self.status).zone1_curve
+        if zone1_curve is not None:
+            return zone1_curve
         basic = self.atw_c3_basic
         return basic.zone1_curve if basic is not None else None
 
@@ -414,9 +434,17 @@ class HeatPumpState:
 
     @property
     def fast_dhw_enabled(self) -> bool | None:
-        """Whether Fast DHW is on (C3 basic)."""
+        """Whether Fast DHW is on (KJRH-120L body[19], else C3 basic)."""
+        fast_dhw = kjrh120l_status(self.status).fast_dhw
+        if fast_dhw is not None:
+            return fast_dhw
         basic = self.atw_c3_basic
         return basic.fast_dhw if basic is not None else None
+
+    @property
+    def tbh_enabled(self) -> bool | None:
+        """Whether the KJRH-120L tank backup heater (TBH) is switched on (body[18])."""
+        return kjrh120l_status(self.status).tbh
 
     @property
     def dhw_target_temp(self) -> float | None:
@@ -481,6 +509,10 @@ class ProtocolAdapter(Protocol):
     # Whether a Zone-1 observation is latched in the config entry (once seen,
     # kept across Zone-1-off frames and restarts) and honoured afterwards.
     latches_zone1_capability: bool
+    # Whether the legacy ITS sensors ctrl_flag may stand for Silent on/off
+    # when no other frame reports it. False where that byte is not decoded,
+    # so Silent reads unknown instead of a false "off".
+    legacy_silent_flag: bool
     # Every optional subtype probe this dialect can return from
     # ``optional_probes`` (#348). The coordinator reports the session outcome
     # of each one after every poll (``counter_source_candidate``), also when
@@ -514,12 +546,18 @@ class ProtocolAdapter(Protocol):
         """Whether ``status`` shows a Zone 1 worth latching (see latches_zone1_capability)."""
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         """Optional subtypes to query this poll, in order (pure, #110).
 
         ``status`` is this poll's dialect-decoded status and ``raw_frames``
-        the 0x01/0x02 frames collected so far.
+        the 0x01/0x02 frames collected so far. ``zone1_latched`` is the
+        coordinator's latched Zone 1 observation (``latches_zone1_capability``),
+        the same gate as the Zone 1 entities.
         """
 
     def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:

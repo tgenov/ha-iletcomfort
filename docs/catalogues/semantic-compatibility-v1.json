@@ -101,7 +101,7 @@
       "type_selectors": [],
       "constraints": [
         "Field 0x08 is unsafe and must not be revived.",
-        "Zone-1 writes (0x00/0x03/0x04) require a latched dual-zone observation and reported mode bounds; Auto mode is uncaptured and unsupported."
+        "Zone-1 writes (0x00/0x03/0x04) require a latched dual-zone observation and reported mode bounds; Auto (0x03 value 5, #69) is sent with the current setpoint unchanged."
       ],
       "parser_probe": {"encode": "unavailable", "decode": "unavailable"},
       "parser_endpoint": {"status": "unresolved", "base_url": null, "encode_path": null, "decode_path": null},

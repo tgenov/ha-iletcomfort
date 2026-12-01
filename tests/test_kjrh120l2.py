@@ -407,7 +407,7 @@ def test_flags() -> None:
     assert ADAPTER.push_energy is None
     assert ADAPTER.offers_c3_basic_control is False
     assert ADAPTER.latches_zone1_capability is False
-    assert ADAPTER.optional_probes(_state().status, {}) == ()
+    assert ADAPTER.optional_probes(_state().status, {}, zone1_latched=False) == ()
 
 
 def test_diagnostics_flatten_keeps_the_page_struct() -> None:

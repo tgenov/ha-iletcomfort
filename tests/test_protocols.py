@@ -343,7 +343,7 @@ def test_dialect_selection_hooks_per_adapter() -> None:
     }
 
     atw = get_adapter(ATW_SN8)
-    assert atw.optional_probes(atw_status, placeholder) == (
+    assert atw.optional_probes(atw_status, placeholder, zone1_latched=False) == (
         OptionalProbe(
             0x10, "unit parameters", 65,
             fetcher="query_atw_unit_params", capability="atw_unit_params",
@@ -363,14 +363,14 @@ def test_dialect_selection_hooks_per_adapter() -> None:
             diagnostics_key="0x07_eco",
         ),
     )
-    assert [p.subtype for p in atw.optional_probes(atw_status, {})] == [0x05, 0x07]
-    assert atw.optional_probes(ITSStatus(), {}) == ()
+    assert [p.subtype for p in atw.optional_probes(atw_status, {}, zone1_latched=False)] == [0x05, 0x07]
+    assert atw.optional_probes(ITSStatus(), {}, zone1_latched=False) == ()
     assert atw.sensors_placeholder(ATW_PLACEHOLDER_SENSORS_BODY) is True
     assert atw.observed_zone1(KJRH120L_STATUS) is False
 
     for sn8 in (None, AQUAPURA_SN8, KJRH120L_SN8):
         adapter = get_adapter(sn8)
-        assert adapter.optional_probes(atw_status, placeholder) == ()
+        assert adapter.optional_probes(atw_status, placeholder, zone1_latched=False) == ()
         assert adapter.sensors_placeholder(ATW_PLACEHOLDER_SENSORS_BODY) is None
         assert adapter.apply_overlays(
             atw_status,

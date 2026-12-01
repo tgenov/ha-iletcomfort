@@ -685,6 +685,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             client=self.client,
             appliance_code=self.appliance_code,
             regular_polling=self.health_machine.policy.allows_background_polling,
+            zone1_latched=self.kjrh120l_zone1_capable,
         )
 
         self._observe_kjrh120l_zone1(status)

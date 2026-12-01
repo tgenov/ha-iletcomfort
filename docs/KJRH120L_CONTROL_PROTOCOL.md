@@ -10,9 +10,9 @@ POST /midea/open/business/v1/appliance/control/hexadecimal
 ```
 
 The confirmed group `00` writes below (`0x00`, `0x02`, `0x03`, `0x04`, `0x07`) are used by the
-integration (v0.19.0, #149). The frames confirmed on 2026-12-01 (weather curve, Auto, Silent, Fast DHW
-and TBH, #69) and the unvalidated frames in the last table are documented only and are not sent by the
-integration.
+integration (v0.19.0, #149). So are the frames confirmed on 2026-12-01 (#69): weather curve on/off,
+Auto, Fast DHW, TBH, Silent enable and Silent level. The curve type (`0x2d`), the Silent timer times
+and the unvalidated frames in the last table are documented only and are not sent by the integration.
 
 ## Evidence levels
 
@@ -113,7 +113,8 @@ The app always sends the whole Silent block of group `02`, twelve fields in one 
 
 `0x3a` and `0x3b` were each toggled alone in the app, and the matching subtype 0x05 byte changed in the
 app's next query. The app capture changed `0x3c` and `0x41` together only. A script replay on the same
-day changed each one alone: `0x3c` moved `body[10]` and `0x41` moved `body[15]`. The time bytes are read as hour then minute from their values.
+day changed each one alone: `0x3c` moved `body[10]` and `0x41` moved `body[15]`. The time bytes are
+read as hour then minute from their values.
 No time was changed in the app, so that layout is not validated.
 
 Status subtype 0x01 carries the resulting state: `body[21]` is `silence_set_state` and `body[31]` is
@@ -131,6 +132,12 @@ The unit holds `0x3a` at 1 while a timer enable is 1 (script replay, 2026-12-01,
 
 Through all of these `silence_on_state` stayed 0. The pump clock was 08:28, outside both timer
 windows.
+
+The app clears the timer enable itself on Silent off (app capture, 2026-12-01, third session in the
+capture file). With Silent on and timer 1 enabled, the main Silent switch sent `0x3a` = 0 and `0x3c` = 0
+in one frame, with the times unchanged. The next reads showed `silence_set_state` 1 to 0 and `body[8]`
+and `body[10]` at 0. Only timer 1 was armed in that capture. The app also sent Silent on and the timer 1
+enable as one frame.
 
 ## Captured, not validated by read-back
 

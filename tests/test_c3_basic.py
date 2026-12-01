@@ -691,14 +691,20 @@ def test_c3_basic_write_reads_then_writes_one_change():
     assert result["sent"] == SET_DHW_54
 
 
-@pytest.mark.parametrize("sn8", [None, AQUAPURA_SN8, "17100003"])
 @pytest.mark.parametrize(
-    "command",
+    ("sn8", "command"),
     [
-        SetFastDhwCommand(enabled=True),
-        SetZoneCurveCommand(zone=1, enabled=False),
-        SetSilentModeCommand(enabled=True),
-        SetEcoModeCommand(enabled=True),
+        (sn8, command)
+        for sn8 in (None, AQUAPURA_SN8, "17100003")
+        for command in (
+            SetFastDhwCommand(enabled=True),
+            SetZoneCurveCommand(zone=1, enabled=False),
+            SetSilentModeCommand(enabled=True),
+            SetEcoModeCommand(enabled=True),
+        )
+        # The KJRH-120L has its own captured Fast DHW, Zone 1 curve and
+        # Silent writes (#69); see tests/test_kjrh120l_controls.py.
+        if not (sn8 == "17100003" and not isinstance(command, SetEcoModeCommand))
     ],
 )
 def test_c3_writes_refused_for_other_models(sn8, command):

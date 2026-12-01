@@ -32,12 +32,14 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
     caps = DeviceCapabilities()
     caps.probe("atw_unit_params").mark_supported()
     caps.probe("atw_hmi_params").mark_unsupported("code=1214")
+    caps.probe("kjrh120l_silent").mark_supported()
 
     assert caps.probes_as_dict() == {
         "0x10_unit_params": {"supported": True, "error": None},
         "0x0a_hmi_params": {"supported": False, "error": "code=1214"},
         "0x05_silent": {"supported": None, "error": None},
         "0x07_eco": {"supported": None, "error": None},
+        "0x05_kjrh120l_silent": {"supported": True, "error": None},
     }
 
     caps.reset_probes()
@@ -46,6 +48,7 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
         "0x0a_hmi_params": {"supported": None, "error": None},
         "0x05_silent": {"supported": None, "error": None},
         "0x07_eco": {"supported": None, "error": None},
+        "0x05_kjrh120l_silent": {"supported": None, "error": None},
     }
 
 
@@ -53,13 +56,14 @@ def test_probe_diagnostics_keys_and_order_are_a_contract() -> None:
     """The diagnostics ``probes`` keys and their order do not change (#360).
 
     ``DeviceCapabilities`` builds them from the ``probe_catalogue`` of every
-    dialect, so every dialect shows the same four keys.
+    dialect, so every dialect shows the same five keys.
     """
     assert list(DeviceCapabilities().probes_as_dict()) == [
         "0x10_unit_params",
         "0x0a_hmi_params",
         "0x05_silent",
         "0x07_eco",
+        "0x05_kjrh120l_silent",
     ]
 
 

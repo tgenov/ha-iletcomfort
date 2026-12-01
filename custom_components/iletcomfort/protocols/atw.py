@@ -1227,6 +1227,7 @@ class AtwAdapter:
     supports_primary_push = True
     probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
     latches_zone1_capability = False
+    legacy_silent_flag = True
     polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
@@ -1263,7 +1264,11 @@ class AtwAdapter:
         return False
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         return atw_optional_probes(status, raw_frames)
 

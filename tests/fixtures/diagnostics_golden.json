@@ -70,6 +70,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -143,6 +147,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -338,6 +347,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -411,6 +424,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -606,6 +624,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -679,6 +701,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -873,6 +900,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -946,6 +977,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -1140,6 +1176,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1213,6 +1253,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -1408,6 +1453,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1481,6 +1530,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -1676,6 +1730,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1749,6 +1807,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -1970,6 +2033,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2043,6 +2110,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -2264,6 +2336,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2339,6 +2415,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": true,
    "atw_silent_level": 1,
    "atw_silent_super_selected": false,
@@ -2488,6 +2569,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2563,6 +2648,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": false,
    "atw_silent_level": 0,
    "atw_silent_super_selected": false,
@@ -2712,6 +2802,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2787,6 +2881,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": true,
    "atw_silent_level": 1,
    "atw_silent_super_selected": false,
@@ -2936,6 +3035,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3011,6 +3114,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -3160,6 +3268,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3233,6 +3345,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -3491,6 +3608,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3564,6 +3685,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -3822,6 +3948,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3897,6 +4027,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -4155,6 +4290,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4230,6 +4369,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -4488,6 +4632,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4560,6 +4708,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -4709,6 +4862,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4781,6 +4938,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -4930,6 +5092,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5003,6 +5169,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -5152,6 +5323,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5225,6 +5400,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -5374,6 +5554,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5447,6 +5631,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -5668,6 +5857,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5741,6 +5934,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -5962,6 +6160,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6034,6 +6236,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -6183,6 +6390,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6255,6 +6466,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -6404,6 +6620,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6477,6 +6697,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -6698,6 +6923,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6771,6 +7000,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -6992,6 +7226,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7065,6 +7303,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -7286,6 +7529,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7359,6 +7606,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -7580,6 +7832,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7653,6 +7909,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -7874,6 +8135,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7947,6 +8212,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -8168,6 +8438,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8243,6 +8517,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -8501,6 +8780,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8576,6 +8859,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -8834,6 +9122,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8907,6 +9199,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -9165,6 +9462,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9238,6 +9539,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -9496,6 +9802,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9569,6 +9879,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -9790,6 +10105,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9863,6 +10182,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -10084,6 +10408,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10157,6 +10485,11 @@
    "kjrh120l_zone1_cool_max": 25,
    "kjrh120l_zone1_cool_min": 5,
    "kjrh120l_outdoor_temp": 10.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -10400,6 +10733,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10473,6 +10810,11 @@
    "kjrh120l_zone1_cool_max": 25,
    "kjrh120l_zone1_cool_min": 5,
    "kjrh120l_outdoor_temp": 10.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -10716,6 +11058,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10789,6 +11135,11 @@
    "kjrh120l_zone1_cool_max": 25,
    "kjrh120l_zone1_cool_min": 5,
    "kjrh120l_outdoor_temp": 12.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -10983,6 +11334,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11056,6 +11411,11 @@
    "kjrh120l_zone1_cool_max": 25,
    "kjrh120l_zone1_cool_min": 5,
    "kjrh120l_outdoor_temp": 12.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -11250,6 +11610,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11323,6 +11687,11 @@
    "kjrh120l_zone1_cool_max": 25,
    "kjrh120l_zone1_cool_min": 5,
    "kjrh120l_outdoor_temp": 8.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -11517,6 +11886,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11590,6 +11963,11 @@
    "kjrh120l_zone1_cool_max": 25,
    "kjrh120l_zone1_cool_min": 5,
    "kjrh120l_outdoor_temp": 8.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -11784,6 +12162,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11857,6 +12239,11 @@
    "kjrh120l_zone1_cool_max": 25,
    "kjrh120l_zone1_cool_min": 5,
    "kjrh120l_outdoor_temp": 35.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -12051,6 +12438,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12124,6 +12515,11 @@
    "kjrh120l_zone1_cool_max": 25,
    "kjrh120l_zone1_cool_min": 5,
    "kjrh120l_outdoor_temp": 35.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -12318,6 +12714,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12391,6 +12791,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,
@@ -12586,6 +12991,10 @@
     "0x07_eco": {
      "supported": null,
      "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12659,6 +13068,11 @@
    "kjrh120l_zone1_cool_max": null,
    "kjrh120l_zone1_cool_min": null,
    "kjrh120l_outdoor_temp": null,
+   "kjrh120l_zone1_curve": null,
+   "kjrh120l_tbh": null,
+   "kjrh120l_fast_dhw": null,
+   "kjrh120l_silent": null,
+   "kjrh120l_super_silent": null,
    "atw_silent_mode": null,
    "atw_silent_level": null,
    "atw_silent_super_selected": null,

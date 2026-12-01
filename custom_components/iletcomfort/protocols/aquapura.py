@@ -74,6 +74,7 @@ class AquapuraAdapter:
     supports_primary_push = False
     probe_catalogue: tuple[OptionalProbe, ...] = ()
     latches_zone1_capability = False
+    legacy_silent_flag = True
     polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
@@ -104,7 +105,11 @@ class AquapuraAdapter:
         return None
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         return ()
 

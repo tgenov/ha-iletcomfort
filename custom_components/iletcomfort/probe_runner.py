@@ -85,6 +85,7 @@ class OptionalProbeRunner:
         client: Any,
         appliance_code: str,
         regular_polling: bool,
+        zone1_latched: bool,
     ) -> ProbeRound:
         """Run this poll's probes, then the reuse step; return the round.
 
@@ -99,10 +100,13 @@ class OptionalProbeRunner:
         then applies only its cumulative counters, never its live telemetry,
         which would hide this poll's fresh 0x02 values. The dialect returns no
         reusable subtype in phone app mode, which keeps the rule before #314.
+
+        ``zone1_latched`` is passed to ``optional_probes`` (the KJRH-120L asks
+        for 0x05 only on a unit with a Zone 1, #69).
         """
         frames = dict(raw_frames)
         self._requested = set()
-        for spec in adapter.optional_probes(status, frames):
+        for spec in adapter.optional_probes(status, frames, zone1_latched=zone1_latched):
             self._requested.add(spec.subtype)
             if spec.requires is not None and spec.requires not in frames:
                 continue
@@ -156,7 +160,7 @@ class OptionalProbeRunner:
             if probe.supported is None:
                 probe.mark_unsupported(str(err))
                 _LOGGER.info(
-                    "ATW subtype 0x%02X %s not supported (%s); "
+                    "Optional subtype 0x%02X %s not supported (%s); "
                     "disabling 0x%02X polling for this session",
                     subtype,
                     label,
@@ -165,14 +169,14 @@ class OptionalProbeRunner:
                 )
             else:
                 _LOGGER.debug(
-                    "Transient ATW subtype 0x%02X %s ApiError (retrying next poll): %s",
+                    "Transient optional subtype 0x%02X %s ApiError (retrying next poll): %s",
                     subtype,
                     label,
                     err,
                 )
         except Exception as err:  # noqa: BLE001 — transient error, retry later
             _LOGGER.debug(
-                "ATW subtype 0x%02X %s query failed: %s", subtype, label, err
+                "Optional subtype 0x%02X %s query failed: %s", subtype, label, err
             )
         else:
             if isinstance(body, (bytes, bytearray)) and len(body) >= min_len:
@@ -192,7 +196,7 @@ class OptionalProbeRunner:
                 # and hide its push energy counters all session (#314).
                 probe.mark_unsupported(f"short/invalid reply ({reply_len} bytes)")
                 _LOGGER.info(
-                    "ATW subtype 0x%02X %s returned an invalid reply (%d bytes); "
+                    "Optional subtype 0x%02X %s returned an invalid reply (%d bytes); "
                     "disabling 0x%02X polling for this session",
                     subtype,
                     label,
@@ -201,7 +205,7 @@ class OptionalProbeRunner:
                 )
             else:
                 _LOGGER.debug(
-                    "ATW subtype 0x%02X %s returned short/invalid reply (%d bytes)",
+                    "Optional subtype 0x%02X %s returned short/invalid reply (%d bytes)",
                     subtype,
                     label,
                     reply_len,

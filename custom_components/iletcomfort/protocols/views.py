@@ -67,6 +67,10 @@ class EntitySupport:
     possible: bool = False
     available: bool = False
     writable: bool = False
+    # Why the dialect refuses a write that the state alone rules out (e.g. the
+    # KJRH-120L weather curve); the entity raises it before sending. None when
+    # nothing in the state blocks a write.
+    read_only_reason: str | None = None
 
 
 UNSUPPORTED = EntitySupport()
@@ -92,9 +96,14 @@ class EntityCapabilities:
     c3_controls: EntitySupport = UNSUPPORTED
     zone2_curve: EntitySupport = UNSUPPORTED
     fast_dhw: EntitySupport = UNSUPPORTED
-    # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint
-    # and Zone 1 Target.
+    # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint,
+    # Zone 1 Target, Zone 1 Weather Curve, Fast DHW, TBH, Silent Mode and
+    # Silent Level (#69).
     kjrh120l_zone1: EntitySupport = UNSUPPORTED
+    # KJRH-120L Zone 1 Target and Mode writes: both send field 0x04, so both
+    # need the Zone 1 weather curve known to be off (#69). ``available`` is
+    # False and ``read_only_reason`` set while the curve is on or unknown.
+    kjrh120l_zone1_target: EntitySupport = UNSUPPORTED
     # Read-only entities fed only by the MQTT 0x04 push (#129): DHW Active and
     # Last Energy Update.
     push_operation: EntitySupport = UNSUPPORTED
@@ -316,14 +325,26 @@ def read_only_climate_view(view: ClimateView, ctx: ViewContext) -> ClimateView:
 def read_only_capabilities(
     caps: EntityCapabilities, ctx: ViewContext
 ) -> EntityCapabilities:
-    """Mark every optional entity not writable when the session refuses writes."""
+    """Mark every optional entity not writable when the session refuses writes.
+
+    A dialect's ``read_only_reason`` becomes ``PHONE_APP_READ_ONLY``, so an
+    entity that raises it gives the same text as the session refusal.
+    """
     if ctx.writes_allowed:
         return caps
     changes: dict[str, Any] = {}
     for f in fields(caps):
         value = getattr(caps, f.name)
-        if isinstance(value, EntitySupport) and value.writable:
-            changes[f.name] = replace(value, writable=False)
+        if not isinstance(value, EntitySupport):
+            continue
+        if value.writable or value.read_only_reason is not None:
+            changes[f.name] = replace(
+                value,
+                writable=False,
+                read_only_reason=(
+                    PHONE_APP_READ_ONLY if value.read_only_reason is not None else None
+                ),
+            )
     return replace(caps, **changes)
 
 

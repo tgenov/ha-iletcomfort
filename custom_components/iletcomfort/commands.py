@@ -12,11 +12,11 @@ from dataclasses import dataclass
 from typing import Literal
 
 HvacModeIntent = Literal["off", "heat", "cool", "fan_only"]
-ZoneRunModeIntent = Literal["heat", "cool"]
+ZoneRunModeIntent = Literal["heat", "cool", "auto"]
 ZoneNumber = Literal[1, 2]
 
 _VALID_HVAC_MODES = frozenset(("off", "heat", "cool", "fan_only"))
-_VALID_ZONE_RUN_MODES = frozenset(("heat", "cool"))
+_VALID_ZONE_RUN_MODES = frozenset(("heat", "cool", "auto"))
 _VALID_ZONES = frozenset((1, 2))
 
 
@@ -92,6 +92,22 @@ class SetSilentModeCommand:
 
 
 @dataclass(frozen=True)
+class SetSilentLevelCommand:
+    """Select the Silent level (KJRH-120L field 0x3b) without switching Silent on or off.
+
+    ``super_silent`` False selects Silent, True selects Super silent.
+    """
+
+    super_silent: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.super_silent, bool):
+            raise ValueError(
+                f"Silent level super_silent must be a bool, got {self.super_silent!r}"
+            )
+
+
+@dataclass(frozen=True)
 class SetEcoModeCommand:
     """Toggle ATW ECO mode (subtype 0x07)."""
 
@@ -125,6 +141,13 @@ class SetFastDhwCommand:
 
 
 @dataclass(frozen=True)
+class SetTbhCommand:
+    """Switch the tank backup heater (TBH) on or off."""
+
+    on: bool
+
+
+@dataclass(frozen=True)
 class SetZonePowerCommand:
     """Power Zone 1 or Zone 2 on or off."""
 
@@ -151,7 +174,7 @@ class SetZoneTargetCommand:
 
 @dataclass(frozen=True)
 class SetZoneRunModeCommand:
-    """Switch Zone 1 run mode (KJRH-120L Heat/Cool paired with clamped setpoint)."""
+    """Switch Zone 1 run mode (KJRH-120L Heat/Cool/Auto paired with the Zone 1 setpoint)."""
 
     zone: Literal[1]
     mode: ZoneRunModeIntent
@@ -180,10 +203,12 @@ HeatPumpCommand = (
     | SetTargetTemperatureCommand
     | SetBoostCommand
     | SetSilentModeCommand
+    | SetSilentLevelCommand
     | SetEcoModeCommand
     | SetDhwPowerCommand
     | SetDhwTargetCommand
     | SetFastDhwCommand
+    | SetTbhCommand
     | SetZonePowerCommand
     | SetZoneTargetCommand
     | SetZoneRunModeCommand
@@ -200,8 +225,10 @@ __all__ = [
     "SetFastDhwCommand",
     "SetHvacModeCommand",
     "SetPowerCommand",
+    "SetSilentLevelCommand",
     "SetSilentModeCommand",
     "SetTargetTemperatureCommand",
+    "SetTbhCommand",
     "SetZoneCurveCommand",
     "SetZonePowerCommand",
     "SetZoneRunModeCommand",
