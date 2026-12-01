@@ -20,6 +20,7 @@ import pytest
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
+    EntityCategory,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfEnergy,
@@ -30,7 +31,10 @@ from homeassistant.const import (
 )
 
 from custom_components.iletcomfort.api import decode_its_sensors, decode_its_status
-from custom_components.iletcomfort.binary_sensor import BINARY_SENSOR_DESCRIPTIONS
+from custom_components.iletcomfort.binary_sensor import (
+    BINARY_SENSOR_DESCRIPTIONS,
+    PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS,
+)
 from custom_components.iletcomfort.climate import ILetComfortClimate
 from custom_components.iletcomfort.protocols import (
     build_snapshot,
@@ -237,6 +241,13 @@ _PINNED_BINARY_SENSORS: dict[str, Any] = {
 }
 
 
+# Push-only ATW binary sensors (#129), created from ``push_operation``.
+_PINNED_PUSH_OPERATION_BINARY_SENSORS: dict[str, Any] = {
+    "dhw_active": (BinarySensorDeviceClass.RUNNING, None),
+    "heating_active": (BinarySensorDeviceClass.RUNNING, EntityCategory.DIAGNOSTIC),
+}
+
+
 def test_sensor_entity_stability_contract() -> None:
     """All existing sensor keys, device_classes, state_classes, and units stay stable."""
     actual = {
@@ -258,6 +269,15 @@ def test_binary_sensor_entity_stability_contract() -> None:
     for key, device_class in _PINNED_BINARY_SENSORS.items():
         assert key in actual, f"Pinned binary sensor key removed: {key}"
         assert actual[key] == device_class
+
+
+def test_push_operation_binary_sensor_stability_contract() -> None:
+    """Push-only binary sensor keys, device classes and categories stay stable."""
+    actual = {
+        desc.key: (desc.device_class, desc.entity_category)
+        for desc in PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS
+    }
+    assert actual == _PINNED_PUSH_OPERATION_BINARY_SENSORS
 
 
 def test_platform_unique_id_stability_contract() -> None:

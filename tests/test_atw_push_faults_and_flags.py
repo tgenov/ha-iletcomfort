@@ -6,6 +6,8 @@ captured in phone app coexistence mode during a DHW disinfection cycle.
 
 from __future__ import annotations
 
+import pytest
+
 from custom_components.iletcomfort.api import ITSSensors, decode_its_status
 from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
 from custom_components.iletcomfort.error_codes import ERROR_CODES
@@ -111,6 +113,22 @@ def test_atw_ibh_and_dhw_are_unknown_until_a_0x04_frame() -> None:
     state = _atw_state()
     assert state.ibh_running is None
     assert state.dhw_active is None
+    assert state.heating_active is None
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [(0x00, False), (0x01, True), (0x11, True), (0x04, False), (0x14, False)],
+)
+def test_0x04_heating_bit_sets_heating_active(flags: int, expected: bool) -> None:
+    """0x04 body[1] & 0x01 is the heating operation (#129, 2026-12-01).
+
+    It lags Zone-1 power at heating start, so it is not Zone-1 power; it is
+    never the compressor state (AGENTS.md "Principles", P1/P6).
+    """
+    state = _atw_state(energy=_energy(flags))
+    assert state.heating_active is expected
+    assert state.compressor_running is None
 
 
 def test_0x04_heating_with_ibh_sets_ibh_running() -> None:
@@ -136,6 +154,7 @@ def test_0x04_idle_clears_the_flags() -> None:
     state = _atw_state(energy=ENERGY_IDLE)
     assert state.ibh_running is False
     assert state.dhw_active is False
+    assert state.heating_active is False
     assert state.status.atw is not None
     assert state.status.atw.tbh_running is False
 

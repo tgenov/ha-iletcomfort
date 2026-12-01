@@ -153,6 +153,7 @@ ATW_SILENT_FULL_LEN = 7
 ATW_ENERGY_NOTIFY_SUBTYPE = 0x04
 ATW_ENERGY_NOTIFY_MIN_LEN = 11
 ATW_ENERGY_NOTIFY_FLAGS_INDEX = 1
+ATW_ENERGY_FLAG_HEATING = 0x01
 ATW_ENERGY_FLAG_DHW = 0x04
 ATW_ENERGY_FLAG_TBH = 0x08
 ATW_ENERGY_FLAG_IBH = 0x10
@@ -175,15 +176,25 @@ class AtwFeatureStatus:
     eco_timer: bool | None = None
     # MQTT 0x04 body[1] (midea-local C3EnergyBody status byte): 0x01 heating,
     # 0x02 cooling, 0x04 DHW, 0x08 TBH, 0x10 IBH. The raw byte is kept for
-    # diagnostics. The 0x01/0x02 bits are not decoded: it is not known if they
-    # show heating demand or compressor operation (#129). IBH (0x10) goes to
-    # ``ITSStatus.ibh_running``.
+    # diagnostics. 0x01 is read as "heating active" (``atw_heating_active``):
+    # on #129 it comes on minutes after Zone-1 power, with the power draw, but
+    # nothing separates the compressor from the heating mode, so it never sets
+    # ``comp_running``. 0x02 is not decoded (never seen set). IBH (0x10) goes
+    # to ``ITSStatus.ibh_running``.
     operation_flags: int | None = None
     dhw_active: bool | None = None
     tbh_running: bool | None = None  # never observed set on hardware
 
 
 _NO_ATW_FEATURES = AtwFeatureStatus()
+
+
+def atw_heating_active(features: AtwFeatureStatus) -> bool | None:
+    """Return the 0x04 heating bit (None until a 0x04 frame or after stale flags)."""
+    flags = features.operation_flags
+    if flags is None:
+        return None
+    return bool(flags & ATW_ENERGY_FLAG_HEATING)
 
 
 def atw_features(status: ITSStatus | None) -> AtwFeatureStatus:

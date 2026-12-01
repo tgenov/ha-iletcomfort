@@ -11,6 +11,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -66,6 +67,18 @@ PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS: tuple[
         device_class=BinarySensorDeviceClass.RUNNING,
         icon="mdi:water-boiler",
         is_on_fn=lambda state: state.dhw_active,
+        support_fn=lambda caps: caps.push_operation,
+    ),
+    # 0x04 bit 0x01: heating operation, not Zone-1 power and not proven to be
+    # the compressor (#129). Diagnostic only; never feeds Compressor Running
+    # or the climate entity (AGENTS.md "Principles", P1/P6).
+    ILetComfortBinarySensorDescription(
+        key="heating_active",
+        name="Heating Active",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:radiator",
+        is_on_fn=lambda state: state.heating_active,
         support_fn=lambda caps: caps.push_operation,
     ),
 )
