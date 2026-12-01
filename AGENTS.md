@@ -6,6 +6,56 @@ made** so they aren't repeated.
 
 ---
 
+## Principles: what we publish to the user
+
+The integration does what the iLetComfort app does, for users who build automations and long-term
+statistics on its entities. Use these rules when you decide whether to publish a decoded value, how
+to name it and where to use it. The detailed rules in §3–§4 apply them.
+
+**P1. An entity makes a claim, and it claims no more than the evidence shows.** Name an entity for
+what the evidence supports, not for what the value probably means. If a bit is set at the same time
+as power draw, the evidence supports "heating active", not "compressor running". `comp_running` is
+`None` on every ATW `0x01` layout for this reason.
+
+**P2. Unknown shows as unknown.** Never publish a default, a placeholder or a guess as a reading.
+A telemetry field is `None` until a decoder that carries it sets it. In HA statistics an unknown
+energy counter that reads 0 is a meter reset. Template frames are suppressed, not decoded. A dialect
+with no mapped fault field reports `error_code = None`, not `0`.
+
+**P3. Do not hide what the evidence supports.** If a value has good evidence, publish it; at a
+minimum, publish it as a diagnostic entity. If HA hides a value that the vendor layout names and
+hardware confirms, the user knows less than the app shows them.
+
+**P4. The evidence bar: a candidate meaning plus a Dollin hardware observation.** A candidate
+comes from `midea-local`, the vendor bundle or an app capture. The observation is a paired capture or
+log that matches the app, the controller, or an independent meter (for example a power meter).
+A candidate alone is not enough, and a correlation in one log with no candidate meaning is not enough.
+Record the limit of the evidence (units, cycles, conditions) next to the decode. A model with no
+evidence keeps the default behaviour; it is never given a guessed decode.
+
+**P5. Names and unique IDs are permanent.** A unique ID cannot change without breaking user
+automations and history (`tests/test_hardware_corpus.py`). When the meaning is still uncertain,
+choose the name that stays true if a stronger meaning is confirmed later. "Heating active" stays
+true if the bit turns out to be the compressor, because the compressor runs during heating.
+"Compressor running" would be false if the bit turns out to be the heating mode.
+
+**P6. A weak signal stays out of primary state.** A value that rests on one unit or on an
+inference is published as its own diagnostic entity. It does not feed derived or primary state:
+`comp_running`, the climate `hvac_action` or mode, availability, or another entity's value. It
+goes there only after it is confirmed on more than one unit or by a direct signal. In the same way,
+a push-only value does not make a polled entity depend on MQTT health.
+
+**Example (#129, `0x04` `body[1] & 0x01`):** `midea-local` names the bit "heating" (P4 candidate).
+On one Hyundai HPSI-Split, over four cycles on 2026-12-01, the bit came on 2.7–5.3 min after Zone-1
+power, at the same time as the power meter rise. It went off together with Zone-1 power (P4
+observation). This shows that the bit is not Zone-1 power and not the thermostat demand. It does not
+separate compressor operation from the heating mode. Decision (2026-12-01, not yet implemented;
+§3 still describes the bit as not decoded): a diagnostic "Heating Active"
+binary sensor (P1, P3, P5). It is push-only and gated like "DHW Active". It is unknown until a `0x04`
+frame arrives (P2). It never sets `comp_running` or `hvac_action` (P6).
+
+---
+
 ## 1. What this integration is (scope)
 
 A Home Assistant integration for **iLetComfort (ITS / BTRI) heat pumps** via the **Midea Dollin cloud**.
