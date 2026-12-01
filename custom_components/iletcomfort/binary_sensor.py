@@ -13,11 +13,10 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
-from .entity import async_add_supported, build_device_info
+from .entity import CapabilityGatedEntity, async_add_supported, build_device_info
 from .protocols import EntityCapabilities, EntitySupport, HeatPumpState
 
 
@@ -95,9 +94,7 @@ async def async_setup_entry(
     )
 
 
-class ILetComfortBinarySensor(
-    CoordinatorEntity[ILetComfortCoordinator], BinarySensorEntity,
-):
+class ILetComfortBinarySensor(CapabilityGatedEntity, BinarySensorEntity):
     """Binary sensor entity for iLetComfort heat pump."""
 
     _attr_has_entity_name = True
@@ -112,14 +109,6 @@ class ILetComfortBinarySensor(
         self.entity_description = description
         self._attr_unique_id = f"{coordinator.appliance_code}_{description.key}"
         self._attr_device_info = build_device_info(coordinator)
-
-    @property
-    def available(self) -> bool:
-        support_fn = self.entity_description.support_fn
-        return super().available and (
-            support_fn is None
-            or support_fn(self.coordinator.entity_capabilities).available
-        )
 
     @property
     def is_on(self) -> bool | None:
