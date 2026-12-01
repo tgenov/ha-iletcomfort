@@ -6,9 +6,8 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -64,9 +63,13 @@ from .health import (
     Latched,
     MergeSnapshot,
 )
-from .mqtt import ILetComfortPushClient
-from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
 from .probe_runner import OptionalProbeRunner
+from .push_supervisor import (
+    PRIMARY_PUSH_RETRY_SECONDS as PRIMARY_PUSH_RETRY_SECONDS,
+    PUSH_OUTAGE_GRACE_SECONDS as PUSH_OUTAGE_GRACE_SECONDS,
+    PUSH_START_REPAIR_ID as PUSH_START_REPAIR_ID,
+    PrimaryPushSupervisor,
+)
 from .protocols import (
     ClimateView,
     EntityCapabilities,
@@ -90,17 +93,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Wait between two HA-primary push starts after a failure (#313): the same
-# hourly retry as a failed certificate rotation.
-PRIMARY_PUSH_RETRY_SECONDS = CERT_RENEW_RETRY.total_seconds()
-# HA-primary mode with push (#315): how long the MQTT link may be down before
-# the push-only entities go unavailable. Reconnects of about 2 s (rc=7, seen
-# on #129) must not flap them.
-PUSH_OUTAGE_GRACE_SECONDS = 60
-
 OFFLINE_REPAIR_ID = "device_offline_{entry_id}"
-# HA-primary MQTT push could not start; polling continues (#316).
-PUSH_START_REPAIR_ID = "push_start_failed_{entry_id}"
 
 
 class _ClientFileTokenStore:
@@ -164,25 +157,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             and not self._phone_app
             and bool(entry.options.get(CONF_HA_PRIMARY_PUSH, DEFAULT_HA_PRIMARY_PUSH))
         )
-        self._push_client: ILetComfortPushClient | None = None
-        # After a failed start in HA-primary mode, polling continues and push
-        # is tried again at most once an hour (on the next poll after that),
-        # never on every poll. A dialect change starts a new attempt at once.
-        self._primary_push_failed_adapter: object | None = None
-        self._primary_push_retry_at: float | None = None
-        self._primary_push_retry_wall: datetime | None = None
-        self._primary_push_warned = False
-        # Last push start failure, for diagnostics only (#316): the error class
-        # and the vendor code. Never the message (it can carry a token).
-        self._push_start_error: dict[str, Any] | None = None
-        self._push_repair_active = False
-        # Monotonic time of the last live push frame (#316); a retained 0x04
-        # broker replay does not count. Diagnostics only.
-        self._last_live_push_at: float | None = None
-        self._push_sync_task: asyncio.Task[None] | None = None
-        # Set on unload (async_stop_push): no poll that ends later can start
-        # push again.
-        self._push_closed = False
         # Cloud metadata for this appliance (applianceType, modelNumber, sn8, …),
         # cached for model selection and diagnostics. Failed/incomplete lookups
         # are retried until the model code is available. See
@@ -216,12 +190,18 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             entry.options.get(CONF_C3_BASIC_CONTROL, DEFAULT_C3_BASIC_CONTROL)
         )
         self._push_status_watchdog: Callable[[], None] | None = None
-        # HA-primary push link (#315): the grace timer for an outage (the
-        # health machine owns the outage state, #347), and the token of the
-        # current client's link callbacks (a late callback from an older
-        # client is dropped).
-        self._push_outage_timer: Callable[[], None] | None = None
-        self._push_link_token: object | None = None
+        # The MQTT push client, its retry, Repair, outage grace and link
+        # token (#348). The frame handlers stay here.
+        self.push_supervisor = PrimaryPushSupervisor(
+            self,
+            phone_app=self._phone_app,
+            primary_push_requested=self._primary_push_requested,
+            region=region,
+            apply_transition=self._apply_transition,
+            on_status=self._apply_push_status,
+            on_energy=self._apply_push_energy,
+            get_certificate=self._async_get_push_certificate,
+        )
         # entity_capabilities cache: (data, sn8, view context, result).
         self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
         # Centralized runtime probe / capability state (#171), and the runner
@@ -250,7 +230,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
     @property
     def push_live(self) -> bool:
         """False while requested HA-primary push data cannot arrive (#315, #345)."""
-        return self._push_data_live
+        return self.push_supervisor.push_live
 
     @property
     def push_outage_exceeded(self) -> bool:
@@ -260,10 +240,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         stay unknown (``MergeSnapshot.energy_flags_stale``) until the next
         live 0x04 frame. The health machine owns it (#347).
         """
-        return self.health_machine.push_outage_exceeded
-
-    @property
-    def _push_outage_exceeded(self) -> bool:
         return self.health_machine.push_outage_exceeded
 
     @property
@@ -404,91 +380,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             # it (#312). "Requested", not "running": while sn8 is unknown the
             # push-only entities must stay possible (see ViewContext).
             receives_push=self._push_requested,
-            push_live=self._push_data_live,
+            push_live=self.push_supervisor.push_live,
         )
-
-    @property
-    def _push_data_live(self) -> bool:
-        """False while requested HA-primary push data cannot arrive (#315).
-
-        True in phone app mode (an MQTT outage there makes every entity
-        unavailable) and when HA-primary push is not requested.
-        """
-        if self._phone_app or not self._primary_push_requested:
-            return True
-        return self._push_link_up or self.health_machine.push_data_live
-
-    @property
-    def _push_link_up(self) -> bool:
-        """The push client runs and its MQTT link is connected."""
-        return (
-            self._push_client is not None
-            and self.health_snapshot.mqtt_transport_connected is True
-        )
-
-    def _track_push_link(self) -> None:
-        """Follow the HA-primary push link with a grace period (#315).
-
-        Link down (or push not running): start a timer of
-        ``PUSH_OUTAGE_GRACE_SECONDS``; only when it ends with the link still
-        down do the push-only entities go unavailable. Link up: cancel the
-        timer. After an outage that outlasted the timer, the 0x04 status
-        flags read unknown until the next 0x04 frame, because they may have
-        changed while the link was down.
-
-        The coordinator owns only the timer; the health machine owns the
-        outage and the stale flags (#347): ``on_link_outage_exceeded``,
-        ``on_link_restored`` and ``on_link_outage_cleared``.
-        """
-        if (
-            self._phone_app
-            or self._push_closed
-            or not self._primary_push_applies()
-        ):
-            # Arm the outage only where push is wanted for the current dialect
-            # (``_primary_push_applies``: requested and allowed). Not
-            # ``_push_wanted``: that is also False during the hourly retry
-            # after a failed start, which is the outage this must catch.
-            self._cancel_push_outage_timer()
-            self._apply_transition(self.health_machine.on_link_outage_cleared())
-            return
-        if self._push_link_up:
-            self._cancel_push_outage_timer()
-            self._apply_transition(
-                self.health_machine.on_link_restored(
-                    sn8=self.sn8, cached_state=self.data
-                )
-            )
-            return
-        if (
-            self.health_machine.push_outage_exceeded
-            or self._push_outage_timer is not None
-        ):
-            return
-        self._push_outage_timer = async_call_later(
-            self.hass,
-            PUSH_OUTAGE_GRACE_SECONDS,
-            HassJob(
-                self._on_push_outage_grace_ended,
-                "iLetComfort MQTT push outage grace",
-                cancel_on_shutdown=True,
-                job_type=HassJobType.Callback,
-            ),
-        )
-
-    def _cancel_push_outage_timer(self) -> None:
-        if self._push_outage_timer is not None:
-            self._push_outage_timer()
-            self._push_outage_timer = None
-
-    @callback
-    def _on_push_outage_grace_ended(self, _now: Any) -> None:
-        """The grace period ended: still down means the push data is unavailable."""
-        self._push_outage_timer = None
-        if self._push_link_up or self._push_closed:
-            return
-        self._apply_transition(self.health_machine.on_link_outage_exceeded())
-        self.async_update_listeners()
 
     @property
     def entity_capabilities(self) -> EntityCapabilities:
@@ -836,7 +729,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # HA-primary push to match (#313). No-op unless the owner enabled it.
         self.schedule_push_sync()
         # A push that is requested but not up starts the outage grace (#315).
-        self._track_push_link()
+        self.push_supervisor.track_link()
         return transition.state
 
     async def _async_login(self) -> None:
@@ -1014,304 +907,32 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
     @property
     def _push_requested(self) -> bool:
         """Return whether the owner's options ask for MQTT push (any dialect)."""
-        return self._phone_app or self._primary_push_requested
-
-    def _push_wanted(self) -> bool:
-        """Return whether the push listener should run now.
-
-        Phone app mode always listens. HA-primary mode listens only when the
-        owner enabled it and the selected dialect allows push next to polling
-        (``supports_primary_push``); while ``sn8`` is unknown the STANDARD
-        default does not allow it, so push waits until the dialect settles.
-        """
-        if self._push_closed:
-            return False
-        if self._phone_app:
-            return True
-        if not self._primary_push_requested:
-            return False
-        adapter = get_adapter(self.sn8)
-        if not adapter.supports_primary_push:
-            return False
-        return not (
-            self._primary_push_failed_adapter is adapter
-            and self._primary_push_retry_at is not None
-            and time.monotonic() < self._primary_push_retry_at
-        )
-
-    def _primary_push_applies(self) -> bool:
-        """Return True when HA-primary push is requested and the dialect allows it."""
-        return (
-            self._primary_push_requested
-            and get_adapter(self.sn8).supports_primary_push
-        )
-
-    def _raise_push_repair(self) -> None:
-        """Create the push Repair issue once per failure streak (#316)."""
-        if self._push_repair_active:
-            return
-        self._push_repair_active = True
-        ir.async_create_issue(
-            self.hass,
-            DOMAIN,
-            PUSH_START_REPAIR_ID.format(entry_id=self.entry.entry_id),
-            is_fixable=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key="push_start_failed",
-            translation_placeholders={
-                "appliance_code": mask_identifier(self.appliance_code),
-            },
-        )
-
-    def _push_certificate_expired(self) -> bool:
-        """Return True when the live MQTT certificate is past its expiry."""
-        expires = getattr(self._push_client, "certificate_expires_at", None)
-        return isinstance(expires, datetime) and expires <= dt_util.utcnow()
-
-    @callback
-    def _on_push_renewal_failed(self) -> None:
-        """A certificate renewal failed (#316).
-
-        Diagnostics show it in every mode. In HA-primary mode an expired
-        certificate means push has stopped until a renewal works, so the push
-        Repair issue is raised. Phone app mode has its own unavailable state
-        and gets no Repair.
-        """
-        if self._phone_app or self._push_client is None:
-            return
-        if self._push_certificate_expired():
-            self._raise_push_repair()
-
-    def _clear_push_start_repair(self) -> None:
-        """Remove the push-start Repair issue and the stored failure (#316)."""
-        self._push_start_error = None
-        self._primary_push_retry_wall = None
-        self._push_repair_active = False
-        ir.async_delete_issue(
-            self.hass, DOMAIN, PUSH_START_REPAIR_ID.format(entry_id=self.entry.entry_id)
-        )
+        return self.push_supervisor.requested
 
     def push_diagnostics(self) -> dict[str, Any]:
         """MQTT push health for diagnostics (#316). No token, key or serial."""
-        health = self.health_machine.health
-        last_push = self._last_live_push_at
-        client = self._push_client
-        expires = getattr(client, "certificate_expires_at", None) if client else None
-        renewal_error = getattr(client, "last_renewal_error", None) if client else None
-        renewal_failed_at = (
-            getattr(client, "last_renewal_failed_at", None) if client else None
-        )
-        retry_pending = (
-            client is None
-            and self._primary_push_retry_wall is not None
-            and self._primary_push_retry_at is not None
-            and self._primary_push_failed_adapter is get_adapter(self.sn8)
-        )
-        return {
-            "requested": self._push_requested,
-            "wanted": self._push_wanted(),
-            "running": client is not None,
-            "mqtt_transport_connected": health.mqtt_transport_connected,
-            "mqtt_status_fresh": health.mqtt_status_fresh,
-            "seconds_since_last_push": (
-                round(time.monotonic() - last_push, 1) if last_push is not None else None
-            ),
-            "certificate_expires_at": (
-                expires.isoformat() if isinstance(expires, datetime) else None
-            ),
-            "last_start_error": (
-                dict(self._push_start_error) if self._push_start_error else None
-            ),
-            "next_start_retry_at": (
-                self._primary_push_retry_wall.isoformat()
-                if retry_pending and self._primary_push_retry_wall is not None
-                else None
-            ),
-            # True when the hourly retry time has passed, so the next poll
-            # tries again. False with no pending retry (e.g. a dialect change).
-            "retry_due": bool(
-                retry_pending
-                and self._primary_push_retry_at is not None
-                and time.monotonic() >= self._primary_push_retry_at
-            ),
-            "last_renewal_error": (
-                dict(renewal_error) if isinstance(renewal_error, dict) else None
-            ),
-            "last_renewal_failed_at": (
-                renewal_failed_at.isoformat()
-                if isinstance(renewal_failed_at, datetime)
-                else None
-            ),
-        }
+        return self.push_supervisor.diagnostics()
 
     async def async_sync_push(self) -> None:
         """Start or stop the MQTT push listener to match the mode and dialect."""
-        if self._push_closed:
-            return
-        if not self._phone_app and not self._primary_push_applies():
-            # Toggle off, or a dialect without HA-primary push: a Repair from
-            # an earlier failure (also from an earlier run) no longer applies.
-            self._clear_push_start_repair()
-        if self._push_wanted():
-            await self.async_start_push()
-        elif self._push_client is not None and not self._phone_app:
-            await self._async_stop_push_client()
+        await self.push_supervisor.async_sync()
 
     @callback
     def schedule_push_sync(self) -> None:
-        """Start or stop HA-primary push in the background after a poll (#313).
-
-        The dialect can settle or change on any poll (``sn8`` from metadata).
-        Push start mints a certificate over the network, so it runs as an
-        entry background task and never delays the poll.
-        """
-        if self._push_closed or not self._primary_push_requested:
-            return
-        if self._push_repair_active and not self._primary_push_applies():
-            # The dialect changed away from one with HA-primary push (#316).
-            self._clear_push_start_repair()
-        running = self._push_client is not None
-        if self._push_wanted() == running:
-            return
-        if self._push_sync_task is not None and not self._push_sync_task.done():
-            return
-        self._push_sync_task = self.entry.async_create_background_task(
-            self.hass, self.async_sync_push(), "iletcomfort MQTT push sync"
-        )
+        """Start or stop HA-primary push in the background after a poll (#313)."""
+        self.push_supervisor.schedule_sync()
 
     async def async_start_push(self) -> None:
-        """Start the MQTT push listener when the mode and dialect want it.
-
-        Phone-app coexistence disables account polling before connecting; if
-        push cannot start, entities are marked unavailable rather than
-        silently restarting the login war. In HA-primary mode (#312) polling
-        continues, and after a failed start push is tried again at most once
-        an hour. A cancelled start (unload) keeps the client, so
-        ``async_stop_push`` stops it.
-        """
-        if not self._push_wanted() or self._push_client is not None:
-            return
-        if self._phone_app:
-            self.update_interval = None
-        token = object()
-        self._push_link_token = token
-        self._push_client = ILetComfortPushClient(
-            self.hass,
-            self.client,
-            region=self._region,
-            appliance_code=self.appliance_code,
-            on_status=partial(self._push_status_threadsafe, token=token),
-            on_energy=partial(self._push_energy_threadsafe, token=token),
-            on_connected_change=partial(self._push_connected_threadsafe, token=token),
-            get_certificate=self._async_get_push_certificate,
-            on_renewal_failed=self._on_push_renewal_failed,
-        )
-        try:
-            await self._push_client.async_start()
-        except Exception as err:  # noqa: BLE001 — push is best-effort
-            self._push_start_error = error_summary(err)
-            if self._phone_app:
-                _LOGGER.warning(
-                    "MQTT push failed to start; phone app mode remains read-only "
-                    "and unavailable: %s",
-                    err,
-                )
-            else:
-                self._record_primary_push_failure(err)
-            self._push_client = None
-            self._push_link_token = None
-            self._apply_transition(self.health_machine.on_push_start_failed())
-            self._track_push_link()
-        else:
-            self._primary_push_failed_adapter = None
-            self._primary_push_retry_at = None
-            self._primary_push_warned = False
-            self._clear_push_start_repair()
-
-    def _record_primary_push_failure(self, err: Exception) -> None:
-        """Wait an hour before the next HA-primary push start; warn one time."""
-        self._primary_push_failed_adapter = get_adapter(self.sn8)
-        self._primary_push_retry_at = time.monotonic() + PRIMARY_PUSH_RETRY_SECONDS
-        self._primary_push_retry_wall = dt_util.utcnow() + timedelta(
-            seconds=PRIMARY_PUSH_RETRY_SECONDS
-        )
-        self._raise_push_repair()
-        if self._primary_push_warned:
-            _LOGGER.debug("MQTT push failed to start again; next try in 1 hour: %s", err)
-            return
-        self._primary_push_warned = True
-        _LOGGER.warning(
-            "MQTT push failed to start; polling continues without push and push "
-            "is tried again at most once an hour: %s",
-            err,
-        )
+        """Start the MQTT push listener when the mode and dialect want it."""
+        await self.push_supervisor.async_start()
 
     async def _async_get_push_certificate(self) -> AppCert:
         """Mint a push certificate, re-authenticating only when required."""
         return await self.session.async_mint_mqtt_certificate()
 
     async def async_stop_push(self) -> None:
-        """Stop push for good on unload: no later poll can start it again.
-
-        A push start that is still running (the background sync task) is
-        cancelled and awaited first, so a transport that its executor
-        finishes is retired and no client stays behind.
-        """
-        self._push_closed = True
-        self._cancel_push_outage_timer()
-        task = self._push_sync_task
-        self._push_sync_task = None
-        if task is not None and not task.done():
-            task.cancel()
-            await asyncio.wait([task])
-        await self._async_stop_push_client()
-
-    async def _async_stop_push_client(self) -> None:
-        """Stop the MQTT push listener, if running."""
-        self._apply_transition(self.health_machine.on_push_stopped(), publish=False)
-        if self._push_client is None:
-            return
-        self._push_link_token = None
-        try:
-            await self._push_client.async_stop()
-        finally:
-            self._push_client = None
-            self._track_push_link()
-
-    def _push_status_threadsafe(
-        self, status: ITSStatus, token: object | None = None
-    ) -> None:
-        """Marshal a status push from paho's thread onto the event loop."""
-        self.hass.loop.call_soon_threadsafe(self._apply_push_status, status, token)
-
-    def _push_energy_threadsafe(
-        self, energy_body: bytes, retain: bool = False, token: object | None = None
-    ) -> None:
-        """Marshal a subtype-0x04 energy push from paho's thread onto the event loop."""
-        self.hass.loop.call_soon_threadsafe(
-            self._apply_push_energy, energy_body, retain, token
-        )
-
-    def _push_frame_is_current(self, token: object | None, kind: str) -> bool:
-        """Return False for a frame that must be dropped (#346).
-
-        A frame that paho queued before a stop (unload, reload, dialect change
-        or client restart) can run on the loop after it. Drop every frame after
-        ``async_stop_push``, and a frame whose client ``token`` is not the
-        current client's. None is accepted (callers that are not a push
-        client), like ``_apply_push_connected``.
-        """
-        if self._push_closed or (
-            token is not None and token is not self._push_link_token
-        ):
-            _LOGGER.debug("Ignoring an MQTT %s frame from a stopped push client", kind)
-            return False
-        return True
-
-    def _push_connected_threadsafe(
-        self, connected: bool, token: object | None = None
-    ) -> None:
-        self.hass.loop.call_soon_threadsafe(self._apply_push_connected, connected, token)
+        """Stop push for good on unload: no later poll can start it again."""
+        await self.push_supervisor.async_stop()
 
     def _apply_push_energy(
         self, energy_body: bytes, retain: bool = False, token: object | None = None
@@ -1322,10 +943,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         its values are applied, but it does not set the receive time. A frame
         from a stopped client is dropped (#346).
         """
-        if not self._push_frame_is_current(token, "energy"):
+        if not self.push_supervisor.accept_frame(token, "energy", live=not retain):
             return
-        if not retain:
-            self._last_live_push_at = time.monotonic()
         transition = self.health_machine.on_push_energy(
             energy_body,
             sn8=self.sn8,
@@ -1343,9 +962,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         A frame from a stopped client is dropped (#346).
         """
-        if not self._push_frame_is_current(token, "status"):
+        if not self.push_supervisor.accept_frame(token, "status", live=True):
             return
-        self._last_live_push_at = time.monotonic()
         transition, decoded_status = self.health_machine.on_push_status(
             status,
             sn8=self.sn8,
@@ -1397,34 +1015,5 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self._apply_transition(transition)
 
     def _apply_push_connected(self, connected: bool, token: object | None = None) -> None:
-        """Expose transport and device-status freshness without account polling.
-
-        ``token`` identifies the client that sent the event; an event from an
-        older (stopped) client is dropped (#315). None is accepted (callers
-        that are not a push client).
-        """
-        if token is not None and token is not self._push_link_token:
-            _LOGGER.debug("Ignoring an MQTT link event from a stopped push client")
-            return
-        transition = self.health_machine.on_push_connected(
-            connected,
-            sn8=self.sn8,
-            cached_state=self.data,
-            last_update_success=self.last_update_success,
-        )
-        self._apply_transition(transition)
-        if not self._phone_app:
-            # Only the push-only entities follow the link in HA-primary mode,
-            # after a grace period (#315): let them re-check their availability.
-            self._track_push_link()
-            self.async_update_listeners()
-        if self._phone_app or self._push_client is None:
-            return
-        if connected:
-            # Push runs again: a Repair from a failed start or renewal is done.
-            if self._push_repair_active:
-                self._clear_push_start_repair()
-        elif self._push_certificate_expired() and getattr(
-            self._push_client, "last_renewal_error", None
-        ):
-            self._raise_push_repair()
+        """Apply an MQTT link event (the push supervisor checks its token, #315)."""
+        self.push_supervisor.on_link(connected, token)

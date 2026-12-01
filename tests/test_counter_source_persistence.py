@@ -37,6 +37,7 @@ from custom_components.iletcomfort.const import (
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.health import Latched
 from custom_components.iletcomfort.protocols import HeatPumpState, get_adapter
+from tests.push_helpers import start_fake_push
 
 ATW_SN8 = "171H120F"
 APPLIANCE_CODE = "APPL1"
@@ -402,12 +403,12 @@ async def test_a_stored_push_shows_no_counters_while_push_cannot_run(
     until push runs. The "MQTT push is not running" Repair shows why.
     """
     coordinator, _, _ = _coordinator(hass, NORDIS, stored=_record("push", True))
-    assert coordinator._push_client is None  # push is not running
+    assert not coordinator.push_supervisor.running  # push is not running
     seen = [_counters(await _refresh(coordinator)) for _ in range(3)]
     assert seen == [(None, None)] * 3
 
     # Push runs: the link connects and the replay on subscribe arrives.
-    coordinator._push_client = MagicMock()
+    await start_fake_push(coordinator)
     coordinator._apply_push_connected(True)
     _retained(coordinator, 7000, 30000)
     assert _counters(coordinator.data) == (7000, 30000)
