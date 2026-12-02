@@ -661,14 +661,25 @@ def apply_atw_energy_notify(
     )
 
     outdoor = _atw_unit_s8(body[10])
-    if apply_outdoor and sensors is not None and outdoor is not None:
-        sensors = dataclasses.replace(sensors, t4_temp=outdoor)
+    sensor_updates: dict[str, Any] = {}
+    if apply_outdoor and sensors is not None:
+        if outdoor is not None:
+            sensor_updates["t4_temp"] = outdoor
+        # body[156] = voltage0 (T_0000_C3_171H120F_2023062601.lua L4363;
+        # observed 232-240 V on #129 Hyundai HPSI-Split).
+        if len(body) > _ENERGY_VOLTAGE_INDEX:
+            voltage = body[_ENERGY_VOLTAGE_INDEX]
+            if 0 < voltage < 0xFF:
+                sensor_updates["odu_voltage"] = voltage
+    if sensor_updates and sensors is not None:
+        sensors = dataclasses.replace(sensors, **sensor_updates)
 
     return status, sensors
 
 
 _ENERGY_COUNTER_SLICES = (slice(2, 6), slice(6, 10))
 _ENERGY_OUTDOOR_INDEX = 10
+_ENERGY_VOLTAGE_INDEX = 156
 
 
 def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
@@ -699,6 +710,12 @@ def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
             merged[counter] = previous[counter]
     if _atw_unit_s8(new[_ENERGY_OUTDOOR_INDEX]) is None:
         merged[_ENERGY_OUTDOOR_INDEX] = previous[_ENERGY_OUTDOOR_INDEX]
+    if (
+        len(new) > _ENERGY_VOLTAGE_INDEX
+        and len(previous) > _ENERGY_VOLTAGE_INDEX
+        and new[_ENERGY_VOLTAGE_INDEX] in (0, 0xFF)
+    ):
+        merged[_ENERGY_VOLTAGE_INDEX] = previous[_ENERGY_VOLTAGE_INDEX]
     return bytes(merged)
 
 

@@ -179,8 +179,9 @@ user to do hard work — re-read the whole thread and check the new signal again
   as the frame before. All five arrived between xx:00 and xx:02, but not every hour (no frame at
   09:00, 12:00 or 15:00). A counter increase or a t4 change did not cause a frame. The longest gap
   between frames was 62.5 min. Two frames 3 s apart (14:01:05 and 14:01:08) had the same counters,
-  t4 and flags, but are not duplicates: they differ at `body[156]`. That byte is not decoded. It
-  changes in almost every frame (232–240 on #129); mains voltage is a guess, not confirmed.
+  t4 and flags, but are not duplicates: they differ at `body[156]`. `T_0000_C3_171H120F_2023062601.lua`
+  (L4363) confirms `body[156]` is `voltage0` (232–240 V mains voltage on #129), decoded onto
+  `sensors.odu_voltage` (skipping `0`/`0xFF` sentinels and keeping live `0x10` voltage when fresher).
   `0x04` change notifications are **best-effort**: in a 5.5 h #129 log (2026-12-02, v0.46.0, zero
   MQTT disconnects or errors), the unit/cloud dropped both `0x11 → 0x01` (IBH off) and `0x01 → 0x00`
   (heating off) for 55 min (15m 22s after polled Zone-1 power went off and house power fell to
