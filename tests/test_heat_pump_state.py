@@ -184,7 +184,7 @@ def test_atw_0x10_telemetry_routes_to_domain_properties() -> None:
 
     assert state.exv_opening == 480
     assert state.high_pressure == 1220
-    assert state.low_pressure is None  # 0x10 does not carry it
+    assert state.low_pressure == 2100
     assert state.water_flow_m3h == 0.61
     assert state.dc_bus_voltage == 320
     assert state.dc_current == 0

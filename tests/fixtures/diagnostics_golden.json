@@ -4080,7 +4080,7 @@
    "name": "**REDACTED**"
   },
   "status": {
-   "pump_outdoor": false,
+   "pump_outdoor": true,
    "pump_system": true,
    "mode": 1,
    "mode_name": "Heat",
@@ -4119,7 +4119,7 @@
    "vacation_end_day": 0,
    "exv_drg": 96,
    "pressure_h": 1890,
-   "pressure_l": null,
+   "pressure_l": 2100,
    "comp_frq": 29,
    "total_kwh": 1517,
    "total_thermal_kwh": 7759,
@@ -8692,7 +8692,7 @@
    "name": "**REDACTED**"
   },
   "status": {
-   "pump_outdoor": false,
+   "pump_outdoor": true,
    "pump_system": true,
    "mode": 1,
    "mode_name": "Heat",
@@ -8731,7 +8731,7 @@
    "vacation_end_day": 0,
    "exv_drg": 480,
    "pressure_h": 1220,
-   "pressure_l": null,
+   "pressure_l": 2100,
    "comp_frq": 0,
    "total_kwh": 6463,
    "total_thermal_kwh": 24312,
