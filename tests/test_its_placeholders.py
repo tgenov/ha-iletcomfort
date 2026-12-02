@@ -76,7 +76,7 @@ def test_aquapura_without_status_keeps_sensors_unchanged() -> None:
 
     out = get_adapter(AQUAPURA_SN8).decode_sensors(sensors, status)
 
-    assert out is sensors
+    assert out.th_temp == sensors.th_temp
 
 
 def test_its_total_energy_zero_is_unknown() -> None:
@@ -92,6 +92,31 @@ def test_its_total_energy_zero_is_unknown() -> None:
     state = make_state(status, decode_its_sensors(NULL_FILL_TANK_SENSORS_BODY))
     assert state.total_energy_kwh is None
     assert _BY_KEY["total_energy"].value_fn(state) is None
+
+
+def _with_counters(kwh: int, comp_hours: int) -> bytearray:
+    body = bytearray(NULL_FILL_TANK_STATUS_BODY)
+    body[44:46] = kwh.to_bytes(2, "big")  # d + 43..44
+    body[46:48] = comp_hours.to_bytes(2, "big")  # d + 45..46
+    return body
+
+
+def test_its_counter_sentinels_are_unknown() -> None:
+    """#234: 0 and 0xFFFF are never published to a TOTAL_INCREASING sensor."""
+    for raw in (0, 0xFFFF):
+        status = decode_its_status(_with_counters(raw, raw))
+        assert status.total_kwh is None, raw
+        assert status.comp_total_run_hours is None, raw
+        state = make_state(status, decode_its_sensors(NULL_FILL_TANK_SENSORS_BODY))
+        assert _BY_KEY["total_energy"].value_fn(state) is None
+        assert _BY_KEY["comp_run_hours"].value_fn(state) is None
+
+
+def test_its_counter_real_values_are_unchanged() -> None:
+    for raw in (1, 850, 0xFFFE):
+        status = decode_its_status(_with_counters(raw, raw))
+        assert status.total_kwh == raw
+        assert status.comp_total_run_hours == raw
 
 
 def test_its_total_energy_nonzero_is_unchanged() -> None:

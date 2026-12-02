@@ -9,8 +9,10 @@ C3BasicBody layout (see ``c3_basic.py``):
   byte[8]  DHW setpoint in °C (direct value).
   byte[22] DHW tank current temp in °C (direct value, routed to th_temp);
            unavailable when byte[2] lacks the 0x04 DHW capability (#138).
-  byte[23] error_code (byte[24] is a flags byte, see c3_basic.py; byte[24..]
-           are not an error code).
+  byte[23] error_code, decoded only when the frame matches the C3 basic
+           layout (#129: 0x45 = 69 = panel E8 on a Hyundai HPSI-Split, then
+           0x00 five minutes later). byte[24] is a flags byte, see c3_basic.py;
+           byte[24..] are not an error code.
 
 ``comp_running`` / ``comp_frq`` / cumulative counters / pressures are None in
 0x01 and overlaid from subtype 0x10 / 0x0A / MQTT 0x04 when supported.
@@ -29,6 +31,7 @@ from ..api import (
     STATUS_MODE_HEAT,
     STATUS_MODE_OFF,
     ITSSensors,
+    valid_u16_counter,
     ITSStatus,
 )
 from ..c3_basic import (
@@ -60,7 +63,8 @@ from ..commands import (
     SetZoneTargetCommand,
 )
 from .kjrh120l import zone1_run_mode_setpoint
-from .probes import OptionalProbe
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .standard import default_climate_temp_bounds
@@ -110,19 +114,6 @@ _ATW_PLACEHOLDER_SENSORS_BODY = (
     + b"\x00"
     + b"\x03\x1e\x00\x00\x00\x00" * 6
 )
-_ATW_PLACEHOLDER_SENSOR_FIELDS = {
-    "tf_temp": None,
-    "tp_temp": None,
-    "t3_temp": None,
-    "t4_temp": None,
-    "t2_temp": None,
-    "t2b_temp": None,
-    "twin_temp": None,
-    "twout_temp": None,
-    "t1_temp": None,
-    "odu_current": None,
-    "odu_voltage": None,
-}
 _ATW_TEMPLATE_GROUP_LEN = 6
 _ATW_TEMPLATE_MIN_GROUPS = 6
 _ATW_ACTIVE_SCHEDULE_LEN = 2 + _ATW_TEMPLATE_MIN_GROUPS * _ATW_TEMPLATE_GROUP_LEN
@@ -139,6 +130,13 @@ ATW_UNIT_PARAMS_MIN_LEN = 65
 ATW_UNIT_PARAMS_ENERGY_MIN_LEN = 71
 ATW_UNIT_PARAMS_THERMAL_ENERGY_MIN_LEN = 75
 _ATW_UNIT_SENSOR_DISCONNECTED = 0x7F
+# The 0x10 reply (about 200 bytes) has string blocks from body[96]: '-'
+# padding at 96..159 on #118 and the unit serial in ASCII at 160..191 (the
+# sn8 at 169..176). No decoded field is at or after body[96] (the last one is
+# the thermal counter at 71..74). mask_atw_unit_params_serial sets body[96:]
+# to zero before the frame is stored, and the log text and errors show only
+# the masked form, so the serial never reaches diagnostics or logs.
+ATW_UNIT_PARAMS_MASK_START = 96
 
 # ATW subtype 0x0A ("HMI parameters") compressor run hours (issues #120 / #139)
 ATW_HMI_PARAMS_SUBTYPE = 0x0A
@@ -154,12 +152,19 @@ ATW_SILENT_FULL_LEN = 7
 # ATW MQTT unsolicited subtype 0x04 ("C3EnergyBody", issue #129)
 ATW_ENERGY_NOTIFY_SUBTYPE = 0x04
 ATW_ENERGY_NOTIFY_MIN_LEN = 11
+ATW_ENERGY_NOTIFY_FLAGS_INDEX = 1
+ATW_ENERGY_FLAG_HEATING = 0x01
+ATW_ENERGY_FLAG_DHW = 0x04
+ATW_ENERGY_FLAG_TBH = 0x08
+ATW_ENERGY_FLAG_IBH = 0x10
 
 
 @dataclasses.dataclass(frozen=True)
 class AtwFeatureStatus:
-    """ATW Silent / ECO state from subtypes 0x05 and 0x07 (``ITSStatus.atw``, #139/#188).
+    """ATW feature state (``ITSStatus.atw``).
 
+    Silent / ECO come from subtypes 0x05 and 0x07 (#139/#188). The operation
+    flags come from the MQTT 0x04 push ``body[1]`` (``C3EnergyBody``, #129).
     ``None`` means no frame reported the field. ``ITSStatus.atw`` is ``None``
     while every field is ``None``.
     """
@@ -169,9 +174,27 @@ class AtwFeatureStatus:
     silent_super_selected: bool | None = None  # raw bit 3 (retained even when OFF)
     eco_mode: bool | None = None
     eco_timer: bool | None = None
+    # MQTT 0x04 body[1] (midea-local C3EnergyBody status byte): 0x01 heating,
+    # 0x02 cooling, 0x04 DHW, 0x08 TBH, 0x10 IBH. The raw byte is kept for
+    # diagnostics. 0x01 is read as "heating active" (``atw_heating_active``):
+    # on #129 it comes on minutes after Zone-1 power, with the power draw, but
+    # nothing separates the compressor from the heating mode, so it never sets
+    # ``comp_running``. 0x02 is not decoded (never seen set). IBH (0x10) goes
+    # to ``ITSStatus.ibh_running``.
+    operation_flags: int | None = None
+    dhw_active: bool | None = None
+    tbh_running: bool | None = None  # never observed set on hardware
 
 
 _NO_ATW_FEATURES = AtwFeatureStatus()
+
+
+def atw_heating_active(features: AtwFeatureStatus) -> bool | None:
+    """Return the 0x04 heating bit (None until a 0x04 frame or after stale flags)."""
+    flags = features.operation_flags
+    if flags is None:
+        return None
+    return bool(flags & ATW_ENERGY_FLAG_HEATING)
 
 
 def atw_features(status: ITSStatus | None) -> AtwFeatureStatus:
@@ -215,6 +238,9 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
     # ATW subtype 0x01 never carries cumulative energy, compressor run hours,
     # compressor frequency, EXV or refrigerant pressures: they keep the
     # ITSStatus default None until 0x10 / 0x0A / MQTT 0x04 overlay them.
+    # Only the MQTT 0x04 push carries an IBH signal on ATW (#129): unknown
+    # until one arrives, never False.
+    status.ibh_running = None
     body_len = len(body)
 
     if body_len <= ATW_DHW_TANK_TEMP_INDEX:
@@ -229,14 +255,27 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
 
     basic = decode_c3_basic(body)
     status.c3_basic = basic
+    if basic is not None:
+        # body[23] is the C3 basic error code (midea-local C3BasicBody). It
+        # is 0 in every corpus capture; #129 shows 69 (E8) set, then cleared.
+        # Without a C3 basic match there is no evidence for body[23].
+        status.error_code = basic.error_code
     # A C3 basic unit without DHW (cap_dhw False) still fills body[22] with a
-    # non-reading (#138: 0xf1 = 241 °C; #47/#123/#139: constant 0x19), so the
+    # non-reading (#138: 0xf1 = -15 °C; #47/#123/#139: constant 0x19), so the
     # tank is unavailable. Without a C3 match there is no capability evidence.
-    if basic is None or basic.cap_dhw:
-        status.box_bottom_temp = float(body[ATW_DHW_TANK_TEMP_INDEX])
+    # body[22] is signed int8 with 0xFF as sensor fault sentinel (Lua L273).
+    if basic is not None:
+        if basic.cap_dhw and basic.dhw_tank_temp is not None:
+            status.box_bottom_temp = float(basic.dhw_tank_temp)
+    else:
+        raw_tank = body[ATW_DHW_TANK_TEMP_INDEX]
+        if raw_tank != 0xFF:
+            status.box_bottom_temp = float(raw_tank - 256 if raw_tank > 127 else raw_tank)
     if basic is not None:
         if basic.zone1_power:
-            cooling = basic.is_cooling_mode
+            cooling = basic.is_cooling_mode or (
+                basic.mode == 1 and body[5] == 2
+            )
             status.mode = STATUS_MODE_COOL if cooling else STATUS_MODE_HEAT
             status.mode_name = "Cool" if cooling else "Heat"
         else:
@@ -393,23 +432,49 @@ def _atw_unit_s8(raw_byte: int) -> float | None:
     return float(raw_byte - 256 if raw_byte > 127 else raw_byte)
 
 
+def mask_atw_unit_params_serial(body: bytes | bytearray) -> bytes:
+    """Return a 0x10 body with body[96:] set to zero, length kept.
+
+    body[96:] holds string blocks with the unit serial. No decoded field is
+    there. A body of 96 bytes or fewer is returned unchanged.
+    """
+    masked = bytearray(body)
+    start = ATW_UNIT_PARAMS_MASK_START
+    if len(masked) > start:
+        masked[start:] = bytes(len(masked) - start)
+    return bytes(masked)
+
+
 def apply_atw_unit_params(
     unit_body: bytes | bytearray,
     status: ITSStatus,
     sensors: ITSSensors,
 ) -> tuple[ITSStatus, ITSSensors]:
     """Overlay hardware-validated ATW subtype 0x10 telemetry onto status/sensors."""
-    body = bytes(unit_body)
+    # raw_body reaches diagnostics: never keep the serial area.
+    body = mask_atw_unit_params_serial(unit_body)
     if len(body) < ATW_UNIT_PARAMS_MIN_LEN or body[0] != ATW_UNIT_PARAMS_SUBTYPE:
         return status, sensors
 
     comp_frq = body[1]
+    raw_pressure_l = (body[45] << 8) | body[46]
     status_updates: dict[str, Any] = {
         "comp_frq": comp_frq,
         "comp_running": comp_frq > 0,
+        "pump_outdoor": bool(body[33] & 0x40),  # fgPumpOOn (Lua L4664)
         "exv_drg": (body[20] << 8) | body[21],
         "pressure_h": (body[43] << 8) | body[44],
+        "pressure_l": None if raw_pressure_l == 0xFFFF else raw_pressure_l,
+        # Matched to the wired controller in two paired captures (#341, #366)
+        # and, for [3], [17] and [49], to a Sinum RS-485 reference (#118).
+        # midea-local reads the fan at [4] and the capacity as one byte at
+        # [58]; the hardware shows [3] x 10 and a u16 at [58..59] / 100 kW.
+        "fan_speed_rpm": body[3] * 10,
+        "comp_current": body[17],
+        "comp_target_frq": body[49],
     }
+    capacity = (body[58] << 8) | body[59]
+    status_updates["unit_capacity_kw"] = capacity / 100 if capacity != 0xFFFF else None
     # Sentinel counters (0 / 0xFFFFFFFF) keep the previous value (#232).
     if len(body) >= ATW_UNIT_PARAMS_ENERGY_MIN_LEN:
         total_kwh = int.from_bytes(body[67:71], "big")
@@ -430,6 +495,7 @@ def apply_atw_unit_params(
         "t1_temp": _atw_unit_s8(body[34]),
         "t2_temp": _atw_unit_s8(body[36]),
         "t2b_temp": _atw_unit_s8(body[37]),
+        "suction_temp": _atw_unit_s8(body[47]),
         "dc_current": body[50],
         "dc_voltage": body[51] * 10,
         "tf_temp": _atw_unit_s8(body[52]),
@@ -450,13 +516,67 @@ def apply_atw_unit_params(
 def apply_atw_hmi_params(
     hmi_body: bytes | bytearray,
     status: ITSStatus,
+    *,
+    live: bool = True,
 ) -> ITSStatus:
-    """Overlay verified ATW subtype 0x0A compressor run hours onto status."""
+    """Overlay verified ATW subtype 0x0A compressor run hours onto status.
+
+    ``live`` False (a reused or retained frame) applies only the cumulative
+    run-hours counter and clears the compressor run time in minutes.
+    """
     body = bytes(hmi_body)
     if len(body) < ATW_HMI_PARAMS_MIN_LEN or body[0] != ATW_HMI_PARAMS_SUBTYPE:
         return status
+    updates: dict[str, Any] = {}
     comp_total_run_hours = (body[4] << 8) | body[5]
-    return dataclasses.replace(status, comp_total_run_hours=comp_total_run_hours)
+    # TOTAL_INCREASING sensor: 0 and 0xFFFF are not readings (#234). Keep the
+    # previous value, as the 0x10 energy counters do.
+    if valid_u16_counter(comp_total_run_hours):
+        updates["comp_total_run_hours"] = comp_total_run_hours
+    # COMP. RUN TIME in minutes (#341, #366: 3620 and 3694 MIN on the
+    # controller). A run timer, not a lifetime counter: 0 is a reading, and
+    # when it resets is not known. Unknown on a reused or retained frame (a
+    # push rebuild starts from the cached snapshot) and on 0xFFFF.
+    comp_run_minutes = (body[2] << 8) | body[3]
+    updates["comp_run_minutes"] = (
+        comp_run_minutes if live and comp_run_minutes != 0xFFFF else None
+    )
+    # fanRunTotalTime0 (T_0000_C3_171H120F_2023062601.lua L4507; 3-unit corpus
+    # verified: NØRDIS 7239h, Airwell 2515h, Galmet 1392h).
+    if len(body) >= 8:
+        fan_total_run_hours = (body[6] << 8) | body[7]
+        if valid_u16_counter(fan_total_run_hours):
+            updates["fan_total_run_hours"] = fan_total_run_hours
+    return dataclasses.replace(status, **updates)
+
+
+def apply_atw_hmi_sensor_run_hours(
+    hmi_body: bytes | bytearray,
+    sensors: ITSSensors,
+) -> ITSSensors:
+    """Overlay ATW subtype 0x0A heater lifetime run hours onto ``sensors``.
+
+    Offsets from ``T_0000_C3_171H120F_2023062601.lua`` L4509-4512, corroborated
+    across NØRDIS (#120), Airwell (#139) and Galmet (#118): ``[10..11]`` IBH1,
+    ``[12..13]`` IBH2, ``[14..15]`` TBH, ``[16..17]`` AHS (u16 BE, 0xFFFF sentinel).
+    """
+    body = bytes(hmi_body)
+    if len(body) < ATW_HMI_PARAMS_MIN_LEN or body[0] != ATW_HMI_PARAMS_SUBTYPE:
+        return sensors
+    updates: dict[str, Any] = {}
+    for field, offset in (
+        ("ibh1_total_run_hours", 10),
+        ("ibh2_total_run_hours", 12),
+        ("tbh_total_run_hours", 14),
+        ("ahs_total_run_hours", 16),
+    ):
+        if len(body) > offset + 1:
+            raw = (body[offset] << 8) | body[offset + 1]
+            if raw != 0xFFFF:
+                updates[field] = raw
+    if not updates:
+        return sensors
+    return dataclasses.replace(sensors, **updates)
 
 
 def apply_atw_silent(
@@ -510,49 +630,275 @@ def apply_atw_energy_notify(
     energy_body: bytes | bytearray,
     status: ITSStatus,
     sensors: ITSSensors | None,
+    *,
+    apply_counters: bool = True,
+    apply_outdoor: bool = True,
 ) -> tuple[ITSStatus, ITSSensors | None]:
-    """Overlay verified ATW MQTT 0x04 (C3EnergyBody) fields onto status/sensors."""
+    """Overlay verified ATW MQTT 0x04 (C3EnergyBody) fields onto status/sensors.
+
+    The ``body[1]`` status flags always apply. ``apply_counters=False`` keeps
+    the energy counters from another source (#314, ``OverlayContext.counter_source``).
+    ``apply_outdoor=False`` keeps t4 from the polled 0x10 frame, which is
+    fresher than a 0x04 frame that comes only on a change.
+    """
     body = bytes(energy_body)
     if len(body) < ATW_ENERGY_NOTIFY_MIN_LEN or body[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
         return status, sensors
 
     status_updates: dict[str, Any] = {}
-    total_kwh = (body[2] << 24) | (body[3] << 16) | (body[4] << 8) | body[5]
-    if valid_energy_counter(total_kwh):
-        status_updates["total_kwh"] = total_kwh
-    total_thermal = (body[6] << 24) | (body[7] << 16) | (body[8] << 8) | body[9]
-    if valid_energy_counter(total_thermal):
-        status_updates["total_thermal_kwh"] = total_thermal
-    if status_updates:
-        status = dataclasses.replace(status, **status_updates)
+    if apply_counters:
+        total_kwh = (body[2] << 24) | (body[3] << 16) | (body[4] << 8) | body[5]
+        if valid_energy_counter(total_kwh):
+            status_updates["total_kwh"] = total_kwh
+        total_thermal = (body[6] << 24) | (body[7] << 16) | (body[8] << 8) | body[9]
+        if valid_energy_counter(total_thermal):
+            status_updates["total_thermal_kwh"] = total_thermal
+    flags = body[ATW_ENERGY_NOTIFY_FLAGS_INDEX]
+    status_updates["ibh_running"] = bool(flags & ATW_ENERGY_FLAG_IBH)
+    status = dataclasses.replace(status, **status_updates)
+    status = _replace_atw_features(
+        status,
+        operation_flags=flags,
+        dhw_active=bool(flags & ATW_ENERGY_FLAG_DHW),
+        tbh_running=bool(flags & ATW_ENERGY_FLAG_TBH),
+    )
 
     outdoor = _atw_unit_s8(body[10])
-    if sensors is not None and outdoor is not None:
-        sensors = dataclasses.replace(sensors, t4_temp=outdoor)
+    sensor_updates: dict[str, Any] = {}
+    if apply_outdoor and sensors is not None:
+        if outdoor is not None:
+            sensor_updates["t4_temp"] = outdoor
+        # body[156] = voltage0 (T_0000_C3_171H120F_2023062601.lua L4363;
+        # observed 232-240 V on #129 Hyundai HPSI-Split).
+        if len(body) > _ENERGY_VOLTAGE_INDEX:
+            voltage = body[_ENERGY_VOLTAGE_INDEX]
+            if 0 < voltage < 0xFF:
+                sensor_updates["odu_voltage"] = voltage
+    if sensor_updates and sensors is not None:
+        sensors = dataclasses.replace(sensors, **sensor_updates)
 
     return status, sensors
 
 
+_ENERGY_COUNTER_SLICES = (slice(2, 6), slice(6, 10))
+_ENERGY_OUTDOOR_INDEX = 10
+_ENERGY_VOLTAGE_INDEX = 156
+
+
+def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
+    """Return ``new`` with invalid fields carried over from ``previous`` (#129, #225).
+
+    A 0x04 push can carry sentinels (0xFFFFFFFF / 0 counters, 0x7F outdoor)
+    for individual fields. ``apply_atw_energy_notify`` skips those, so keeping
+    only the latest literal frame would lose the last valid value once the
+    snapshot is re-derived. The energy ledger (``push_energy.EnergyLedger``,
+    through ``AtwPushEnergy``) keeps this merged frame (the
+    latest valid value of each field; a counter that
+    ``guard_retained_energy_counters`` blocked keeps the earlier value, or
+    stays the invalid sentinel when there was none) separately and passes it to
+    ``build_snapshot(energy_notify=...)``; ``raw_frames[0x04]`` stays the
+    literal last frame for diagnostics.
+    """
+    if (
+        previous is None
+        or len(previous) < ATW_ENERGY_NOTIFY_MIN_LEN
+        or previous[0] != ATW_ENERGY_NOTIFY_SUBTYPE
+        or len(new) < ATW_ENERGY_NOTIFY_MIN_LEN
+        or new[0] != ATW_ENERGY_NOTIFY_SUBTYPE
+    ):
+        return bytes(new)
+    merged = bytearray(new)
+    for counter in _ENERGY_COUNTER_SLICES:
+        if not valid_energy_counter(int.from_bytes(new[counter], "big")):
+            merged[counter] = previous[counter]
+    if _atw_unit_s8(new[_ENERGY_OUTDOOR_INDEX]) is None:
+        merged[_ENERGY_OUTDOOR_INDEX] = previous[_ENERGY_OUTDOOR_INDEX]
+    if (
+        len(new) > _ENERGY_VOLTAGE_INDEX
+        and len(previous) > _ENERGY_VOLTAGE_INDEX
+        and new[_ENERGY_VOLTAGE_INDEX] in (0, 0xFF)
+    ):
+        merged[_ENERGY_VOLTAGE_INDEX] = previous[_ENERGY_VOLTAGE_INDEX]
+    return bytes(merged)
+
+
+# The ATW 0x04 counters, by ITSStatus field (#334).
+_ENERGY_COUNTERS = (("total_kwh", slice(2, 6)), ("total_thermal_kwh", slice(6, 10)))
+_INVALID_COUNTER = b"\xff\xff\xff\xff"
+
+
+def guard_retained_energy_counters(
+    frame: bytes,
+    *,
+    total_kwh: float | None,
+    total_thermal_kwh: float | None,
+    merged: bytes | None = None,
+) -> tuple[bytes, tuple[tuple[str, int, float], ...]]:
+    """Keep the counters in use when a retained 0x04 frame is lower (#334).
+
+    Call this only for a *retained* frame (an MQTT broker replay). Each
+    counter that is valid but lower than the counter in use is replaced by
+    the invalid sentinel ``0xFFFFFFFF``. ``merge_atw_energy_notify`` then
+    keeps the previous valid value, and ``apply_atw_energy_notify`` skips it,
+    so the counter in use stays through every later snapshot rebuild. The
+    status flags and t4 are not changed.
+
+    A live frame is never guarded, so a real meter reset (a replaced or reset
+    controller) shows on its first live frame. If a reconnect replays the
+    retained post-reset frame first, the old higher value stays until that
+    next live frame.
+
+    ``merged`` is the merged 0x04 state (``merge_atw_energy_notify``). The
+    counter in use is the higher of the published counter and its valid
+    merged value (#344): while the counter source is not latched, the 0x04
+    counters are not published, but a replay must still not lower the
+    latest live value that a later "push" latch publishes.
+
+    Returns the guarded frame and ``(field, ignored value, value in use)``
+    for each ignored counter.
+    """
+    if len(frame) < ATW_ENERGY_NOTIFY_MIN_LEN or frame[0] != ATW_ENERGY_NOTIFY_SUBTYPE:
+        return bytes(frame), ()
+    in_use: dict[str, float | None] = {
+        "total_kwh": total_kwh,
+        "total_thermal_kwh": total_thermal_kwh,
+    }
+    if (
+        merged is not None
+        and len(merged) >= ATW_ENERGY_NOTIFY_MIN_LEN
+        and merged[0] == ATW_ENERGY_NOTIFY_SUBTYPE
+    ):
+        for name, part in _ENERGY_COUNTERS:
+            kept = int.from_bytes(merged[part], "big")
+            current = in_use[name]
+            if valid_energy_counter(kept) and (current is None or kept > current):
+                in_use[name] = kept
+    guarded = bytearray(frame)
+    ignored: list[tuple[str, int, float]] = []
+    for name, part in _ENERGY_COUNTERS:
+        value = int.from_bytes(frame[part], "big")
+        current = in_use[name]
+        if current is not None and valid_energy_counter(value) and value < current:
+            guarded[part] = _INVALID_COUNTER
+            ignored.append((name, value, current))
+    return bytes(guarded), tuple(ignored)
+
+
+class AtwPushEnergy:
+    """ATW semantics of the MQTT 0x04 energy frame (``PushEnergyRules``, #348)."""
+
+    subtype = ATW_ENERGY_NOTIFY_SUBTYPE
+    min_len = ATW_ENERGY_NOTIFY_MIN_LEN
+
+    def merge(self, previous: bytes | None, frame: bytes) -> bytes:
+        return merge_atw_energy_notify(previous, frame)
+
+    def guard_retained(
+        self, frame: bytes, status: ITSStatus, merged: bytes | None
+    ) -> tuple[bytes, tuple[tuple[str, int, float], ...]]:
+        return guard_retained_energy_counters(
+            frame,
+            total_kwh=status.total_kwh,
+            total_thermal_kwh=status.total_thermal_kwh,
+            merged=merged,
+        )
+
+
+ATW_PUSH_ENERGY = AtwPushEnergy()
+
+
 _ATW_UNIT_COUNTER_FIELDS = ("total_kwh", "total_thermal_kwh")
+# Live 0x10 values (#366) that a counters-only overlay clears: a push rebuild
+# starts from the cached snapshot, and these must not show the setup poll's
+# value as a current reading (P2).
+# Live 0x10 fields that must be cleared on the counters-only path (reused 0x10
+# or phone-app push rebuild) so a stale setup-poll value is never republished
+# as a current reading (P2, #372).
+_ATW_UNIT_LIVE_STATUS_FIELDS = (
+    "comp_frq",
+    "comp_running",
+    "exv_drg",
+    "pressure_h",
+    "pressure_l",
+    "fan_speed_rpm",
+    "comp_current",
+    "comp_target_frq",
+    "unit_capacity_kw",
+)
+_ATW_UNIT_LIVE_SENSOR_FIELDS = (
+    "t3_temp",
+    "t4_temp",
+    "tp_temp",
+    "twin_temp",
+    "twout_temp",
+    "odu_voltage",
+    "t1_temp",
+    "t2_temp",
+    "t2b_temp",
+    "suction_temp",
+    "dc_current",
+    "dc_voltage",
+    "tf_temp",
+    "water_flow",
+)
 
 # Optional subtypes the coordinator probes on ATW units (#120, #139, #188).
 _ATW_UNIT_PARAMS_PROBE = OptionalProbe(
     subtype=ATW_UNIT_PARAMS_SUBTYPE,
     label="unit parameters",
     min_len=ATW_UNIT_PARAMS_MIN_LEN,
+    sanitize=mask_atw_unit_params_serial,
+    fetcher="query_atw_unit_params",
+    capability="atw_unit_params",
+    diagnostics_key="0x10_unit_params",
 )
 _ATW_HMI_PARAMS_PROBE = OptionalProbe(
     subtype=ATW_HMI_PARAMS_SUBTYPE,
     label="HMI parameters",
     min_len=ATW_HMI_PARAMS_MIN_LEN,
     requires=ATW_UNIT_PARAMS_SUBTYPE,
+    fetcher="query_atw_hmi_params",
+    capability="atw_hmi_params",
+    diagnostics_key="0x0a_hmi_params",
 )
 _ATW_SILENT_PROBE = OptionalProbe(
-    subtype=ATW_SILENT_SUBTYPE, label="silent", min_len=ATW_SILENT_MIN_LEN
+    subtype=ATW_SILENT_SUBTYPE,
+    label="silent",
+    min_len=ATW_SILENT_MIN_LEN,
+    fetcher="query_atw_silent",
+    capability="atw_silent",
+    diagnostics_key="0x05_silent",
 )
 _ATW_ECO_PROBE = OptionalProbe(
-    subtype=ATW_ECO_SUBTYPE, label="eco", min_len=ATW_ECO_MIN_LEN
+    subtype=ATW_ECO_SUBTYPE,
+    label="eco",
+    min_len=ATW_ECO_MIN_LEN,
+    fetcher="query_atw_eco",
+    capability="atw_eco",
+    diagnostics_key="0x07_eco",
 )
+# Every optional subtype the ATW dialect can ask for (#348): the coordinator
+# reports a session probe outcome for each one after every poll.
+ATW_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (
+    _ATW_UNIT_PARAMS_PROBE,
+    _ATW_HMI_PARAMS_PROBE,
+    _ATW_SILENT_PROBE,
+    _ATW_ECO_PROBE,
+)
+# A confirmed 0x10 (and its 0x0A run hours) that a poll did not ask for is
+# reused from the last poll in HA-primary mode (#314); the overlay then
+# applies only its cumulative counters (``OverlayContext.reused_subtypes``).
+_ATW_REUSABLE_SUBTYPES = (ATW_UNIT_PARAMS_SUBTYPE, ATW_HMI_PARAMS_SUBTYPE)
+
+
+def atw_reusable_subtypes(*, regular_polling: bool) -> tuple[int, ...]:
+    """Return the ATW subtypes a poll may reuse without asking again (#314, #348).
+
+    Only in HA-primary mode (``regular_polling``): there the reused frame is
+    at most one poll interval old and gives only its counters. Phone app
+    mode keeps the rule before #314 (no reuse).
+    """
+    return _ATW_REUSABLE_SUBTYPES if regular_polling else ()
 
 
 def atw_optional_probes(
@@ -581,19 +927,60 @@ def apply_atw_overlays(
     *,
     retained_subtypes: bool,
     energy_notify: bytes | None,
+    context: OverlayContext | None = None,
 ) -> tuple[ITSStatus, ITSSensors | None]:
-    """Apply the ATW optional subtype overlay chain (order documented in build_snapshot)."""
+    """Apply the ATW optional subtype overlay chain (order documented in build_snapshot).
+
+    ``context`` (#314, HA-primary mode; None keeps the rule before #314):
+
+    - ``regular_polling``: a retained 0x10 frame is at most one poll
+      interval old, so a push re-applies all of it (compressor, pressures,
+      EXV), not only the counters.
+    - ``reused_subtypes``: a 0x10 frame that the poll reused without asking
+      again gives only its counters, never live telemetry (that would hide
+      the fresh 0x02 values). A reused 0x0A gives only its run-hours
+      counter, not the run time in minutes.
+    - ``counter_source`` (the latched session source): "poll" means the 0x10
+      counters, and the 0x04 frame sets only its flags (and t4 only when the
+      0x10 t4 is absent). "push" means the 0x04 counters, and 0x10 sets no
+      counters. "undecided" means no counters from 0x04. One source per unit
+      and session, so a TOTAL_INCREASING counter never alternates between
+      two sources (a false meter reset in HA statistics).
+    """
+    ctx = context or OverlayContext()
+    source = ctx.counter_source
     unit_body = raw_frames.get(ATW_UNIT_PARAMS_SUBTYPE)
     if unit_body is not None:
-        if retained_subtypes:
+        counters_only = ATW_UNIT_PARAMS_SUBTYPE in ctx.reused_subtypes or (
+            retained_subtypes and not ctx.regular_polling
+        )
+        before = {field: getattr(status, field) for field in _ATW_UNIT_COUNTER_FIELDS}
+        if counters_only:
             status = _apply_atw_unit_counters(unit_body, status)
+            cleared: dict[str, Any] = dict.fromkeys(_ATW_UNIT_LIVE_STATUS_FIELDS)
+            status = dataclasses.replace(status, **cleared)
+            if sensors is not None:
+                if sensors.raw_body[:1] == bytes((ATW_UNIT_PARAMS_SUBTYPE,)):
+                    cleared_sensors: dict[str, Any] = dict.fromkeys(
+                        _ATW_UNIT_LIVE_SENSOR_FIELDS
+                    )
+                    sensors = dataclasses.replace(sensors, **cleared_sensors)
+                elif sensors.suction_temp is not None:
+                    sensors = dataclasses.replace(sensors, suction_temp=None)
         elif sensors is not None:
             status, sensors = apply_atw_unit_params(unit_body, status, sensors)
         else:
             status, _ = apply_atw_unit_params(unit_body, status, ITSSensors())
+        if source == "push":
+            status = dataclasses.replace(status, **before)
     hmi_body = raw_frames.get(ATW_HMI_PARAMS_SUBTYPE)
     if hmi_body is not None:
-        status = apply_atw_hmi_params(hmi_body, status)
+        hmi_live = ATW_HMI_PARAMS_SUBTYPE not in ctx.reused_subtypes and not (
+            retained_subtypes and not ctx.regular_polling
+        )
+        status = apply_atw_hmi_params(hmi_body, status, live=hmi_live)
+        if sensors is not None:
+            sensors = apply_atw_hmi_sensor_run_hours(hmi_body, sensors)
     if status.c3_basic is not None:
         silent_body = raw_frames.get(ATW_SILENT_SUBTYPE)
         if silent_body is not None:
@@ -611,8 +998,66 @@ def apply_atw_overlays(
         else raw_frames.get(ATW_ENERGY_NOTIFY_SUBTYPE)
     )
     if energy_body is not None:
-        status, sensors = apply_atw_energy_notify(energy_body, status, sensors)
+        status, sensors = apply_atw_energy_notify(
+            energy_body,
+            status,
+            sensors,
+            apply_counters=source in (None, "push"),
+            # On the "poll" source the 0x10 t4 wins; when that frame has no
+            # t4 (0x7F), each live 0x04 frame updates t4 between polls.
+            apply_outdoor=source != "poll"
+            or unit_body is None
+            or _atw_unit_s8(unit_body[8]) is None,
+        )
+    if ctx.energy_flags_stale:
+        # After a long MQTT outage the flags may have changed unseen (#315):
+        # unknown until the next *live* 0x04 frame (the unit sends one only
+        # when a flag changes, so this can take hours, by design). Counters
+        # and t4 keep their value.
+        status = dataclasses.replace(status, ibh_running=None)
+        status = _replace_atw_features(
+            status, operation_flags=None, dhw_active=None, tbh_running=None
+        )
     return status, sensors
+
+
+def atw_counter_source_candidate(
+    probe_outcomes: Mapping[int, ProbeOutcome],
+) -> CounterSource:
+    """Propose the ATW energy counter source after a poll (#314). Pure.
+
+    From the 0x10 probe outcome of this poll:
+
+    - confirmed (``supported`` True): "poll" (the 0x10 counters);
+    - rejected (``supported`` False): "push" (the 0x04 counters);
+    - asked in this poll but still undecided (``supported`` None, e.g. the
+      first probe failed without an ApiError): "undecided";
+    - not asked in this poll while undecided (the 0x02 frame is not a
+      schedule template): "push".
+
+    The health machine latches the result for the session, so it never
+    switches. In combined mode the coordinator keeps the latched source in
+    entry.data, so a restart does not decide again (#347).
+    """
+    unit = probe_outcomes.get(ATW_UNIT_PARAMS_SUBTYPE)
+    if unit is None or unit.supported is False:
+        return "push"
+    if unit.supported is True:
+        return "poll"
+    return "undecided" if unit.requested else "push"
+
+
+def atw_counter_source_final(probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+    """Return True when the ATW counter source candidate is final (#344). Pure.
+
+    The 0x10 probe outcome is session-sticky once decided: a confirmed probe
+    gives "poll", and a rejected one (``supported`` False: an ApiError or an
+    invalid first reply disables the probe for the session) gives "push",
+    because 0x10 can never be confirmed later. A not-asked or undecided probe
+    could still be asked and confirmed, so that candidate is not final.
+    """
+    unit = probe_outcomes.get(ATW_UNIT_PARAMS_SUBTYPE)
+    return unit is not None and unit.supported is not None
 
 
 def _apply_atw_unit_counters(unit_body: bytes, status: ITSStatus) -> ITSStatus:
@@ -923,10 +1368,15 @@ class AtwAdapter:
     # 171H120F sends no periodic 0x01 status, only sporadic 0x04 change
     # notifications (#129), so availability follows the MQTT link alone.
     periodic_status_push = False
-    accepts_energy_notify = True
+    accepts_status_push = True
+    push_energy: PushEnergyRules | None = ATW_PUSH_ENERGY
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True
+    supports_primary_push = True
+    probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
     latches_zone1_capability = False
+    legacy_silent_flag = True
+    polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
         return build_c3_query(subtype)
@@ -944,8 +1394,10 @@ class AtwAdapter:
         self, sensors: ITSSensors, status: ITSStatus
     ) -> ITSSensors:
         if atw_sensors_are_placeholder(sensors.raw_body):
-            placeholder_fields: dict[str, Any] = dict(_ATW_PLACEHOLDER_SENSOR_FIELDS)
-            sensors = dataclasses.replace(sensors, **placeholder_fields)
+            # The template has no telemetry: keep only the frame for
+            # diagnostics. Before #341 the firmware versions (device
+            # sw_version), water flow and DC values came from it.
+            sensors = ITSSensors(raw_body=sensors.raw_body)
         if status is not None and status.box_bottom_temp is not None:
             return dataclasses.replace(sensors, th_temp=status.box_bottom_temp)
         if _atw_reports_no_dhw(status):
@@ -960,9 +1412,16 @@ class AtwAdapter:
         return False
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
         return atw_optional_probes(status, raw_frames)
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
+        return atw_reusable_subtypes(regular_polling=regular_polling)
 
     def apply_overlays(
         self,
@@ -972,6 +1431,7 @@ class AtwAdapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return apply_atw_overlays(
             status,
@@ -979,7 +1439,16 @@ class AtwAdapter:
             raw_frames,
             retained_subtypes=retained_subtypes,
             energy_notify=energy_notify,
+            context=context,
         )
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        return atw_counter_source_candidate(probe_outcomes)
+
+    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+        return atw_counter_source_final(probe_outcomes)
 
     def describe_variant(self, status: ITSStatus | None) -> str:
         body = bytes(status.raw_body) if status is not None and status.raw_body else b""
@@ -1064,6 +1533,18 @@ class AtwAdapter:
             ),
             fast_dhw=EntitySupport(
                 exists=fast_dhw, possible=c3_possible, available=control, writable=fast_dhw
+            ),
+            # The 0x04 push is the only source; it arrives only while the
+            # session listens for MQTT push frames (#129). In HA-primary mode
+            # an MQTT outage makes only this data unavailable (#315).
+            push_operation=EntitySupport(
+                exists=ctx.receives_push,
+                possible=ctx.receives_push,
+                available=ctx.receives_push and ctx.push_live,
+            ),
+            # On ATW only the 0x04 push carries the IBH bit (#129, #315).
+            ibh_running=EntitySupport(
+                exists=True, possible=True, available=ctx.push_live
             ),
         )
 

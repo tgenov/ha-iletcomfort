@@ -26,6 +26,8 @@ from custom_components.iletcomfort.protocols.profile import (
     AQUAPURA_SN8,
     ATW_SN8,
     KJRH120L_SN8,
+    KJR86T3_SN8,
+    KJRH120L2_SN8,
     ModelProfile,
 )
 from custom_components.iletcomfort.protocols import (
@@ -43,6 +45,7 @@ from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B
 from tests.snapshot_helpers import make_state
 from tests.test_atw_unit_params import NORDIS_UNIT_PARAMS_0X10
 from tests.test_dialect_profiles import ATW_PLACEHOLDER_SENSORS_BODY, NORDIS_ATW_STATUS_FRAMES
+from tests.push_helpers import push_status
 
 
 def test_get_adapter_resolves_all_profiles_and_sn8() -> None:
@@ -163,7 +166,7 @@ async def test_async_execute_command_propagates_reauth_failure(
     coord.async_request_refresh.assert_not_awaited()
 
 
-def test_apply_push_status_preserves_raw_frames_and_updates_state(
+def test_push_status_preserves_raw_frames_and_updates_state(
     hass: HomeAssistant,
 ) -> None:
     coord = _coordinator(hass)
@@ -175,7 +178,7 @@ def test_apply_push_status_preserves_raw_frames_and_updates_state(
     )
     pushed = MagicMock(raw_body=NORDIS_ATW_STATUS_FRAMES["issue132"])
 
-    coord._apply_push_status(pushed)
+    push_status(coord, pushed)
 
     state = coord.data
     assert isinstance(state, HeatPumpState)
@@ -320,34 +323,54 @@ def test_dialect_selection_hooks_per_adapter() -> None:
     placeholder = {0x02: ATW_PLACEHOLDER_SENSORS_BODY}
     flags = {
         sn8: (
-            get_adapter(sn8).accepts_energy_notify,
+            get_adapter(sn8).push_energy is not None,
             get_adapter(sn8).offers_c3_basic_control,
             get_adapter(sn8).latches_zone1_capability,
+            get_adapter(sn8).accepts_status_push,
+            get_adapter(sn8).polls_extended_telemetry,
         )
-        for sn8 in (None, AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8)
+        for sn8 in (
+            None, AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8, KJR86T3_SN8, KJRH120L2_SN8
+        )
     }
     assert flags == {
-        None: (False, False, False),
-        AQUAPURA_SN8: (False, False, False),
-        ATW_SN8: (True, True, False),
-        KJRH120L_SN8: (False, False, True),
+        None: (False, False, False, True, False),
+        AQUAPURA_SN8: (False, False, False, True, False),
+        ATW_SN8: (True, True, False, True, False),
+        KJRH120L_SN8: (False, False, True, True, False),
+        KJR86T3_SN8: (False, False, False, False, False),
+        KJRH120L2_SN8: (False, False, False, False, True),
     }
 
     atw = get_adapter(ATW_SN8)
-    assert atw.optional_probes(atw_status, placeholder) == (
-        OptionalProbe(0x10, "unit parameters", 65),
-        OptionalProbe(0x0A, "HMI parameters", 6, requires=0x10),
-        OptionalProbe(0x05, "silent", 2),
-        OptionalProbe(0x07, "eco", 2),
+    assert atw.optional_probes(atw_status, placeholder, zone1_latched=False) == (
+        OptionalProbe(
+            0x10, "unit parameters", 65,
+            fetcher="query_atw_unit_params", capability="atw_unit_params",
+            diagnostics_key="0x10_unit_params",
+        ),
+        OptionalProbe(
+            0x0A, "HMI parameters", 6, requires=0x10,
+            fetcher="query_atw_hmi_params", capability="atw_hmi_params",
+            diagnostics_key="0x0a_hmi_params",
+        ),
+        OptionalProbe(
+            0x05, "silent", 2, fetcher="query_atw_silent", capability="atw_silent",
+            diagnostics_key="0x05_silent",
+        ),
+        OptionalProbe(
+            0x07, "eco", 2, fetcher="query_atw_eco", capability="atw_eco",
+            diagnostics_key="0x07_eco",
+        ),
     )
-    assert [p.subtype for p in atw.optional_probes(atw_status, {})] == [0x05, 0x07]
-    assert atw.optional_probes(ITSStatus(), {}) == ()
+    assert [p.subtype for p in atw.optional_probes(atw_status, {}, zone1_latched=False)] == [0x05, 0x07]
+    assert atw.optional_probes(ITSStatus(), {}, zone1_latched=False) == ()
     assert atw.sensors_placeholder(ATW_PLACEHOLDER_SENSORS_BODY) is True
     assert atw.observed_zone1(KJRH120L_STATUS) is False
 
     for sn8 in (None, AQUAPURA_SN8, KJRH120L_SN8):
         adapter = get_adapter(sn8)
-        assert adapter.optional_probes(atw_status, placeholder) == ()
+        assert adapter.optional_probes(atw_status, placeholder, zone1_latched=False) == ()
         assert adapter.sensors_placeholder(ATW_PLACEHOLDER_SENSORS_BODY) is None
         assert adapter.apply_overlays(
             atw_status,

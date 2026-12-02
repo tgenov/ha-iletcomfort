@@ -133,13 +133,10 @@ CANDIDATE_RULE_FIXED_UTC1: Final[TimeRule] = TimeRule.local_start(ZoneInfo("Etc/
 #: CET in winter and CEST in summer.
 CANDIDATE_RULE_EUROPE_WARSAW: Final[TimeRule] = TimeRule.local_start(ZoneInfo("Europe/Warsaw"))
 
-# TODO(#281): set LABEL_TIME_RULE to the candidate that #281 confirms, and
-# update ``test_the_time_rule_has_no_default`` in tests/test_energy_sync.py.
-# While this is None, the options flow does not offer the import, the service
-# refuses, and no sync runs. Do not guess. The minimum Home Assistant version
-# for the sync is 2025.11.0 (``mean_type`` + ``unit_class`` and
-# ``SynchronizeTask.future``, #278); hacs.json already states it.
-LABEL_TIME_RULE: TimeRule | None = None
+# Settled by #281 / #265: winter active-hour check (12:00 non-zero at 11:09 UTC),
+# 24-hour 2026-10-25 day, and 7-day summer outdoor-temp profile (2026-09-15..21,
+# Poland) rule out DST (UTC+2) and confirm fixed UTC+1 start-of-hour.
+LABEL_TIME_RULE: TimeRule | None = CANDIDATE_RULE_FIXED_UTC1
 
 #: Days that each run reads again: today and the days before it. The vendor's
 #: late-change behaviour is not known yet (#281), so the window is safe and wide.

@@ -51,6 +51,17 @@ NORDIS_UNIT_PARAMS_0X10 = _bytes(
     "00,5e,f8,00,00,19,3f,00,00,5e,e9,00,05,00,00,00,00,4b,70,00,00,00,10,41"
 )
 
+# A full-length (200-byte) 0x10 reply. The real reply holds a string block at
+# body[96..159] ('-' padding on #118) and the unit serial in ASCII at
+# body[160..191] (sn8 at 169..176). The serial here is FAKE, same layout
+# (<4>C3<3><sn8><15>). No decoded field is at or after body[96].
+FAKE_ATW_SERIAL = b"0000C3000171H120FFAKESERIAL00001"
+assert len(FAKE_ATW_SERIAL) == 32
+NORDIS_UNIT_PARAMS_0X10_FULL = (
+    NORDIS_UNIT_PARAMS_0X10 + b"-" * 64 + FAKE_ATW_SERIAL + bytes(8)
+)
+assert len(NORDIS_UNIT_PARAMS_0X10_FULL) == 200
+
 # Real subtype 0x0A HMI parameters prefix from NØRDIS Optimus Pro (issue #120):
 # body[4..5] = 0x1c, 0x8f → 7311 compressor total run hours.
 NORDIS_HMI_PARAMS_0X0A = _bytes(
@@ -76,8 +87,10 @@ def test_apply_atw_unit_params_decodes_verified_issue120_fields():
 
     assert out_status.comp_frq == 0
     assert out_status.comp_running is False
+    assert out_status.pump_outdoor is True
     assert out_status.exv_drg == 480
     assert out_status.pressure_h == 1220
+    assert out_status.pressure_l == 2100
     assert out_status.total_kwh == 6463
 
     assert out_sensors.t3_temp == 14.0
@@ -213,7 +226,7 @@ async def test_coordinator_polls_0x10_on_atw_placeholder_and_populates_sensors(
         data = await coord._poll()
 
     client.query_atw_unit_params.assert_called_once_with("APPL1")
-    assert coord._atw_unit_params_supported is True
+    assert coord.capabilities.probe("atw_unit_params").supported is True
     assert data.sensors.t4_temp == 14.0
     assert data.sensors.twout_temp == 24.0
     assert data.status.total_kwh == 6463
@@ -232,16 +245,50 @@ async def test_coordinator_disables_0x10_after_1214_and_keeps_placeholder_safe(
 
     assert client.query_atw_unit_params.call_count == 1
     assert client.query_atw_hmi_params.call_count == 0
-    assert coord._atw_unit_params_supported is False
+    assert coord.capabilities.probe("atw_unit_params").supported is False
     assert data1.sensors.t4_temp is None
     assert data1.sensors.th_temp == 46.0
     assert data2.sensors.t4_temp is None
 
 
 def test_apply_atw_hmi_params_decodes_verified_issue120_run_hours():
+    from custom_components.iletcomfort.api import ITSSensors
+    from custom_components.iletcomfort.protocols.atw import (
+        apply_atw_hmi_sensor_run_hours,
+    )
+
     status = decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     out_status = apply_atw_hmi_params(NORDIS_HMI_PARAMS_0X0A, status)
     assert out_status.comp_total_run_hours == 7311
+    # body[2..3] = 0x0022: the 34 min run time on the #120 service menu (#366).
+    assert out_status.comp_run_minutes == 34
+    # body[6..7] = fanRunTotalTime0 (7239 h on NØRDIS #120, Lua L4507).
+    assert out_status.fan_total_run_hours == 7239
+
+    out_sensors = apply_atw_hmi_sensor_run_hours(NORDIS_HMI_PARAMS_0X0A, ITSSensors())
+    assert out_sensors.ibh1_total_run_hours == 148
+    assert out_sensors.ibh2_total_run_hours == 32
+    assert out_sensors.tbh_total_run_hours == 0
+
+    # 0xFFFF sentinel is ignored, preserving previous counter.
+    sentinel_body = bytearray(NORDIS_HMI_PARAMS_0X0A)
+    sentinel_body[10:12] = b"\xff\xff"
+    assert (
+        apply_atw_hmi_sensor_run_hours(sentinel_body, out_sensors).ibh1_total_run_hours
+        == 148
+    )
+
+
+def test_apply_atw_hmi_params_skips_counter_sentinels():
+    """#234: 0 and 0xFFFF run hours keep the previous value, never 0/65535."""
+    status = apply_atw_hmi_params(
+        NORDIS_HMI_PARAMS_0X0A,
+        decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"]),
+    )
+    assert status.comp_total_run_hours == 7311
+    for raw in (b"\x00\x00", b"\xff\xff"):
+        body = NORDIS_HMI_PARAMS_0X0A[:4] + raw + NORDIS_HMI_PARAMS_0X0A[6:]
+        assert apply_atw_hmi_params(body, status).comp_total_run_hours == 7311
 
 
 def test_apply_atw_hmi_params_ignores_short_or_wrong_subtype():
@@ -281,7 +328,7 @@ async def test_coordinator_polls_0x0a_after_0x10_and_populates_run_hours(
         data = await coord._poll()
 
     client.query_atw_hmi_params.assert_called_once_with("APPL1")
-    assert coord._atw_hmi_params_supported is True
+    assert coord.capabilities.probe("atw_hmi_params").supported is True
     assert data.status.comp_total_run_hours == 7311
     assert data.status.total_kwh == 6463
 
@@ -299,8 +346,8 @@ async def test_coordinator_disables_0x0a_after_api_error_while_keeping_0x10(
 
     assert client.query_atw_unit_params.call_count == 2
     assert client.query_atw_hmi_params.call_count == 1
-    assert coord._atw_unit_params_supported is True
-    assert coord._atw_hmi_params_supported is False
+    assert coord.capabilities.probe("atw_unit_params").supported is True
+    assert coord.capabilities.probe("atw_hmi_params").supported is False
     assert data1.status.comp_total_run_hours is None
     assert data2.status.total_kwh == 6463
 
@@ -423,7 +470,7 @@ async def test_coordinator_transient_api_error_after_0x10_supported_retries_next
         await coord._poll()
         data3 = await coord._poll()
 
-    assert coord.capabilities.atw_unit_params.supported is True
+    assert coord.capabilities.probe("atw_unit_params").supported is True
     assert client.query_atw_unit_params.call_count == 3
     assert data3.status.total_kwh == 6463
 

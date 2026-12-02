@@ -75,7 +75,7 @@ def test_issue120_frame_requests_0x10_and_0x0a_probes() -> None:
     adapter = get_adapter(ATW_SN8)
     status = adapter.decode_status(decode_its_status(bytearray(NORDIS_STATUS)))
     probes = adapter.optional_probes(
-        status, {0x01: NORDIS_STATUS, 0x02: NORDIS_75_BYTE_SCHEDULE}
+        status, {0x01: NORDIS_STATUS, 0x02: NORDIS_75_BYTE_SCHEDULE}, zone1_latched=False
     )
     assert [p.subtype for p in probes] == [0x10, 0x0A, 0x05, 0x07]
 

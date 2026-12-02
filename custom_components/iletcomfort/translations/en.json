@@ -89,6 +89,10 @@
     }
   },
   "issues": {
+    "push_start_failed": {
+      "title": "MQTT push is not running; polling continues",
+      "description": "Home Assistant could not start MQTT push for device `{appliance_code}`, or its expired push certificate could not be renewed, so the values that come only from push (DHW Active, Heating Active, Last Energy Update, IBH Running and, on units without the 0x10 query, the energy counters) do not update. Polling continues, and the other entities are not affected. Home Assistant tries again at most once an hour. The diagnostics file shows the error type and code under `coordinator.push`. The card clears automatically when push runs again, or when you turn off \"Also receive MQTT push\" in the integration options."
+    },
     "device_offline": {
       "title": "Heat pump appears offline",
       "description": "Home Assistant has been receiving empty responses from device `{appliance_code}` for several minutes, so entities are showing the last known values. This usually means the heat pump has lost its connection to the iLetComfort cloud, or has been powered off. Check the device in the official iLetComfort / BTRI mobile app — if it shows as offline there too, the issue is on the device or vendor cloud side, not Home Assistant. The card will clear automatically once the device starts responding again."
@@ -110,10 +114,12 @@
         "data": {
           "operation_mode": "Operation mode",
           "c3_basic_control": "Enable standard Midea C3 control (sn8 171H120F)",
-          "energy_history_import": "Import energy history"
+          "energy_history_import": "Import energy history",
+          "ha_primary_push": "Also receive MQTT push (HA primary mode, 171H120F)"
         },
         "data_description": {
           "c3_basic_control": "Experimental. Validated on a Rotenso Aquami: Zone-1 (and Zone-2 on dual-zone units) heating on/off and water or room (0.5 °C) setpoint (Heat mode only), hot water on/off, setpoint and Fast DHW, weather curve, Silent (Off / Level 1 / Level 2) and ECO mode. Enable it only if the displayed setpoint ('zone1_water_target' in water mode, or 'room_target' in room mode) matches the official app. Cooling and operating-mode changes are not supported. It has no effect in the read-only phone app mode.",
+          "ha_primary_push": "HA primary mode, air-to-water units with model code 171H120F only. HA keeps polling every minute (tank temperature, setpoints, fault code) and also listens for the MQTT push frames that the unit sends when a value changes. These frames update IBH Running, DHW Active, Heating Active and Last Energy Update. On units that do not answer the 0x10 query, they also give Total Energy, Total Thermal Energy and the outdoor temperature (the outdoor temperature also when the 0x10 frame has none). If the MQTT link is down for more than 60 seconds, only IBH Running, DHW Active, Heating Active and Last Energy Update become unavailable; the energy totals and the outdoor temperature keep their last value, and polling continues. If HA and the official app use the same account, the app still loses its session at the next HA poll; use a second account to avoid this. Phone app mode always uses push and ignores this option.",
           "energy_history_import": "Import the hourly energy history of the iLetComfort app into the Home Assistant long-term statistics (electricity and thermal energy for each category). The first import reads one day of history every 2 seconds, from the first day that the cloud has. After that, HA reads the last 3 days again every hour. In the phone app mode, the import runs one time only, when HA starts or loads the integration. If two entries are for the same heat pump, only the first entry with this option imports. When you turn the option off, HA forgets the import progress: if you turn it on again, HA imports the full history again (the stored hours are replaced, not added)."
         }
       }
@@ -135,6 +141,36 @@
         "end": {
           "name": "End date",
           "description": "The last day to import. It must be before today."
+        }
+      }
+    },
+    "capture_probe": {
+      "name": "Capture diagnostic probe",
+      "description": "Runs a read-only diagnostic probe using the active cloud session and attaches the serial-redacted result to Download diagnostics.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Heat pump",
+          "description": "The iLetComfort integration entry to probe."
+        },
+        "mode": {
+          "name": "Probe mode",
+          "description": "snapshot captures the current state into slot a or b; pages probes 0x2010/0x2F10/0x2F12/0x2F17; subtypes sweeps C3 subtypes; energy_temp_profile fetches hourly outdoor temperatures only (no energy values)."
+        },
+        "slot": {
+          "name": "Snapshot slot",
+          "description": "Slot a or b for paired before/after or running/idle snapshots (snapshot mode only)."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Optional short note describing the unit state during capture (e.g. 'compressor running')."
+        },
+        "day": {
+          "name": "Start day",
+          "description": "First day for energy_temp_profile (YYYY-MM-DD)."
+        },
+        "days": {
+          "name": "Number of days",
+          "description": "Consecutive days (1-14) for energy_temp_profile."
         }
       }
     }

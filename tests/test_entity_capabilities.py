@@ -60,7 +60,7 @@ def _caps(sn8, state, *, control=False, latched=False) -> EntityCapabilities:
 # -- pure projection -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("sn8", ["UNKNOWN8", AQUAPURA_SN8, "17100007"])
+@pytest.mark.parametrize("sn8", ["UNKNOWN8", AQUAPURA_SN8])
 def test_legacy_dialects_expose_boost_and_mute_only(sn8):
     state = make_state(ITSStatus(mode=1), ITSSensors(), sn8=sn8)
     caps = _caps(sn8, state, control=True, latched=True)

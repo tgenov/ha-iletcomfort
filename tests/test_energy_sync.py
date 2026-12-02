@@ -708,8 +708,8 @@ async def test_no_time_rule_means_no_sync(hass: HomeAssistant, monkeypatch: pyte
     assert not energy_sync.energy_history_available("eu")
 
 
-def test_the_time_rule_has_no_default() -> None:
-    """The vendor zone is not confirmed (#281). Do not guess one."""
+def test_the_time_rule_is_fixed_utc1() -> None:
+    """The vendor zone is confirmed as fixed UTC+1 start-of-hour (#281 / #265)."""
     import ast
     import inspect
 
@@ -722,7 +722,7 @@ def test_the_time_rule_has_no_default() -> None:
         and node.target.id == "LABEL_TIME_RULE"
     ]
     assert len(values) == 1
-    assert isinstance(values[0], ast.Constant) and values[0].value is None
+    assert isinstance(values[0], ast.Name) and values[0].id == "CANDIDATE_RULE_FIXED_UTC1"
 
 
 async def test_disabled_option_means_no_sync(hass: HomeAssistant) -> None:

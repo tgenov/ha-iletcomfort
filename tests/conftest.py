@@ -13,6 +13,11 @@ if str(REPO_ROOT) not in sys.path:
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    """Enable loading of the iletcomfort custom_component in every test."""
-    yield
+def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
+    """Enable loading of the iletcomfort custom_component in every test that uses ``hass``.
+
+    ``enable_custom_integrations`` depends on ``hass``, so requesting it for every
+    test started a full Home Assistant instance even for pure decoder tests.
+    """
+    if "hass" in request.fixturenames:
+        request.getfixturevalue("enable_custom_integrations")

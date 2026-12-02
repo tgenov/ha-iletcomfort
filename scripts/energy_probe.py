@@ -18,7 +18,10 @@ it shows only the date format (``"9999-99-99"``).
 
 The script is read-only. It sends only the queries that the app sends. It
 signs each request like the app: v1 signing with the app key, plus the access
-token in an ``accessToken`` header. The signing code is in ``cloud.py``.
+token in an ``accessToken`` header. The request bodies, the signed headers and
+the hosts come from the integration module ``energy_cloud.py`` (the signing
+code is in ``cloud.py``), so the script and the integration send the same
+requests.
 
 For an EU account the script asks two hosts, because we do not know which host
 an EU account must use. The summary has one block for each host.
@@ -35,26 +38,24 @@ Usage::
     export ILETCOMFORT_PASSWORD='...'
     python3 scripts/energy_probe.py
 
-The script does not need Home Assistant. It loads the integration's cloud
-client from its files and does not run the integration package
-``__init__.py``.
+The script needs Python 3.11 or later. It does not need Home Assistant. It
+loads the integration's cloud and energy clients from their files and does
+not run the integration package ``__init__.py``.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib
 import importlib.util
 import json
 import math
 import os
-import random
 import re
 import sys
 import time
 import types
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
@@ -62,13 +63,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-if sys.version_info < (3, 9):  # pragma: no cover - checked on the user's machine
-    sys.exit("energy_probe.py needs Python 3.9 or later.")
+# energy_cloud.py uses enum.StrEnum, which is new in Python 3.11.
+if sys.version_info < (3, 11):  # pragma: no cover - checked on the user's machine
+    sys.exit("energy_probe.py needs Python 3.11 or later.")
 
 import requests
 
 # ---------------------------------------------------------------------------
-# Load the cloud client without Home Assistant
+# Load the cloud and energy clients without Home Assistant
 # ---------------------------------------------------------------------------
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -76,16 +78,19 @@ _PACKAGE_DIR = _REPO_ROOT / "custom_components" / "iletcomfort"
 _SHIM = "_iletcomfort_energy_probe_shim"
 
 
-def _load_integration_modules() -> tuple[Any, Any, Any, Any]:
-    """Return the ``cloud``, ``const``, ``session`` and sn8 ``profile`` modules.
+def _load_integration_modules() -> tuple[Any, Any, Any, Any, Any]:
+    """Return the ``cloud``, ``const``, ``session``, ``energy_cloud`` and sn8 ``profile`` modules.
 
     ``import custom_components.iletcomfort.cloud`` runs the package
     ``__init__.py``, which imports Home Assistant. A reporter who runs this
     script usually does not have Home Assistant. Thus we register a stub
     package whose ``__path__`` is the integration directory. The relative
-    imports in ``cloud.py`` (``.session``, ``.const``) then resolve inside the
-    stub, and the real ``__init__.py`` does not run. Signing and password
-    encryption stay in one place (``cloud.py``).
+    imports in ``cloud.py`` (``.session``, ``.const``) and ``energy_cloud.py``
+    (``.cloud``, ``.session``, ``.const``) then resolve inside the stub, and
+    the real ``__init__.py`` does not run. ``energy_cloud`` thus uses the same
+    ``cloud`` module object as this script. Signing and password encryption
+    stay in ``cloud.py``; the energy requests and headers stay in
+    ``energy_cloud.py``.
     """
     if _SHIM not in sys.modules:
         shim = types.ModuleType(_SHIM)
@@ -95,6 +100,7 @@ def _load_integration_modules() -> tuple[Any, Any, Any, Any]:
     cloud = importlib.import_module(f"{_SHIM}.cloud")
     const = importlib.import_module(f"{_SHIM}.const")
     session = importlib.import_module(f"{_SHIM}.session")
+    energy = importlib.import_module(f"{_SHIM}.energy_cloud")
 
     profile_name = f"{_SHIM}.sn8_profile"
     profile = sys.modules.get(profile_name)
@@ -109,10 +115,10 @@ def _load_integration_modules() -> tuple[Any, Any, Any, Any]:
         profile = importlib.util.module_from_spec(spec)
         sys.modules[profile_name] = profile
         spec.loader.exec_module(profile)
-    return cloud, const, session, profile
+    return cloud, const, session, energy, profile
 
 
-_cloud, _const, _session, _profile = _load_integration_modules()
+_cloud, _const, _session, _energy, _profile = _load_integration_modules()
 
 DollinCloudClient = _cloud.DollinCloudClient
 ApiError = _cloud.ApiError
@@ -125,18 +131,13 @@ REGION_US: str = _const.REGION_US
 # Constants
 # ---------------------------------------------------------------------------
 
-#: Hosts of the vendor energy service for each account region, in probe order.
-#: The US host is verified with a US account. Both EU hosts have the routes,
-#: but we do not know which one an EU account must use, so the script asks both.
-ENERGY_HOSTS: dict[str, tuple[str, ...]] = {
-    REGION_US: ("https://us.ibuildinghvac.com",),
-    REGION_EU: ("https://eu.ibuildinghvac.com", "https://hbtapp-prod.mideaibp.com"),
-}
-API_PREFIX = "/api/apps-oem"
-APP_NAME = "iLetComfort"
+#: Hosts of the vendor energy service for each account region, in probe order
+#: (from ``energy_cloud``). The script asks every host of the region, not only
+#: the first host that works, so the summary has one block for each host.
+ENERGY_HOSTS: Mapping[str, tuple[str, ...]] = _energy.ENERGY_HOSTS
 
 #: The app treats ``success and errorCode == 200`` as a good v3 answer.
-OK_ERROR_CODE = 200
+OK_ERROR_CODE: int = _energy.OK_ERROR_CODE
 
 def default_token_file(region: str) -> Path:
     """One cache file for each region: a token from one region fails on the other."""
@@ -163,7 +164,7 @@ MAX_ERROR_MSG = 120
 # quadratic on long text without spaces, so an uncut server message (stack
 # trace, base64) could stall the probe.
 MAX_REDACT_INPUT = 1024
-MAX_BODY_BYTES = 5 * 1024 * 1024
+MAX_BODY_BYTES: int = _energy.MAX_RESPONSE_BYTES
 MAX_RAW_TEXT = 64 * 1024
 
 _ENUM_KEYS = frozenset({"type", "unit", "yunit"})
@@ -188,9 +189,9 @@ NUMBER_PLACEHOLDER = "<n>"
 
 #: Vendor codes seen on this service, with what they mean.
 _ERROR_NOTES: dict[int, str] = {
-    3010: "the request had no token",
-    3014: "request signature rejected (missing or wrong signing)",
-    3114016: (
+    _energy.CODE_TOKEN_EMPTY: "the request had no token",
+    _energy.CODE_SIGNATURE_REJECTED: "request signature rejected (missing or wrong signing)",
+    _energy.CODE_WRONG_REGION: (
         "this host does not accept a token from this account's region; "
         "with two EU hosts, one of them can be the wrong host"
     ),
@@ -230,11 +231,25 @@ class ProbeDates:
 
 @dataclass(frozen=True)
 class EndpointRequest:
-    """One energy-service call."""
+    """One energy-service call. ``energy_cloud`` makes the path and the body."""
 
-    name: str
-    path: str
-    body: dict[str, Any]
+    #: An ``energy_cloud.EnergyQuery``. Its ``repr`` does not show the serial.
+    query: Any
+
+    @property
+    def name(self) -> str:
+        """Return the endpoint name, for example ``getHourInfoList``."""
+        return str(self.query.endpoint.value)
+
+    @property
+    def path(self) -> str:
+        """Return the URL path of the endpoint."""
+        return str(self.query.endpoint.path)
+
+    @property
+    def body(self) -> dict[str, str]:
+        """Return the request body (a new dict), with the keys in the app order."""
+        return dict(self.query.body())
 
 
 def default_dates(today: date) -> ProbeDates:
@@ -248,72 +263,25 @@ def default_dates(today: date) -> ProbeDates:
 
 
 def build_requests(sn: str, dates: ProbeDates) -> list[EndpointRequest]:
-    """Build the calls that the iLetComfort app makes, in the app order."""
+    """Build the calls that the iLetComfort app makes, in the app order.
 
-    def body(**fields: str) -> dict[str, Any]:
-        return {"sn": sn, **fields, "app": APP_NAME}
-
-    v3 = f"{API_PREFIX}/v3/energy"
+    ``energy_cloud.EnergyQuery`` validates the values and makes the bodies.
+    """
+    query = _energy.EnergyQuery
     return [
-        EndpointRequest("getEnergyLatest", f"{v3}/getEnergyLatest", body()),
-        EndpointRequest("getTotalDetail", f"{v3}/getTotalDetail", body()),
-        EndpointRequest("getSummaryDetail", f"{v3}/getSummaryDetail", body()),
-        EndpointRequest(
-            "getHourInfoList", f"{v3}/getHourInfoList", body(day=dates.day.isoformat()),
-        ),
-        EndpointRequest(
-            "getAllInfoList",
-            f"{v3}/getAllInfoList",
-            body(
-                type="DAY",
-                startTime=dates.start.isoformat(),
-                endTime=dates.end.isoformat(),
-            ),
-        ),
-        EndpointRequest(
-            "getStartDateForSn",
-            f"{API_PREFIX}/energyStatistics/check/getStartDateForSn",
-            body(nid=sn),
-        ),
+        EndpointRequest(query.energy_latest(sn)),
+        EndpointRequest(query.total_detail(sn)),
+        EndpointRequest(query.summary_detail(sn)),
+        EndpointRequest(query.hour_info(sn, dates.day)),
+        EndpointRequest(query.all_info(sn, _energy.EnergyPeriod.DAY, dates.start, dates.end)),
+        EndpointRequest(query.start_date(sn)),
     ]
 
 
-def encode_body(body: dict[str, Any]) -> str:
-    """Return the compact JSON text that is signed and sent."""
-    return json.dumps(body, separators=(",", ":"))
-
-
-def build_headers(json_body: str, access_token: str) -> dict[str, str]:
-    """Return the v1 headers, signed with the APP key, plus the ``accessToken`` header.
-
-    The service rejects a request without this signature (errorCode 3014). The
-    header set is the same as ``DollinCloudClient._v1_request`` in
-    ``cloud.py``, but with the app key (not the iot key) and the token always
-    set. ``json_body`` must be the exact text that is sent.
-    """
-    # Look up sign_v1 at call time, so that signing stays in cloud.py.
-    signature: str
-    random_value: str
-    signature, random_value = _cloud.sign_v1(json_body, use_iot_key=False)
-    return {
-        "Content-Type": "application/json",
-        "User-Agent": _cloud.APP_USER_AGENT,
-        "random": random_value,
-        "src": "20",
-        "appid": _cloud.APP_ID,
-        "language": "en_US",
-        "clienttype": "2",
-        "appvnum": "1.6.4",
-        "stamp": time.strftime("%Y%m%d%H%M%S"),
-        "deviceid": hashlib.sha256(
-            f"iletcomfort-py-{int(time.time())}".encode()
-        ).hexdigest()[:32].upper(),
-        "sign": signature,
-        "reqid": hashlib.md5(
-            f"{time.time()}-{random.random()}".encode()
-        ).hexdigest(),
-        "accessToken": access_token,
-    }
+#: The signed request headers: the v1 header set from ``cloud.py``, signed
+#: with the APP key, plus ``accessToken``, ``Content-Type`` and ``User-Agent``.
+#: The service rejects a request without this signature (errorCode 3014).
+build_headers = _energy.build_headers
 
 
 @dataclass
@@ -345,11 +313,12 @@ def post_endpoint(
     """
     sent_sign = ""
     try:
-        json_body = encode_body(request.body)
-        headers = build_headers(json_body, access_token)
+        # Look up the energy_cloud functions at call time (tests replace them).
+        path, json_body = _energy.build_request(request.query)
+        headers = _energy.build_headers(json_body, access_token)
         sent_sign = headers["sign"]
         response = http.post(
-            host.rstrip("/") + request.path,
+            host.rstrip("/") + path,
             data=json_body.encode("utf-8"),
             headers=headers,
             timeout=timeout,
@@ -753,10 +722,12 @@ MAX_MINUTES_DIFF = 1440
 #: not echo an energy value.
 MAX_PERCENT = 999
 MAX_RECHECK_MINUTES = 30
+MAX_TEMP_DAYS = 14
 
 HOUR_FORMAT = "%Y-%m-%d %H:%M:%S"
 #: Units that a check can print. Other units print as ``<other>``.
 SAFE_UNITS = frozenset({"°C", "℃", "°F", "℉", "K", "kWh", "Wh", "kW", "W", "%", "Hz", "kPa", "bar"})
+TEMP_UNITS = frozenset({"°C", "℃", "°F", "℉"})
 _LETTERS_KEY = re.compile(r"[A-Za-z][A-Za-z]{0,47}")
 
 
@@ -1306,6 +1277,80 @@ def run_checks(inputs: CheckInputs) -> list[str]:
     return lines
 
 
+def extract_hourly_temperatures(hourly: Any) -> dict[int, float]:
+    """Extract hourly outdoor temperatures (hour 0..23 -> °C/°F) from ``getHourInfoList`` data.
+
+    Reads only non-energy lists whose points carry a temperature unit in
+    ``TEMP_UNITS`` and finite values in a plausible ambient range (-60..80),
+    so energy values or identifiers can never be returned.
+    """
+    if not isinstance(hourly, dict):
+        return {}
+    for key, value in hourly.items():
+        if key in KNOWN_DATA_KEYS or not isinstance(value, list):
+            continue
+        candidates: list[dict[str, Any]] = []
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            nested = [v for v in item.values() if isinstance(v, list)]
+            inner = [p for lst in nested for p in lst if isinstance(p, dict)]
+            candidates.extend(inner if inner else [item])
+        if not any(
+            isinstance(p.get("unit"), str) and p.get("unit") in TEMP_UNITS
+            for p in candidates
+        ):
+            continue
+        by_hour: dict[int, float] = {}
+        for point in candidates:
+            stamp = _hour_label(point.get("statisticalTime"))
+            parsed = _value(point.get("value"))
+            if stamp is None or parsed is None:
+                continue
+            temp = float(parsed.number)
+            if not math.isfinite(temp) or not -60.0 <= temp <= 80.0:
+                continue
+            by_hour[stamp.hour] = round(temp, 1)
+        if by_hour:
+            return by_hour
+    return {}
+
+
+def summarize_temp_profile(days: list[tuple[date, Any]]) -> list[str]:
+    """Format multi-day hourly outdoor temperatures and their mean diurnal curve (#281)."""
+    lines: list[str] = []
+    buckets: dict[int, list[float]] = {h: [] for h in range(24)}
+    for day, hourly in days:
+        by_hour = extract_hourly_temperatures(hourly)
+        if not by_hour:
+            lines.append(f"{day.isoformat()}: no temperature series")
+            continue
+        for hour, temp in by_hour.items():
+            buckets[hour].append(temp)
+        min_h = min(by_hour, key=lambda h: (by_hour[h], h))
+        max_h = max(by_hour, key=lambda h: (by_hour[h], -h))
+        series = " ".join(f"{h:02d}={by_hour[h]:.1f}" for h in sorted(by_hour))
+        lines.append(
+            f"{day.isoformat()} ({len(by_hour)} pts, "
+            f"min {by_hour[min_h]:.1f}@{min_h:02d}:00, "
+            f"max {by_hour[max_h]:.1f}@{max_h:02d}:00): {series}"
+        )
+    means = {
+        h: round(sum(vals) / len(vals), 1)
+        for h, vals in buckets.items()
+        if vals
+    }
+    if means:
+        trough_h = min(means, key=lambda h: (means[h], h))
+        peak_h = max(means, key=lambda h: (means[h], -h))
+        mean_series = " ".join(f"{h:02d}={means[h]:.1f}" for h in sorted(means))
+        lines.append(
+            f"mean by hour (trough {means[trough_h]:.1f}@{trough_h:02d}:00, "
+            f"peak {means[peak_h]:.1f}@{peak_h:02d}:00): {mean_series}"
+        )
+    return lines
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -1404,6 +1449,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--temp-days", type=int, default=0, metavar="N",
+        help=(
+            f"fetch N consecutive days (0 to {MAX_TEMP_DAYS}) of getHourInfoList "
+            "starting at --day and print the hourly outdoor temperature series and "
+            "mean diurnal curve so it can be matched against public weather data "
+            "to settle DST (#281). Prints outdoor temperatures only, never energy values"
+        ),
+    )
+    parser.add_argument(
         "--timeout", type=float, default=30.0,
         help="timeout for each request in seconds (default: %(default)s)",
     )
@@ -1423,6 +1477,8 @@ def _parse_args(argv: list[str] | None, today: date) -> tuple[argparse.Namespace
         parser.error(f"--recheck-minutes must be from 0 to {MAX_RECHECK_MINUTES}")
     if args.recheck_minutes and not args.checks:
         parser.error("--recheck-minutes needs --checks")
+    if not 0 <= args.temp_days <= MAX_TEMP_DAYS:
+        parser.error(f"--temp-days must be from 0 to {MAX_TEMP_DAYS}")
     defaults = default_dates(today)
     dates = ProbeDates(
         day=args.day or defaults.day,
@@ -1612,6 +1668,7 @@ def _probe_appliance(
     dates: ProbeDates,
     *,
     clock: Callable[[], datetime] | None,
+    temp_days: int = 0,
 ) -> _RecheckTarget | None:
     """Ask every endpoint on one host for one appliance and print the summary lines.
 
@@ -1622,7 +1679,8 @@ def _probe_appliance(
     sn = appliance.get("sn")
     print(f"appliance #{index} (sn8 {sn8})")
     print(f"  {describe_serial(sn)}")
-    if not isinstance(sn, str) or not sn:
+    # energy_cloud.EnergyQuery refuses a blank serial.
+    if not isinstance(sn, str) or not sn.strip():
         print("  skipped: the appliance has no serial")
         return None
     results: dict[str, EndpointResult] = {}
@@ -1636,6 +1694,28 @@ def _probe_appliance(
         except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
             lines = [f"{request.name}: summary failed ({type(err).__name__})"]
         print("\n".join("  " + line for line in lines), flush=True)
+    if temp_days > 0:
+        day_entries: list[tuple[date, Any]] = [
+            (dates.day, response_data(results.get("getHourInfoList")))
+        ]
+        for offset in range(1, temp_days):
+            target_day = dates.day + timedelta(days=offset)
+            extra = run.fetch(
+                host,
+                hostname,
+                index,
+                sn8,
+                _hour_request(sn, target_day),
+                f"getHourInfoList ({target_day.isoformat()})",
+            )
+            day_entries.append((target_day, response_data(extra)))
+        print(
+            f"  temperature profile ({temp_days} days from {dates.day.isoformat()}):"
+        )
+        print(
+            "\n".join("    " + line for line in summarize_temp_profile(day_entries)),
+            flush=True,
+        )
     if clock is None:
         return None
 
@@ -1691,7 +1771,7 @@ def energy_hosts(args: argparse.Namespace) -> list[str]:
     """Return the hosts to probe, in order: the ``--host`` value, or the region hosts."""
     if args.host is not None:
         return [args.host.rstrip("/")]
-    return [h.rstrip("/") for h in ENERGY_HOSTS[args.region]]
+    return [h.rstrip("/") for h in _energy.energy_hosts(args.region)]
 
 
 EXIT_INTERRUPTED = 130
@@ -1771,6 +1851,7 @@ def _main(
                 target = _probe_appliance(
                     run, host, str(hostname), host_index, index, appliance, dates,
                     clock=clock if args.checks else None,
+                    temp_days=args.temp_days,
                 )
                 if target is not None:
                     targets.append(target)

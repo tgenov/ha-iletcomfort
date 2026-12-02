@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import dataclasses
 from typing import Any
 
 from ..api import (
@@ -37,7 +38,8 @@ from ..commands import (
     SetZoneTargetCommand,
 )
 from .kjrh120l import zone1_run_mode_setpoint
-from .probes import OptionalProbe
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
@@ -206,14 +208,79 @@ def plan_legacy_its_write(command: HeatPumpCommand, ctx: WriteContext) -> WriteP
     raise WriteRefused(f"Unsupported command intent: {command!r}")
 
 
+# 51-byte C3 0x01/0x02 frame length (T_0000_C3_171000AU_2024010201.lua).
+_C3_51BYTE_LEN = 51
+
+
+def _is_51byte_body(body: bytes | bytearray, subtype: int) -> bool:
+    return len(body) == _C3_51BYTE_LEN and body[0] == subtype
+
+
+def decode_c3_51byte_status(status: ITSStatus) -> ITSStatus:
+    """Apply the 51-byte 0x01 Lua layout offsets (T_0000_C3_171000AU.lua L6609-6693).
+
+    Fixes the pre-Lua offsets in ``decode_its_status`` for real 51-byte ITS /
+    MSC-70D2N8-A frames without changing ``mode_name`` or shorter synthetic frames.
+    """
+    body = status.raw_body
+    if not _is_51byte_body(body, 0x01):
+        return status
+    flags = body[16]
+    valid = body[13]
+    pumps = body[50]
+    raw_fan_rpm = (body[32] << 8) | body[33]
+    raw_comp_run = (body[34] << 8) | body[35]
+    return dataclasses.replace(
+        status,
+        pump_outdoor=bool(pumps & 0x01),
+        pump_system=bool(pumps & 0x02),
+        force_heat_valid=bool(valid & 0x80),
+        mute_valid=bool(valid & 0x40),
+        sterilize_valid=bool(valid & 0x01),
+        status_flags_raw=flags,
+        comp_running=bool(flags & 0x80),
+        ibh_running=bool(flags & 0x60),
+        sterilize_running=bool(flags & 0x01),
+        error_code=body[15],
+        enable_flags_1=body[24],
+        enable_flags_2=0,
+        fan_speed_rpm=None if raw_fan_rpm == 0xFFFF else raw_fan_rpm,
+        comp_run_minutes=None if raw_comp_run == 0xFFFF else raw_comp_run,
+        comp_frq=body[43],
+    )
+
+
+def decode_c3_51byte_sensors(sensors: ITSSensors) -> ITSSensors:
+    """Apply the 51-byte 0x02 Lua layout offsets (T_0000_C3_171000AU.lua L6696-6756)."""
+    raw = sensors.raw_body
+    if not _is_51byte_body(raw, 0x02):
+        return sensors
+    return dataclasses.replace(
+        sensors,
+        ibh1_total_run_hours=(raw[4] << 8) | raw[5],
+        ibh2_total_run_hours=(raw[6] << 8) | raw[7],
+        tbh_total_run_hours=(raw[8] << 8) | raw[9],
+        ahs_total_run_hours=(raw[10] << 8) | raw[11],
+        suction_temp=float(raw[17]),
+        odu_current=float(raw[28]),
+        odu_voltage=(raw[29] << 8) | raw[30],
+        hpc_value=(raw[45] << 8) | raw[46],
+    )
+
+
 class StandardAdapter:
     """Default dialect adapter for unknown/standard C3 heat pumps."""
 
     profile = ModelProfile.STANDARD
     periodic_status_push = True
-    accepts_energy_notify = False
+    accepts_status_push = True
+    push_energy: PushEnergyRules | None = None
     offers_c3_basic_control = False
+    supports_primary_push = False
+    probe_catalogue: tuple[OptionalProbe, ...] = ()
     latches_zone1_capability = False
+    legacy_silent_flag = True
+    polls_extended_telemetry = False
 
     def build_query(self, subtype: int) -> str:
         return build_c3_query(subtype)
@@ -225,19 +292,26 @@ class StandardAdapter:
         return c3_sensors_read_plan(self)
 
     def decode_status(self, status: ITSStatus) -> ITSStatus:
-        return status
+        return decode_c3_51byte_status(status)
 
     def decode_sensors(
         self, sensors: ITSSensors, status: ITSStatus
     ) -> ITSSensors:
-        return sensors
+        return decode_c3_51byte_sensors(sensors)
 
     def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
         return None
 
     def optional_probes(
-        self, status: ITSStatus, raw_frames: Mapping[int, bytes]
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
+        return ()
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
         return ()
 
     def apply_overlays(
@@ -248,8 +322,18 @@ class StandardAdapter:
         *,
         retained_subtypes: bool,
         energy_notify: bytes | None,
+        context: OverlayContext | None = None,
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return status, sensors
+
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        return None
+
+    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+        return False
 
     def observed_zone1(self, status: ITSStatus) -> bool:
         return False

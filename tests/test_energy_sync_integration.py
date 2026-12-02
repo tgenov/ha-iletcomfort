@@ -78,8 +78,10 @@ async def test_options_offer_the_import_when_the_time_rule_is_set(hass: HomeAssi
     assert entry.options[CONF_ENERGY_HISTORY] is True
 
 
-async def test_options_hide_the_import_without_a_time_rule_and_keep_the_value(hass: HomeAssistant) -> None:
-    assert energy_sync.LABEL_TIME_RULE is None
+async def test_options_hide_the_import_without_a_time_rule_and_keep_the_value(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", None)
     entry = make_entry(enabled=True)
     entry.add_to_hass(hass)
 
@@ -187,7 +189,10 @@ async def test_service_validates_the_dates(hass: HomeAssistant, rule: None, star
     assert h.client.hour_days == []
 
 
-async def test_service_refuses_without_a_time_rule(hass: HomeAssistant) -> None:
+async def test_service_refuses_without_a_time_rule(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", None)
     h = _ServiceHarness(hass)
 
     with pytest.raises(ServiceValidationError) as err:

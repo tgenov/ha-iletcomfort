@@ -141,10 +141,10 @@ def _entity_id(hass: HomeAssistant, unique_id: str) -> str:
 
 
 async def test_no_entity_without_the_time_rule(
-    hass: HomeAssistant, mock_dollin_client: MagicMock
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, mock_dollin_client: MagicMock
 ) -> None:
-    """Today (LABEL_TIME_RULE is None): no new entity, also with the option on."""
-    assert energy_sync.LABEL_TIME_RULE is None
+    """When LABEL_TIME_RULE is None: no new entity, also with the option on."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", None)
     entry = make_entry(enabled=True)
     entry.add_to_hass(hass)
 
@@ -595,8 +595,8 @@ async def test_a_cancelled_platform_setup_closes_the_energy_client(
     assert energy_patches.clients[0].closed
     assert energy_patches.clients[0].calls == []
     assert not energy_patches.syncs[0].started
-    coordinator = hass.data[DOMAIN].pop(entry.entry_id)
-    await coordinator.async_stop_push()
+    # The failed setup removed its coordinator and stopped push (#315).
+    assert entry.entry_id not in hass.data.get(DOMAIN, {})
 
 
 async def test_the_sync_is_started_only_after_async_start(hass: HomeAssistant, rule: None) -> None:

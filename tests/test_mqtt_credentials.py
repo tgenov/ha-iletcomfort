@@ -12,6 +12,7 @@ import pytest
 
 from custom_components.iletcomfort.api import AppCert
 from custom_components.iletcomfort.mqtt_credentials import (
+    _default_materialize,
     CERT_RENEW_BEFORE,
     CERT_RENEW_RETRY,
     MaterializedCredentials,
@@ -313,3 +314,184 @@ async def test_rotator_cleans_up_creds_even_if_retire_or_start_connect_fails() -
     with pytest.raises(RuntimeError):
         await rotator.async_stop()
     assert not os.path.exists(dir_b)
+
+
+# -- cancelled start (#313) ---------------------------------------------------------
+
+
+def _capture_loop_errors() -> list[dict]:
+    """Collect loop exception-handler calls (CI fails on them, #313)."""
+    calls: list[dict] = []
+    asyncio.get_running_loop().set_exception_handler(
+        lambda _loop, context: calls.append(context)
+    )
+    return calls
+
+
+async def _no_loop_errors(calls: list[dict]) -> None:
+    import gc
+
+    gc.collect()
+    await asyncio.sleep(0)
+    asyncio.get_running_loop().set_exception_handler(None)
+    assert [c.get("message") for c in calls] == []
+
+
+async def _drain(predicate, rounds: int = 50) -> None:
+    """Let late cleanup callbacks and tasks run."""
+    for _ in range(rounds):
+        if predicate():
+            return
+        await asyncio.sleep(0)
+
+
+def _late_rotator(
+    *,
+    connect,
+    retire,
+    materialize=None,
+) -> MqttCredentialRotator:
+    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+
+    async def get_cert() -> AppCert:
+        return _cert("v1")
+
+    kwargs = {}
+    if materialize is not None:
+        kwargs["materialize"] = materialize
+    return MqttCredentialRotator(
+        get_certificate=get_cert,
+        connect=connect,
+        retire=retire,
+        schedule_later=_FakeScheduler().schedule,
+        trigger_renewal=lambda: None,
+        expiry_fn=lambda _: now + timedelta(days=90),
+        now_fn=lambda: now,
+        **kwargs,
+    )
+
+
+async def test_rotator_start_cancelled_twice_during_connect_retires_late_transport() -> None:
+    """Repeated cancels re-raise at once; the late transport is still retired."""
+    loop_errors = _capture_loop_errors()
+    connect_started = asyncio.Event()
+    allow_connect_finish = asyncio.Event()
+    retired: list[str] = []
+    dirs: list[str] = []
+
+    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+        dirs.append(creds.tmpdir.name)
+        connect_started.set()
+        await allow_connect_finish.wait()
+        return f"transport-{cert.certificate_pem}"
+
+    async def retire(transport: str) -> None:
+        retired.append(transport)
+
+    rotator = _late_rotator(connect=connect, retire=retire)
+    start = asyncio.create_task(rotator.async_start())
+    await connect_started.wait()
+    start.cancel()
+    await asyncio.sleep(0)
+    start.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await start
+    assert retired == []  # the connect is still running
+
+    allow_connect_finish.set()
+    await _drain(lambda: bool(retired) and not os.path.exists(dirs[0]))
+    assert retired == ["transport-CERT-v1"]
+    assert not os.path.exists(dirs[0])
+    assert rotator.active_transport is None
+    assert rotator.renewal_handle is None
+    await _no_loop_errors(loop_errors)
+
+
+async def test_rotator_cancelled_start_keeps_cancellation_when_retire_fails() -> None:
+    loop_errors = _capture_loop_errors()
+    connect_started = asyncio.Event()
+    allow_connect_finish = asyncio.Event()
+    dirs: list[str] = []
+
+    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+        dirs.append(creds.tmpdir.name)
+        connect_started.set()
+        await allow_connect_finish.wait()
+        return "transport"
+
+    async def retire(transport: str) -> None:
+        raise RuntimeError("retire failed")
+
+    rotator = _late_rotator(connect=connect, retire=retire)
+    start = asyncio.create_task(rotator.async_start())
+    await connect_started.wait()
+    start.cancel()
+    allow_connect_finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await start
+    await _drain(lambda: not os.path.exists(dirs[0]))
+    assert not os.path.exists(dirs[0])
+    await _no_loop_errors(loop_errors)
+
+
+async def test_rotator_cancelled_start_wipes_keys_when_late_connect_fails() -> None:
+    loop_errors = _capture_loop_errors()
+    connect_started = asyncio.Event()
+    allow_connect_finish = asyncio.Event()
+    dirs: list[str] = []
+    retired: list[str] = []
+
+    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+        dirs.append(creds.tmpdir.name)
+        connect_started.set()
+        await allow_connect_finish.wait()
+        raise OSError("broker refused")
+
+    async def retire(transport: str) -> None:
+        retired.append(transport)
+
+    rotator = _late_rotator(connect=connect, retire=retire)
+    start = asyncio.create_task(rotator.async_start())
+    await connect_started.wait()
+    start.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await start
+    allow_connect_finish.set()
+    await _drain(lambda: not os.path.exists(dirs[0]))
+    assert not os.path.exists(dirs[0])
+    assert retired == []
+    await _no_loop_errors(loop_errors)
+
+
+async def test_rotator_start_cancelled_during_materialize_wipes_key_files() -> None:
+    loop_errors = _capture_loop_errors()
+    materialize_started = asyncio.Event()
+    allow_materialize_finish = asyncio.Event()
+    made: list[MaterializedCredentials] = []
+    connected: list[str] = []
+
+    async def materialize(cert: AppCert) -> MaterializedCredentials:
+        materialize_started.set()
+        await allow_materialize_finish.wait()
+        creds = await _default_materialize(cert)
+        made.append(creds)
+        return creds
+
+    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+        connected.append("x")
+        return "transport"
+
+    async def retire(transport: str) -> None:
+        return None
+
+    rotator = _late_rotator(connect=connect, retire=retire, materialize=materialize)
+    start = asyncio.create_task(rotator.async_start())
+    await materialize_started.wait()
+    start.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await start
+    allow_materialize_finish.set()
+    await _drain(lambda: bool(made) and not os.path.exists(made[0].tmpdir.name))
+    assert made and not os.path.exists(made[0].tmpdir.name)
+    assert connected == []
+    await _no_loop_errors(loop_errors)

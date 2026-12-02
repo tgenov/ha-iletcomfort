@@ -15,18 +15,19 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
+    REVOLUTIONS_PER_MINUTE,
     EntityCategory,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfEnergy,
     UnitOfFrequency,
+    UnitOfPower,
     UnitOfTemperature,
     UnitOfTime,
     UnitOfVolumeFlowRate,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
@@ -37,9 +38,9 @@ from .energy_sync import (
     sensor_attributes,
     sync_state,
 )
-from .entity import build_device_info
+from .entity import CapabilityGatedEntity, async_add_supported, build_device_info
 from .error_codes import ERROR_CODES
-from .protocols import HeatPumpState
+from .protocols import EntityCapabilities, EntitySupport, HeatPumpState
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -47,6 +48,14 @@ class ILetComfortSensorDescription(SensorEntityDescription):
     """Describe an iLetComfort sensor."""
 
     value_fn: Callable[[HeatPumpState], Any]
+    attributes_fn: Callable[[HeatPumpState], dict[str, str] | None] | None = None
+    # The dialect projection that backs the entity's data, if any (#315).
+    support_fn: Callable[[EntityCapabilities], EntitySupport] | None = None
+
+
+def _status_source_attributes(state: HeatPumpState) -> dict[str, str] | None:
+    source = state.last_status_source
+    return {"source": source} if source is not None else None
 
 
 SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
@@ -179,8 +188,8 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         value_fn=lambda state: state.odu_current,
     ),
     # Extended telemetry populated by ATW subtype 0x10 (verified on NØRDIS #120
-    # and Airwell #139). Disabled by default so models without 0x10 do not gain
-    # noisy zero entities (#169).
+    # and Airwell #139) or by a dialect that polls it (KJRH-120L2 pages, #272).
+    # Disabled by default so other models do not gain noisy zero entities (#169).
     ILetComfortSensorDescription(
         key="water_flow",
         name="Water Flow",
@@ -220,6 +229,71 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         entity_registry_enabled_default=False,
         value_fn=lambda state: state.exv_opening,
     ),
+    # ATW 0x10 / 0x0A values matched to the wired controller (#341, #366).
+    # Diagnostic and disabled by default, like the other extended values.
+    ILetComfortSensorDescription(
+        key="heat_pump_capacity",
+        name="Heat Pump Capacity",
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda state: state.heat_pump_capacity_kw,
+    ),
+    ILetComfortSensorDescription(
+        key="suction_temp",
+        name="Compressor Suction Temperature",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda state: state.suction_temp,
+    ),
+    ILetComfortSensorDescription(
+        key="compressor_target_freq",
+        name="Compressor Target Frequency",
+        native_unit_of_measurement=UnitOfFrequency.HERTZ,
+        device_class=SensorDeviceClass.FREQUENCY,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda state: state.compressor_target_frequency,
+    ),
+    # Per-cycle run timer (confirmed to reset to 0 min when compressor stops,
+    # #341): MEASUREMENT, not TOTAL_INCREASING.
+    ILetComfortSensorDescription(
+        key="comp_run_time",
+        name="Compressor Run Time",
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda state: state.compressor_run_minutes,
+    ),
+    ILetComfortSensorDescription(
+        key="fan_speed",
+        name="Fan Speed",
+        icon="mdi:fan",
+        native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda state: state.fan_speed_rpm,
+    ),
+    ILetComfortSensorDescription(
+        key="compressor_current",
+        name="Compressor Current",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda state: state.compressor_current,
+    ),
     ILetComfortSensorDescription(
         key="total_thermal_energy",
         name="Total Thermal Energy",
@@ -228,6 +302,34 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         entity_registry_enabled_default=False,
         value_fn=lambda state: state.total_thermal_energy_kwh,
+    ),
+)
+
+# Data age (#129). A value is as old as the frame that carried it: in phone app
+# mode the unit sends a 0x01 status frame only now and then, so the DHW tank
+# temperature, setpoints and fault code can be hours old.
+DATA_AGE_SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
+    ILetComfortSensorDescription(
+        key="last_status_update",
+        name="Last Status Update",
+        icon="mdi:clock-check-outline",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda state: state.last_status_update,
+        attributes_fn=_status_source_attributes,
+    ),
+)
+
+# Only where the MQTT 0x04 frame can arrive (``push_operation`` capability).
+PUSH_DATA_AGE_SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
+    ILetComfortSensorDescription(
+        key="last_energy_update",
+        name="Last Energy Update",
+        icon="mdi:clock-check-outline",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda state: state.last_energy_update,
+        support_fn=lambda caps: caps.push_operation,
     ),
 )
 
@@ -241,7 +343,17 @@ async def async_setup_entry(
     coordinator: ILetComfortCoordinator = hass.data[DOMAIN][entry.entry_id]
     async_add_entities(
         ILetComfortSensor(coordinator, description)
-        for description in SENSOR_DESCRIPTIONS
+        for description in (*SENSOR_DESCRIPTIONS, *DATA_AGE_SENSOR_DESCRIPTIONS)
+    )
+    async_add_supported(
+        coordinator,
+        entry,
+        async_add_entities,
+        lambda caps: caps.push_operation,
+        lambda: [
+            ILetComfortSensor(coordinator, description)
+            for description in PUSH_DATA_AGE_SENSOR_DESCRIPTIONS
+        ],
     )
     # Only when the entry has an energy-history sync (the label rule is set,
     # the option is on and the region has energy hosts, #275) and imports for
@@ -261,7 +373,7 @@ async def async_setup_entry(
         )
 
 
-class ILetComfortSensor(CoordinatorEntity[ILetComfortCoordinator], SensorEntity):
+class ILetComfortSensor(CapabilityGatedEntity, SensorEntity):
     """Sensor entity for iLetComfort heat pump."""
 
     _attr_has_entity_name = True
@@ -288,6 +400,10 @@ class ILetComfortSensor(CoordinatorEntity[ILetComfortCoordinator], SensorEntity)
         self,
     ) -> dict[str, str] | None:
         """Expose panel fault details without changing the numeric sensor state."""
+        attributes_fn = self.entity_description.attributes_fn
+        if attributes_fn is not None:
+            data = self.coordinator.data
+            return attributes_fn(data) if data is not None else None
         if self.entity_description.key != "error_code":
             return None
         error_code = self.native_value

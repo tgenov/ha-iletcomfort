@@ -6,11 +6,13 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import random as random_module
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 import requests
 from cryptography.hazmat.primitives import padding as crypto_padding
@@ -22,6 +24,35 @@ from .session import (
     is_login_auth_error_code,
     is_token_rejected_code,
 )
+
+_LOGGER = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
+
+
+def call_with_stale_retry(action: Callable[[], _T]) -> _T:
+    """Run a read ``action``; repeat it once after a stale keep-alive connection (#306).
+
+    The cloud closes an idle keep-alive connection after about 60 s, and the
+    poll interval is also about 60 s. The first request of a cycle then
+    sometimes goes out on a closed socket and fails with ``RemoteDisconnected``
+    or ``ConnectionResetError`` (``requests.ConnectionError``). ``requests``
+    drops that connection, so the second attempt opens a new one.
+
+    Use this only for reads. A SET is never repeated. A timeout is not
+    repeated either: the request can have reached the server, and a second
+    full timeout would only make the poll slower (``requests.ConnectTimeout``
+    is also a ``ConnectionError``, so it is excluded explicitly).
+    """
+    try:
+        return action()
+    except requests.Timeout:
+        raise
+    except requests.ConnectionError as err:
+        _LOGGER.debug(
+            "Stale connection on a read (%s), retrying once", type(err).__name__
+        )
+        return action()
 
 # ---------------------------------------------------------------------------
 # App constants extracted from the iLetComfort iOS binary
@@ -238,7 +269,7 @@ class DollinCloudClient:
 
         code = result.get("code")
         if is_token_rejected_code(code):
-            raise AuthError("Access token expired or invalid.")
+            raise AuthError("Access token expired or invalid.", code=code)
 
         return result
 
@@ -279,14 +310,17 @@ class DollinCloudClient:
         code = result.get("code")
         msg = f"Login failed: code={code}, msg={result.get('msg')}"
         if is_login_auth_error_code(code):
-            raise AuthError(msg)
+            raise AuthError(msg, code=code)
         raise ApiError(msg)
 
     def list_appliances(self) -> list[dict[str, Any]]:
         """List all appliances linked to the account."""
-        result = self._v2_request(
-            "/midea/open/business/v1/appliance/list",
-            {"queryAuth": True},
+        # A read on the shared session: repeat once after a stale connection (#306).
+        result = call_with_stale_retry(
+            lambda: self._v2_request(
+                "/midea/open/business/v1/appliance/list",
+                {"queryAuth": True},
+            )
         )
         if result.get("code") == 0:
             return result.get("data", [])
@@ -295,10 +329,26 @@ class DollinCloudClient:
             f"msg={result.get('msg')}"
         )
 
+    def query_hex_command(
+        self, appliance_code: str, command_hex: str,
+    ) -> str:
+        """Send a read-only query; repeat it once after a stale connection (#306).
+
+        Only queries go through this method. Writes use
+        :meth:`send_hex_command`, which is never repeated.
+        """
+        return call_with_stale_retry(
+            lambda: self.send_hex_command(appliance_code, command_hex)
+        )
+
     def send_hex_command(
         self, appliance_code: str, command_hex: str,
     ) -> str:
-        """Send a raw hex command to an appliance and return the response hex."""
+        """Send a raw hex command to an appliance and return the response hex.
+
+        No retry: a SET must reach the device at most once. Reads use
+        :meth:`query_hex_command`.
+        """
         result = self._v2_request(
             "/midea/open/business/v1/appliance/control/hexadecimal",
             {
@@ -331,7 +381,7 @@ class DollinCloudClient:
             )
         code = result.get("code")
         if is_token_rejected_code(code):
-            raise AuthError("Access token expired or invalid.")
+            raise AuthError("Access token expired or invalid.", code=code)
         raise ApiError(
             f"Certificate request failed: code={code}, "
             f"msg={result.get('msg')}"

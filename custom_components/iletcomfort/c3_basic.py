@@ -79,9 +79,14 @@ FEATURE_BODY_TYPES: dict[str, int] = {
 _FEATURE_SET_LEN: dict[int, int] = {BODY_SILENCE: 9, BODY_ECO: 6}
 _FEATURE_QUERY_MIN_LEN: dict[int, int] = {BODY_SILENCE: 9, BODY_ECO: 5}
 
-# Status byte [4] (midea-local ``C3DeviceMode``). Auto (1) is not decoded.
+# Status byte [4] (T_0000_C3_171H120F.lua / midea-local ``C3DeviceMode``).
+C3_MODE_AUTO = 1
 C3_MODE_COOL = 2
 C3_MODE_HEAT = 3
+
+# body[22] (tank_actual_temp): signed int8 °C with 0xFF as sensor fault sentinel
+# (T_0000_C3_171H120F_2023062601.lua L273, L2217, L3602).
+C3_TANK_TEMP_FAULT = 0xFF
 
 BASIC_MIN_LEN = 24  # body type byte + 23 data bytes up to the error code
 # Optional flags byte after the error code. Every captured frame (25 and 27
@@ -126,7 +131,7 @@ class C3BasicStatus:
     room_min: float
     dhw_max: int
     dhw_min: int
-    dhw_tank_temp: int
+    dhw_tank_temp: int | None
     error_code: int
     # body[24] flags (midea-local ``tbh_control`` / ``HMIEnergyAnaSetEN`` /
     # ``SysEnergyAnaEN``). Candidate meaning from midea-local, not confirmed on
@@ -155,11 +160,18 @@ class C3BasicStatus:
         return float(self.zone2_heat_min), float(self.zone2_heat_max)
 
 
+def _decode_signed_tank_temp(raw: int) -> int | None:
+    """Decode signed int8 tank_actual_temp (0xFF = sensor fault -> None)."""
+    if raw == C3_TANK_TEMP_FAULT:
+        return None
+    return raw - 256 if raw > 127 else raw
+
+
 def decode_c3_basic(body: bytes | bytearray) -> C3BasicStatus | None:
     """Decode a C3 basic status body, or None if it is not one."""
     if len(body) < BASIC_MIN_LEN or body[0] != BODY_BASIC:
         return None
-    if body[4] not in (C3_MODE_COOL, C3_MODE_HEAT):
+    if body[4] not in (C3_MODE_AUTO, C3_MODE_COOL, C3_MODE_HEAT):
         return None
     b1, b2, b3 = body[1], body[2], body[3]
     flags = body[BASIC_FLAGS_INDEX] if len(body) > BASIC_FLAGS_INDEX else None
@@ -197,7 +209,7 @@ def decode_c3_basic(body: bytes | bytearray) -> C3BasicStatus | None:
         room_min=body[19] / 2,
         dhw_max=body[20],
         dhw_min=body[21],
-        dhw_tank_temp=body[22],
+        dhw_tank_temp=_decode_signed_tank_temp(body[22]),
         error_code=body[23],
         tbh_control=None if flags is None else bool(flags & 0x80),
         hmi_energy_analysis=None if flags is None else bool(flags & 0x40),
@@ -436,6 +448,7 @@ __all__ = [
     "BODY_ECO",
     "BODY_SILENCE",
     "C3BasicStatus",
+    "C3_MODE_AUTO",
     "C3_MODE_COOL",
     "C3_MODE_HEAT",
     "FEATURE_BODY_TYPES",

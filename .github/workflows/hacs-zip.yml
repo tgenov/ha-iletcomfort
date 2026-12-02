@@ -1,0 +1,48 @@
+name: hacs-zip
+
+# Builds custom_components/iletcomfort into iletcomfort.zip and uploads it to a
+# release. HACS installs this asset (hacs.json: zip_release). GitHub counts the
+# downloads of each asset, which shows how many installs and updates each
+# version gets.
+#
+# release-please calls this after it creates a release. Run it by hand
+# (Actions → hacs-zip → Run workflow) to add or replace the zip of any release,
+# for example after a failed upload or for an older release.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, for example v0.40.0
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v0.40.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    name: Build and upload iletcomfort.zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Build the zip (integration files at the zip root)
+        run: |
+          cd custom_components/iletcomfort
+          zip -r -X "$GITHUB_WORKSPACE/iletcomfort.zip" . -x '__pycache__/*' '*/__pycache__/*' '*.pyc'
+          cd "$GITHUB_WORKSPACE"
+          unzip -l iletcomfort.zip | grep -q ' manifest.json$'
+
+      - name: Upload the zip to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ inputs.tag }}" iletcomfort.zip --clobber --repo "$GITHUB_REPOSITORY"

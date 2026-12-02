@@ -20,17 +20,23 @@ import pytest
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
+    REVOLUTIONS_PER_MINUTE,
+    EntityCategory,
     UnitOfElectricCurrent,
     UnitOfElectricPotential,
     UnitOfEnergy,
     UnitOfFrequency,
+    UnitOfPower,
     UnitOfTemperature,
     UnitOfTime,
     UnitOfVolumeFlowRate,
 )
 
 from custom_components.iletcomfort.api import decode_its_sensors, decode_its_status
-from custom_components.iletcomfort.binary_sensor import BINARY_SENSOR_DESCRIPTIONS
+from custom_components.iletcomfort.binary_sensor import (
+    BINARY_SENSOR_DESCRIPTIONS,
+    PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS,
+)
 from custom_components.iletcomfort.climate import ILetComfortClimate
 from custom_components.iletcomfort.protocols import (
     build_snapshot,
@@ -47,6 +53,7 @@ from custom_components.iletcomfort.number import (
 )
 from custom_components.iletcomfort.select import (
     ILetComfortKjrh120lModeSelect,
+    ILetComfortKjrh120lSilentLevelSelect,
     ILetComfortMuteSelect,
 )
 from custom_components.iletcomfort.sensor import (
@@ -57,6 +64,10 @@ from custom_components.iletcomfort.sensor import (
 from custom_components.iletcomfort.switch import (
     ILetComfortBoostSwitch,
     ILetComfortKjrh120lDhwPowerSwitch,
+    ILetComfortKjrh120lFastDhwSwitch,
+    ILetComfortKjrh120lSilentSwitch,
+    ILetComfortKjrh120lTbhSwitch,
+    ILetComfortKjrh120lZone1CurveSwitch,
     ILetComfortKjrh120lZone1PowerSwitch,
 )
 from custom_components.iletcomfort.water_heater import ILetComfortDhw
@@ -218,6 +229,33 @@ _PINNED_SENSORS: dict[str, tuple[Any, Any, Any]] = {
         UnitOfElectricCurrent.AMPERE,
     ),
     "exv_steps": (None, SensorStateClass.MEASUREMENT, None),
+    # ATW 0x10 / 0x0A values matched to the wired controller (#341, #366).
+    "heat_pump_capacity": (
+        SensorDeviceClass.POWER,
+        SensorStateClass.MEASUREMENT,
+        UnitOfPower.KILO_WATT,
+    ),
+    "suction_temp": (
+        SensorDeviceClass.TEMPERATURE,
+        SensorStateClass.MEASUREMENT,
+        UnitOfTemperature.CELSIUS,
+    ),
+    "compressor_target_freq": (
+        SensorDeviceClass.FREQUENCY,
+        SensorStateClass.MEASUREMENT,
+        UnitOfFrequency.HERTZ,
+    ),
+    "comp_run_time": (
+        SensorDeviceClass.DURATION,
+        SensorStateClass.MEASUREMENT,
+        UnitOfTime.MINUTES,
+    ),
+    "fan_speed": (None, SensorStateClass.MEASUREMENT, REVOLUTIONS_PER_MINUTE),
+    "compressor_current": (
+        SensorDeviceClass.CURRENT,
+        SensorStateClass.MEASUREMENT,
+        UnitOfElectricCurrent.AMPERE,
+    ),
     "total_thermal_energy": (
         SensorDeviceClass.ENERGY,
         SensorStateClass.TOTAL_INCREASING,
@@ -229,6 +267,13 @@ _PINNED_BINARY_SENSORS: dict[str, Any] = {
     "compressor_running": BinarySensorDeviceClass.RUNNING,
     "ibh_running": BinarySensorDeviceClass.RUNNING,
     "error": BinarySensorDeviceClass.PROBLEM,
+}
+
+
+# Push-only ATW binary sensors (#129), created from ``push_operation``.
+_PINNED_PUSH_OPERATION_BINARY_SENSORS: dict[str, Any] = {
+    "dhw_active": (BinarySensorDeviceClass.RUNNING, None),
+    "heating_active": (BinarySensorDeviceClass.RUNNING, EntityCategory.DIAGNOSTIC),
 }
 
 
@@ -253,6 +298,15 @@ def test_binary_sensor_entity_stability_contract() -> None:
     for key, device_class in _PINNED_BINARY_SENSORS.items():
         assert key in actual, f"Pinned binary sensor key removed: {key}"
         assert actual[key] == device_class
+
+
+def test_push_operation_binary_sensor_stability_contract() -> None:
+    """Push-only binary sensor keys, device classes and categories stay stable."""
+    actual = {
+        desc.key: (desc.device_class, desc.entity_category)
+        for desc in PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS
+    }
+    assert actual == _PINNED_PUSH_OPERATION_BINARY_SENSORS
 
 
 def test_platform_unique_id_stability_contract() -> None:
@@ -283,6 +337,21 @@ def test_platform_unique_id_stability_contract() -> None:
     assert (
         ILetComfortKjrh120lDhwPowerSwitch(coord).unique_id
         == "APPL123_kjrh120l_dhw_power"
+    )
+    # KJRH-120L controls from the 2026-12-01 capture (#69).
+    assert (
+        ILetComfortKjrh120lZone1CurveSwitch(coord).unique_id
+        == "APPL123_kjrh120l_zone1_curve"
+    )
+    assert (
+        ILetComfortKjrh120lFastDhwSwitch(coord).unique_id
+        == "APPL123_kjrh120l_fast_dhw"
+    )
+    assert ILetComfortKjrh120lTbhSwitch(coord).unique_id == "APPL123_kjrh120l_tbh"
+    assert ILetComfortKjrh120lSilentSwitch(coord).unique_id == "APPL123_kjrh120l_silent"
+    assert (
+        ILetComfortKjrh120lSilentLevelSelect(coord).unique_id
+        == "APPL123_kjrh120l_silent_level"
     )
     # Energy-history diagnostic sensors (#275): created only when the entry
     # has an energy-history sync.

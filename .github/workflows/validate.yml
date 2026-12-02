@@ -3,8 +3,13 @@ name: validate
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  # Pushes to main run this through release-please.yml, so that a release
+  # is created only after these checks pass on the same commit.
+  workflow_call:
+
+# The checks only read the code, also when release-please.yml calls them.
+permissions:
+  contents: read
 
 jobs:
   ruff:
@@ -12,11 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-          python-version-file: .python-version
       - name: Sync locked dev dependencies and run ruff
         run: |
           uv sync --frozen
@@ -27,11 +31,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
-          python-version-file: .python-version
       - name: Sync locked dev dependencies and run mypy
         run: |
           uv sync --frozen

@@ -330,5 +330,53 @@
       "th_temp": 44.0,
       "water_flow": 87
     }
+  },
+  {
+    "id": "atw_hyundai_25byte_e8_fault_push_issue129",
+    "source_issue": "#129",
+    "hardware": "Hyundai HPSI-Split 12 kW (25-byte status, MQTT push in phone app mode); 0x04 is the last energy push before the fault (14:05:25)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "frames": {
+      "0x01": "01,01,75,90,03,03,2f,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,41,45,00",
+      "0x04": "04,00,00,00,37,fc,00,00,7f,61,fd,2f,1e,32,30,ff,ff,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,ef,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,1e,00,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "set_temperature": 50,
+      "t5s_def": 47.0,
+      "box_bottom_temp": 65.0,
+      "error_code": 69,
+      "comp_running": null,
+      "ibh_running": false,
+      "atw_operation_flags": 0,
+      "atw_dhw_active": false,
+      "total_kwh": 14332,
+      "total_thermal_kwh": 32609
+    }
+  },
+  {
+    "id": "atw_hyundai_25byte_e8_cleared_push_issue129",
+    "source_issue": "#129",
+    "hardware": "Hyundai HPSI-Split 12 kW (25-byte status, MQTT push in phone app mode)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "frames": {
+      "0x01": "01,01,75,90,03,03,2f,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,41,00,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "set_temperature": 50,
+      "t5s_def": 47.0,
+      "box_bottom_temp": 65.0,
+      "error_code": 0,
+      "comp_running": null,
+      "ibh_running": null,
+      "atw_dhw_active": null
+    }
   }
 ]

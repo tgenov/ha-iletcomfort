@@ -20,10 +20,16 @@ from .atw import AtwAdapter
 from .base import HeatPumpState, ProtocolAdapter, profile_climate_temp_bounds
 from .kjr86t3 import Kjr86t3Adapter
 from .kjrh120l import Kjrh120lAdapter
-from .probes import OptionalProbe
+from .kjrh120l2 import Kjrh120l2Adapter
+from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile, appliance_sn8, resolve_profile, sn8_from_serial
 from .read import ReadPlan, run_read_plan
-from .snapshot import build_snapshot, flatten_status, merge_atw_energy_notify
+from .snapshot import (
+    build_snapshot,
+    flatten_status,
+    guard_retained_energy_counters,
+    merge_atw_energy_notify,
+)
 from .standard import StandardAdapter
 from .views import (
     REMOVABLE_CAPABILITIES,
@@ -50,6 +56,7 @@ _ADAPTERS: dict[ModelProfile, ProtocolAdapter] = {
     ModelProfile.ATW: AtwAdapter(),
     ModelProfile.KJRH120L: Kjrh120lAdapter(),
     ModelProfile.KJR86T3: Kjr86t3Adapter(),
+    ModelProfile.KJRH120L2: Kjrh120l2Adapter(),
 }
 
 
@@ -61,6 +68,45 @@ def get_adapter(sn8_or_profile: str | ModelProfile | None) -> ProtocolAdapter:
         else resolve_profile(sn8_or_profile)
     )
     return _ADAPTERS[profile]
+
+
+def all_probe_specs() -> tuple[OptionalProbe, ...]:
+    """Return the optional probes of every registered dialect (#360).
+
+    In registry order, each ``capability`` once. ``DeviceCapabilities``
+    keeps one session ``ProbeState`` for each, so the diagnostics ``probes``
+    block shows the same keys for every dialect. Two dialects that name the
+    same ``capability`` share its state and must give the same
+    ``diagnostics_key``.
+    """
+    specs: dict[str, OptionalProbe] = {}
+    for adapter in _ADAPTERS.values():
+        for spec in adapter.probe_catalogue:
+            known = specs.get(spec.capability)
+            if known is None:
+                specs[spec.capability] = spec
+            elif known.diagnostics_key != spec.diagnostics_key:
+                raise ValueError(
+                    f"probe capability {spec.capability!r} has two diagnostics keys"
+                )
+    return tuple(specs.values())
+
+
+def is_push_energy_frame(subtype: int, body: bytes | bytearray) -> bool:
+    """Return True when a push frame is an energy frame of any dialect (#358).
+
+    The MQTT push client routes a frame to its energy callback with this, so
+    it never names a dialect subtype. It checks every registered dialect's
+    ``push_energy`` rules, not only the selected dialect's: the client runs
+    before ``sn8`` is known and is not restarted on a dialect change, and the
+    health machine applies the frame for the dialect of each event (a frame
+    on a dialect without rules only refreshes the push freshness).
+    """
+    return any(
+        rules.subtype == subtype and len(body) >= rules.min_len
+        for rules in (adapter.push_energy for adapter in _ADAPTERS.values())
+        if rules is not None
+    )
 
 
 def dialect_label(sn8: str | None) -> str:
@@ -133,7 +179,11 @@ __all__ = [
     "HeatPumpState",
     "Kjr86t3Adapter",
     "Kjrh120lAdapter",
+    "Kjrh120l2Adapter",
     "OptionalProbe",
+    "ProbeOutcome",
+    "OverlayContext",
+    "CounterSource",
     "ProtocolAdapter",
     "ReadPlan",
     "run_read_plan",
@@ -148,7 +198,10 @@ __all__ = [
     "WriteRefused",
     "get_adapter",
     "is_kjrh120l_dual_state",
+    "all_probe_specs",
+    "is_push_energy_frame",
     "merge_atw_energy_notify",
+    "guard_retained_energy_counters",
     "profile_climate_temp_bounds",
     "project_climate_view",
     "project_entity_capabilities",

@@ -4,6 +4,10 @@
   "after_dependencies": [
     "recorder"
   ],
+  "categories": [
+    "climate.heat_pumps_air_conditioning",
+    "climate.water_heaters"
+  ],
   "codeowners": [
     "@tgenov"
   ],
@@ -14,5 +18,5 @@
   "requirements": [
     "paho-mqtt>=1.6"
   ],
-  "version": "0.39.0"
+  "version": "0.49.0"
 }
