@@ -328,10 +328,11 @@ to a supported operating mode remains possible.
 
 If a maintainer asks for a page probe, a subtype sweep, an energy outdoor-temperature
 profile, or paired running/idle snapshots, you do **not** need to install Python or
-disable Home Assistant. You can run everything remotely from **Developer Tools → Actions**
-using **`iletcomfort.capture_probe`**:
+disable Home Assistant. You can run everything remotely from **Settings → Tools → Actions**
+(called **Developer Tools → Actions** on older Home Assistant versions) using
+**`iletcomfort.capture_probe`**:
 
-1. Open **Developer Tools → Actions** and select **`iletcomfort.capture_probe`**.
+1. Open **Settings → Tools → Actions** and select **`iletcomfort.capture_probe`**.
 2. Pick your **Heat pump** entry (`config_entry_id`) and the requested **Probe mode**:
    - `snapshot` — captures the current state and raw frames into slot `a` or `b`
      (with an optional `label`, e.g. `compressor running` and `compressor idle`),
