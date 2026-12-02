@@ -121,9 +121,10 @@ KJRH120L2_DC_CURRENT_INDEX = 143  # u16 /100 A
 KJRH120L2_THERMAL_ENERGY_INDEX = 25  # u32 /100 kWh, produced
 KJRH120L2_ELECTRIC_ENERGY_INDEX = 37  # u32 /100 kWh, consumed
 
-KJRH120L2_RUN_MODE_AUTO = 1
+# IduMode (T_0000_C3_10004830_2025112601.lua L90-100, L426): 2=cool, 3=heat, 5=auto.
 KJRH120L2_RUN_MODE_COOL = 2
 KJRH120L2_RUN_MODE_HEAT = 3
+KJRH120L2_RUN_MODE_AUTO = 5
 # Controller run mode -> (status mode, status mode name).
 _RUN_MODE_TO_STATUS = {
     KJRH120L2_RUN_MODE_HEAT: (1, "Heat"),
@@ -142,6 +143,7 @@ KJRH120L2_RUN_MODE_SWITCH_REFUSED = (
     "use the iLetComfort app to change between Heat and Cool"
 )
 
+_UNUSED_U8 = 0xFF
 _UNUSED_S16 = (0x7FFF, 0x8000)
 _UNUSED_U16 = 0xFFFF
 _UNUSED_U32 = (0, 0xFFFFFFFF)
@@ -289,7 +291,10 @@ def parse_optional_kjrh120l2_page_reply(
 
 
 def _u8(body: bytes | bytearray, index: int) -> int | None:
-    return body[index] if len(body) > index else None
+    if len(body) <= index:
+        return None
+    raw = body[index]
+    return None if raw == _UNUSED_U8 else raw
 
 
 def _u16(body: bytes | bytearray, index: int) -> int | None:
@@ -362,14 +367,14 @@ def decode_kjrh120l2_status(
             if (cap := _u8(config, KJRH120L2_DHW_CAPABLE_INDEX)) is None
             else cap != 0
         ),
-        zone1_heat_max=_u16_tenths(config, KJRH120L2_ZONE1_HEAT_MAX_INDEX),
-        zone1_heat_min=_u16_tenths(config, KJRH120L2_ZONE1_HEAT_MIN_INDEX),
-        zone1_cool_max=_u16_tenths(config, KJRH120L2_ZONE1_COOL_MAX_INDEX),
-        zone1_cool_min=_u16_tenths(config, KJRH120L2_ZONE1_COOL_MIN_INDEX),
-        room_max=_u16_tenths(config, KJRH120L2_ROOM_MAX_INDEX),
-        room_min=_u16_tenths(config, KJRH120L2_ROOM_MIN_INDEX),
-        dhw_max=_u16_tenths(config, KJRH120L2_DHW_MAX_INDEX),
-        dhw_min=_u16_tenths(config, KJRH120L2_DHW_MIN_INDEX),
+        zone1_heat_max=_temp(config, KJRH120L2_ZONE1_HEAT_MAX_INDEX),
+        zone1_heat_min=_temp(config, KJRH120L2_ZONE1_HEAT_MIN_INDEX),
+        zone1_cool_max=_temp(config, KJRH120L2_ZONE1_COOL_MAX_INDEX),
+        zone1_cool_min=_temp(config, KJRH120L2_ZONE1_COOL_MIN_INDEX),
+        room_max=_temp(config, KJRH120L2_ROOM_MAX_INDEX),
+        room_min=_temp(config, KJRH120L2_ROOM_MIN_INDEX),
+        dhw_max=_temp(config, KJRH120L2_DHW_MAX_INDEX),
+        dhw_min=_temp(config, KJRH120L2_DHW_MIN_INDEX),
         energy_page=bytes(energy).hex() if energy else None,
     )
     status.kjrh120l2 = page
