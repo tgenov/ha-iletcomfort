@@ -1,6 +1,6 @@
 {
   "name": "iLetComfort Heat Pump",
-  "homeassistant": "2024.1.0",
+  "homeassistant": "2025.11.0",
   "render_readme": true,
   "zip_release": true,
   "filename": "iletcomfort.zip"

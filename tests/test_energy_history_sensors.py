@@ -141,10 +141,10 @@ def _entity_id(hass: HomeAssistant, unique_id: str) -> str:
 
 
 async def test_no_entity_without_the_time_rule(
-    hass: HomeAssistant, mock_dollin_client: MagicMock
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, mock_dollin_client: MagicMock
 ) -> None:
-    """Today (LABEL_TIME_RULE is None): no new entity, also with the option on."""
-    assert energy_sync.LABEL_TIME_RULE is None
+    """When LABEL_TIME_RULE is None: no new entity, also with the option on."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", None)
     entry = make_entry(enabled=True)
     entry.add_to_hass(hass)
 

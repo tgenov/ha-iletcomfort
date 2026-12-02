@@ -56,6 +56,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final, Protocol, TypeVar, cast
+from zoneinfo import ZoneInfo
 
 import requests
 import voluptuous as vol
@@ -119,20 +120,23 @@ _LOGGER = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-# TODO(#281): set the vendor label rule when the time zone is confirmed.
-# The labels are probably Central European Time, not the zone of Home
-# Assistant, but the DST behaviour is not known. While this is None, the
-# options flow does not offer the import, the service refuses, and no sync
-# runs. Do not guess a zone. Candidates: ``TimeRule.local_start(ZoneInfo(
-# "Europe/..."))`` (European zone with DST) or a fixed UTC+1 zone.
-# When you set the rule, also:
-# - raise the "homeassistant" minimum in hacs.json to the first Home
-#   Assistant release with recorder schema 52 (``mean_type`` + ``unit_class``,
-#   docs/ENERGY_HISTORY_DESIGN.md);
-# - make sure that ``recorder.tasks.SynchronizeTask(future)`` exists with that
-#   constructor in that minimum release (``RecorderStatisticsStore``);
-# - update ``test_the_time_rule_has_no_default`` in tests/test_energy_sync.py.
-LABEL_TIME_RULE: TimeRule | None = None
+# The vendor label rule (#281). The #265 runs show that an hourly label is the
+# START of the hour in UTC+1 in winter. It is not known if the vendor clock
+# follows DST in summer. These are the two candidates; the evidence tests in
+# tests/test_energy_time_rule_evidence.py pin what each one does. A
+# ``--day 2026-03-29`` run decides: 23 labels mean DST. 24 labels mean FIXED
+# only if the ``02:00`` value is real energy (non-zero, close to the hours next
+# to it) from a unit that ran that night; a DST vendor can fill the missing hour
+# with a zero. Otherwise the run is inconclusive.
+#: UTC+1 all year. POSIX sign inversion: ``Etc/GMT-1`` is UTC+1.
+CANDIDATE_RULE_FIXED_UTC1: Final[TimeRule] = TimeRule.local_start(ZoneInfo("Etc/GMT-1"))
+#: CET in winter and CEST in summer.
+CANDIDATE_RULE_EUROPE_WARSAW: Final[TimeRule] = TimeRule.local_start(ZoneInfo("Europe/Warsaw"))
+
+# Settled by #281 / #265: winter active-hour check (12:00 non-zero at 11:09 UTC),
+# 24-hour 2026-10-25 day, and 7-day summer outdoor-temp profile (2026-09-15..21,
+# Poland) rule out DST (UTC+2) and confirm fixed UTC+1 start-of-hour.
+LABEL_TIME_RULE: TimeRule | None = CANDIDATE_RULE_FIXED_UTC1
 
 #: Days that each run reads again: today and the days before it. The vendor's
 #: late-change behaviour is not known yet (#281), so the window is safe and wide.
@@ -1360,6 +1364,8 @@ def sensor_attributes(sync: EnergyHistorySync, entry: ConfigEntry) -> dict[str, 
 
 
 __all__ = [
+    "CANDIDATE_RULE_EUROPE_WARSAW",
+    "CANDIDATE_RULE_FIXED_UTC1",
     "IMPORTED_STATISTICS",
     "LABEL_TIME_RULE",
     "LOOKBACK_DAYS",

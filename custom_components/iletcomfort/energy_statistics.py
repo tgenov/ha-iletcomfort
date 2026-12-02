@@ -344,8 +344,8 @@ class MetadataForm(Enum):
     """The form of ``StatisticMetaData`` that the installed Home Assistant accepts."""
 
     HAS_MEAN = "has_mean"  # recorder schema < 49: has_mean, no mean_type, no unit_class
-    MEAN_TYPE = "mean_type"  # schema 49-51: mean_type, no unit_class
-    MEAN_TYPE_UNIT_CLASS = "mean_type_unit_class"  # schema >= 52 (2026.10.4 and later)
+    MEAN_TYPE = "mean_type"  # schema >= 49, before HA 2025.11.0: mean_type, no unit_class
+    MEAN_TYPE_UNIT_CLASS = "mean_type_unit_class"  # HA 2025.11.0 and later
 
 
 def detect_metadata_form() -> MetadataForm:
@@ -376,14 +376,16 @@ def _version_dependent_fields(form: MetadataForm) -> dict[str, Any]:
     """Return the metadata keys that depend on the Home Assistant version.
 
     This is the ONE place for version-dependent keys. Boundaries (from the
-    Home Assistant 2026.10.4 source; the release of each schema is not
-    verified):
+    Home Assistant 2026.10.4 source and the release tags checked in #278):
 
     - Recorder schema 49 (``CIRCULAR_MEAN_SCHEMA_VERSION``) added
       ``mean_type`` (``StatisticMeanType``). Earlier versions only know
       ``has_mean``; we expect them to raise on ``mean_type``.
-    - Recorder schema 52 (``UNIT_CLASS_SCHEMA_VERSION``) added
-      ``unit_class``. We expect earlier versions to raise on ``unit_class``.
+    - Home Assistant 2025.11.0 added ``unit_class``; 2025.10.0 does not have
+      it. The schema number changed between releases
+      (``UNIT_CLASS_SCHEMA_VERSION`` is 51 in 2025.11.0 and 52 in 2026.10.4),
+      so the release is the boundary. We expect earlier versions to raise on
+      ``unit_class``. 2025.11.0 is the ``hacs.json`` minimum.
     - In 2026.10.4, ``has_mean`` is still an optional, deprecated key (a code
       comment says "will be removed in 2026.4"). A call without ``mean_type``
       or ``unit_class`` causes a ``report_usage`` with

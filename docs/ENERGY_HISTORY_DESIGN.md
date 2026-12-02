@@ -16,7 +16,10 @@ The items marked **decided** use the first `--checks` results. The code does not
 other items yet.
 
 - **Time zone and label position.** The caller must give a `TimeRule`. There is
-  no default. The candidates are `TimeRule.local_start(tz)`,
+  no default. The #265 runs show that a label is the **start** of the hour in
+  UTC+1 in winter. Two candidates stay (`energy_sync.CANDIDATE_RULE_FIXED_UTC1`,
+  `Etc/GMT-1`, and `energy_sync.CANDIDATE_RULE_EUROPE_WARSAW`); see
+  "Release checklist (#280)". The general parser candidates are `TimeRule.local_start(tz)`,
   `TimeRule.local_end(tz)`, `UTC_START` and `UTC_END`
   (`candidate_rules(tz)` returns all four by name). The caller also chooses the
   local zone (HA configuration or device region).
@@ -156,15 +159,15 @@ source states it.
 | Fact | Evidence |
 |---|---|
 | `mean_type` (`StatisticMeanType`: `NONE`, `ARITHMETIC`, `CIRCULAR`) came with recorder schema 49. | `CIRCULAR_MEAN_SCHEMA_VERSION = 49` |
-| `unit_class` came with recorder schema 52. | `UNIT_CLASS_SCHEMA_VERSION = 52` |
-| Schema 48 came with HA 2025.1. The release of schemas 49 and 52 is not in the source. | `migration.py` comments stop at 48 |
+| `unit_class` came with Home Assistant 2025.11.0. The schema number is not stable: `UNIT_CLASS_SCHEMA_VERSION` is 51 in 2025.11.0 and 52 in 2026.10.4. So we name the release, not the schema. | `UNIT_CLASS_SCHEMA_VERSION`; release tags checked in #278 |
+| Schema 48 came with HA 2025.1. The 2025.11.0 tag has `mean_type` and `unit_class` in `StatisticMetaData`, and `SynchronizeTask` with a `future` field. The 2025.10.0 tag has no `UNIT_CLASS_SCHEMA_VERSION`. | `migration.py`; release tags checked in #278 |
 | In 2026.10.4 (schema 53), `has_mean` is still a `NotRequired` key and a database column. A comment says "has_mean will be removed in 2026.4"; that did not occur. | `models/statistics.py`, `db_schema.py` |
 | In 2026.10.4, metadata without `mean_type` or `unit_class` still works: the recorder fills them in. It also calls `report_usage(..., breaks_in_ha_version="2026.11")`. 2026.11 is released, but its code was not read here. Assume that 2026.11 and later need both keys. | `async_add_external_statistics` |
 | In 2026.10.4, the recorder creates a new metadata row with `StatisticsMeta(**metadata)`. SQLAlchemy raises an error for a keyword that is not a column. So we expect that an HA version without a key (for example `mean_type` on 2024.1) fails the import in the recorder thread. This is inferred from the 2026.10.4 code; it was not run on 2024.1. | `StatisticsMeta.from_meta` |
 
 So there are three forms: `has_mean` only (schema < 49, this includes the
-current minimum 2024.1.0), `mean_type` without `unit_class` (schema 49–51), and
-`mean_type` with `unit_class` (schema 52 and later, 2026.10.4).
+old minimum 2024.1.0), `mean_type` without `unit_class` (releases before Home Assistant 2025.11.0), and
+`mean_type` with `unit_class` (Home Assistant 2025.11.0 and later).
 
 ### What the code does
 
@@ -184,9 +187,9 @@ current minimum 2024.1.0), `mean_type` without `unit_class` (schema 49–51), an
 
 ### Recommendation
 
-Raise the `hacs.json` minimum to an HA version with recorder schema 52 or later
-when the energy sync (#278) ships. Keep the three-form builder until then, at
-no extra cost.
+The `hacs.json` minimum is Home Assistant 2025.11.0 (#278, #280). It is the
+first release with `mean_type` + `unit_class` and `SynchronizeTask.future`.
+The three-form builder stays, at no extra cost.
 
 Reasons:
 
@@ -195,12 +198,12 @@ Reasons:
 - 2026.10.4 announces that metadata without `mean_type` and `unit_class`
   breaks in 2026.11, and 2026.11 is released. So the newest form is necessary. The old forms
   only help users of old HA versions.
-- If the minimum is not raised, a CI job with an old HA (for example 2024.1.0)
-  is necessary to test the `HAS_MEAN` form against a real recorder.
+- With the old minimum (2024.1.0), a CI job with an old HA would be necessary
+  to test the `HAS_MEAN` form against a real recorder.
 
-Before you set the new minimum, find the HA release that has recorder schema 52
-(read `SCHEMA_VERSION` in `recorder/db_schema.py` of each release). This note
-does not state it, because it was not verified.
+The minimum release was found in the Home Assistant source at the release tags
+(#278): 2025.11.0 has the two keys and `SynchronizeTask.future`, and 2025.10.0
+does not have `unit_class`. Do not state the minimum as a schema number.
 
 ## Sync and recorder writes (#278)
 
@@ -275,3 +278,61 @@ recorder. The session rules are in AGENTS.md §3.
   it on again imports the full history again (the stored hours are replaced).
 - **Unload.** `async_stop` cancels and waits for the sync tasks before it
   closes the client, and runs before the coordinator leaves `hass.data`.
+
+## Release checklist (#280)
+
+The energy history import is inert while `energy_sync.LABEL_TIME_RULE` is
+`None`. Everything else for the release is done: `hacs.json` states Home
+Assistant 2025.11.0.
+
+The vendor labels are the start of the hour in UTC+1 in winter (#281). It is
+not known if the vendor clock follows DST. The two candidates are module
+constants in `energy_sync.py`:
+
+| Candidate | Rule | Summer label `12:00` |
+|---|---|---|
+| `CANDIDATE_RULE_FIXED_UTC1` | `TimeRule.local_start(ZoneInfo("Etc/GMT-1"))`, UTC+1 all year (POSIX sign: `Etc/GMT-1` is UTC+1) | 11:00 UTC |
+| `CANDIDATE_RULE_EUROPE_WARSAW` | `TimeRule.local_start(ZoneInfo("Europe/Warsaw"))`, CET/CEST | 10:00 UTC |
+
+`tests/test_energy_time_rule_evidence.py` pins what each candidate does:
+
+- 2026-10-25, 24 labels `00:00`–`23:00` (the vendor response): FIXED gives
+  24 consecutive hours. Europe/Warsaw gives 24 points with no issue, but the
+  hour 01:00 UTC (the CET `02:00`) has no point.
+- 2026-03-29, 24 labels: FIXED is clean. Europe/Warsaw drops `02:00` with a
+  `NONEXISTENT_LOCAL_TIME` issue (23 points).
+- 2026-03-29, 23 labels (no `02:00`): Europe/Warsaw is clean. FIXED gives 23
+  points with no issue, but the hour 01:00 UTC has no point.
+
+Steps:
+
+1. Get a `--day 2026-03-29` run from a unit with history before April (#281).
+   - 23 labels: choose `CANDIDATE_RULE_EUROPE_WARSAW`.
+   - 24 labels: choose `CANDIDATE_RULE_FIXED_UTC1` only if the `02:00` hour has
+     real energy (non-zero and close to the hours next to it) from a unit that
+     ran that night. A vendor clock with DST can fill the missing spring hour
+     with a zero. The app's hourly chart for that day shows the `02:00` bar.
+   - Otherwise the run is inconclusive. Get another unit or another check.
+2. Set `LABEL_TIME_RULE` to that candidate and remove the TODO.
+3. Update the tests that assert `LABEL_TIME_RULE is None`:
+   - `test_the_time_rule_has_no_default` in `tests/test_energy_sync.py`;
+   - `tests/test_energy_sync_integration.py` (around line 82);
+   - `tests/test_energy_history_sensors.py` (around line 147, and the
+     docstrings at lines 6 and 146).
+
+   `test_no_time_rule_means_no_sync` in `tests/test_energy_sync.py` patches
+   `None` itself and can stay.
+4. Merge the docs PR #292 after you remove its two
+   `<!-- REMOVE when LABEL_TIME_RULE is set (#281) -->` notes.
+
+Notes:
+
+- With the FIXED rule, the diagnostics `time_zone` shows `Etc/GMT-1`. That
+  zone is UTC+1, not UTC−1.
+- With the Europe/Warsaw rule, the autumn change day has one hour without a
+  point and no parse issue, so diagnostics show nothing. If the vendor merges
+  the repeated hour into one label, its energy is still in the sum.
+- `hacs.json` raises the minimum to Home Assistant 2025.11.0. HACS then stops
+  offering updates to users on older versions. Say "Requires Home Assistant
+  2025.11.0" in the release notes (use a `BREAKING CHANGE` footer when you
+  squash-merge).
