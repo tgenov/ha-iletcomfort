@@ -74,6 +74,8 @@ KJRH120L_ZONE1_COOL_MIN_INDEX = 40
 # idx 39 -> body[47] (dhw_max_set_temp), idx 40 -> body[48] (dhw_min_set_temp).
 KJRH120L_DHW_MAX_INDEX = 47
 KJRH120L_DHW_MIN_INDEX = 48
+# Fault code (T_0000_C3_17100003_2024011601.lua L1015-1022: idx 42 -> body[50], uint8_t).
+KJRH120L_ERROR_CODE_INDEX = 50
 KJRH120L_TBH_INDEX = 18  # field 0x0a
 KJRH120L_FAST_DHW_INDEX = 19  # field 0x0b
 # Zone 1 weather curve (T_0000_C3_17100003.lua L693, L1116-1134):
@@ -239,8 +241,12 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
     status.raw_body = bytes(body)
     body_len = len(body)
 
-    # No status byte is confirmed as a fault code: unknown, not 0 (#319).
-    status.error_code = None
+    # Fault code at body[50] (idx 42, T_0000_C3_17100003.lua L1015-1022).
+    # Stays None on short frames or 0xFF sentinel (#319).
+    if body_len > KJRH120L_ERROR_CODE_INDEX and body[KJRH120L_ERROR_CODE_INDEX] != 0xFF:
+        status.error_code = body[KJRH120L_ERROR_CODE_INDEX]
+    else:
+        status.error_code = None
     # No compressor-running signal has been confirmed in this frame, so
     # comp_running stays None (unknown, not False; #231). Compressor
     # frequency, energy, run hours, EXV and pressures are not in this frame
