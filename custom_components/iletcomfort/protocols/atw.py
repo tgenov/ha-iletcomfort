@@ -748,11 +748,34 @@ _ATW_UNIT_COUNTER_FIELDS = ("total_kwh", "total_thermal_kwh")
 # Live 0x10 values (#366) that a counters-only overlay clears: a push rebuild
 # starts from the cached snapshot, and these must not show the setup poll's
 # value as a current reading (P2).
+# Live 0x10 fields that must be cleared on the counters-only path (reused 0x10
+# or phone-app push rebuild) so a stale setup-poll value is never republished
+# as a current reading (P2, #372).
 _ATW_UNIT_LIVE_STATUS_FIELDS = (
+    "comp_frq",
+    "comp_running",
+    "exv_drg",
+    "pressure_h",
     "fan_speed_rpm",
     "comp_current",
     "comp_target_frq",
     "unit_capacity_kw",
+)
+_ATW_UNIT_LIVE_SENSOR_FIELDS = (
+    "t3_temp",
+    "t4_temp",
+    "tp_temp",
+    "twin_temp",
+    "twout_temp",
+    "odu_voltage",
+    "t1_temp",
+    "t2_temp",
+    "t2b_temp",
+    "suction_temp",
+    "dc_current",
+    "dc_voltage",
+    "tf_temp",
+    "water_flow",
 )
 
 # Optional subtypes the coordinator probes on ATW units (#120, #139, #188).
@@ -872,8 +895,14 @@ def apply_atw_overlays(
             status = _apply_atw_unit_counters(unit_body, status)
             cleared: dict[str, Any] = dict.fromkeys(_ATW_UNIT_LIVE_STATUS_FIELDS)
             status = dataclasses.replace(status, **cleared)
-            if sensors is not None and sensors.suction_temp is not None:
-                sensors = dataclasses.replace(sensors, suction_temp=None)
+            if sensors is not None:
+                if sensors.raw_body[:1] == bytes((ATW_UNIT_PARAMS_SUBTYPE,)):
+                    cleared_sensors: dict[str, Any] = dict.fromkeys(
+                        _ATW_UNIT_LIVE_SENSOR_FIELDS
+                    )
+                    sensors = dataclasses.replace(sensors, **cleared_sensors)
+                elif sensors.suction_temp is not None:
+                    sensors = dataclasses.replace(sensors, suction_temp=None)
         elif sensors is not None:
             status, sensors = apply_atw_unit_params(unit_body, status, sensors)
         else:

@@ -1021,8 +1021,9 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     assert after.status.atw.silent_mode is True
     assert after.status.atw.silent_level == 1
     assert after.status.atw.silent_super_selected is False
+    # Live 0x10 sensor fields from the setup poll go unknown on push (#372).
     for field in _OVERLAY_SENSOR_FIELDS:
-        assert getattr(after.sensors, field) == getattr(before_sensors, field), field
+        assert getattr(after.sensors, field) is None, field
     assert after.has_atw_0x10 is True
 
     coord._cancel_push_status_watchdog()
