@@ -507,15 +507,20 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   ON/OFF, `bit 1` timer 1, `bit 3` Super Silent retained even when OFF, `body[2..9]` timer slots)
   and **`0x07`** 7-byte ECO (`bit 0` ON/OFF, `bit 1` timer, `body[2..6]` timer slots). We also
   retain the `0x05 <= 6B` ECO fallback (`midea-local` #300) in `apply_atw_silent` / `apply_atw_eco`.
-- **Cross-checking `midea-local` before reverse-engineering `0xC3`:** Do **not** add `midea-local`
-  as a runtime dependency (it couples to local LAN/MSmartHome and risks HA Core dependency clashes),
-  but **do** cross-check [`midea-lan/midea-local`](https://github.com/midea-lan/midea-local)
-  (`midealocal/devices/c3/message.py`) before reverse-engineering any `171H120F` subtype (`0x01`,
-  `0x04`, `0x05`, `0x0A`, `0x10`) or `0xC3` SET command (`MessageSet`, `MessageSetECO`,
-  `MessageSetSilent`). Treat `midea-local` as the candidate byte map and still verify against at
-  least one real Dollin hardware capture before shipping.
+- **Cross-checking `wuwentao/midea-lua` and `midea-local` before reverse-engineering `0xC3`:**
+  Before guessing any `0xC3` byte offset, bitmask, scaling rule, or SET frame format, check the
+  official vendor-authored Lua 5.1 protocol scripts archived in
+  [`wuwentao/midea-lua`](https://github.com/wuwentao/midea-lua/tree/main/lua/0xC3) (`lua/0xC3/`):
+  `T_0000_C3_171H120F_2023062601.lua` (ATW), `T_0000_C3_17100003_2024011601.lua` (KJRH-120L), and
+  `T_0000_C3_171000AU_2024010201.lua` (AQUAPURA). Also cross-check
+  [`midea-lan/midea-local`](https://github.com/midea-lan/midea-local)
+  (`midealocal/devices/c3/message.py`), without adding `midea-local` as a runtime dependency (it
+  couples to local LAN/MSmartHome and risks HA Core dependency clashes). Treat both Lua scripts and
+  `midea-local` as **P4 candidate byte maps** — still verify against at least one real Dollin
+  hardware capture before publishing.
   Known divergence: `midea-local` reads the `0x10` fan speed at `body[4] * 10`, while Galmet #118
-  hardware shows `body[3]` (`0x35` → 530 RPM, matched to Sinum). Do not copy that offset.
+  hardware (and `T_0000_C3_171H120F_2023062601.lua`) show `body[3]` (`0x35` → 530 RPM, matched to
+  Sinum). Do not copy that offset.
 
 ### `171H120F` control: standard Midea C3 SET — hardware-validated on Rotenso Aquami (water) & Heiwa (#42, room), opt-in
 - **Writes work with the standard Midea C3 SET**, not the 62-byte ITS frame (`build_c3_set`, `1214`):
@@ -939,6 +944,10 @@ The two `luaGet` routes that `midea-local` uses were also tested in #48:
   (non-OEM) Midea model codes were suggested and not tried.
 
 Not tested on any route: `17186T3A` (KJR-86T3, #126, found after #48) and any new controller model code.
+**Offline archive alternative (2026-12-02):** Although live cloud Lua downloads failed above,
+plaintext official Midea Lua scripts for `171H120F`, `17100003`, and `171000AU` are publicly
+archived in [`wuwentao/midea-lua/lua/0xC3/`](https://github.com/wuwentao/midea-lua/tree/main/lua/0xC3)
+and serve as offline P4 candidate specs (no runtime cloud Lua dependency needed).
 
 **`control_type` — the command-group selector.** The bundle carries it in two encodings (decimal in one
 constants block, `0x20X0` in another):
