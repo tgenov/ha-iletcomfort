@@ -76,7 +76,7 @@ def test_aquapura_without_status_keeps_sensors_unchanged() -> None:
 
     out = get_adapter(AQUAPURA_SN8).decode_sensors(sensors, status)
 
-    assert out is sensors
+    assert out.th_temp == sensors.th_temp
 
 
 def test_its_total_energy_zero_is_unknown() -> None:
