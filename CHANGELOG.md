@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.47.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.46.0...v0.47.0) (2026-12-02)
+
+
+### Features
+
+* **diagnostics:** add remote read-only capture_probe action ([#377](https://github.com/tgenov/ha-iletcomfort/issues/377)) ([#382](https://github.com/tgenov/ha-iletcomfort/issues/382)) ([7743ade](https://github.com/tgenov/ha-iletcomfort/commit/7743adec6bacd6e05316da4ab8a0c04c0fd8b1c2))
+* **kjrh120l2:** add validated Zone 1 power and target temperature writes ([#272](https://github.com/tgenov/ha-iletcomfort/issues/272)) ([#378](https://github.com/tgenov/ha-iletcomfort/issues/378)) ([6fba22f](https://github.com/tgenov/ha-iletcomfort/commit/6fba22fa67529e87c87c30c50aeb436fd14724e6))
+* **scripts:** add --temp-days outdoor temperature profile to energy_probe ([#281](https://github.com/tgenov/ha-iletcomfort/issues/281)) ([#379](https://github.com/tgenov/ha-iletcomfort/issues/379)) ([0e41ec1](https://github.com/tgenov/ha-iletcomfort/commit/0e41ec11fb92ff705bb8baf82abdf2c70214559b))
+
+
+### Bug Fixes
+
+* **push:** clear stale 0x10 live telemetry on phone-app push rebuilds ([#372](https://github.com/tgenov/ha-iletcomfort/issues/372)) ([#380](https://github.com/tgenov/ha-iletcomfort/issues/380)) ([8d6bbe6](https://github.com/tgenov/ha-iletcomfort/commit/8d6bbe69abdd81d2a300f68df4bbf8cf3202ee31))
+
 ## [0.46.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.45.0...v0.46.0) (2026-12-01)
 
 
