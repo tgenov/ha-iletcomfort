@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.49.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.48.0...v0.49.0) (2026-12-02)
+
+
+### Features
+
+* **atw:** decode pressure_l and pump_outdoor from 0x10 unit telemetry ([#399](https://github.com/tgenov/ha-iletcomfort/issues/399)) ([18ef6e4](https://github.com/tgenov/ha-iletcomfort/commit/18ef6e47f5868abea7101c89c852fbddbbed5c9b))
+* **atw:** decode voltage0 from 0x04 push body[156] ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)) ([#400](https://github.com/tgenov/ha-iletcomfort/issues/400)) ([08c5a1d](https://github.com/tgenov/ha-iletcomfort/commit/08c5a1d145d331a70d4cc8a25e61c13b614819bd))
+* **kjrh120l2:** decode fan speed, low pressure, target freq, capacity, and error_code ([#402](https://github.com/tgenov/ha-iletcomfort/issues/402)) ([02a5f68](https://github.com/tgenov/ha-iletcomfort/commit/02a5f68e0e646448f9b5bc47665174ec76e0ba2d))
+* **kjrh120l:** decode error_code from 0x01 body[50] ([#401](https://github.com/tgenov/ha-iletcomfort/issues/401)) ([83b0cf6](https://github.com/tgenov/ha-iletcomfort/commit/83b0cf6080ea64358539044cdf1a53adb077e4cf))
+
 ## [0.48.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.47.1...v0.48.0) (2026-12-02)
 
 
