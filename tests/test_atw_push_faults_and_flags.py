@@ -61,9 +61,9 @@ def test_atw_c3_basic_error_code_clears() -> None:
 
 
 def test_atw_non_c3_frame_keeps_error_code_zero() -> None:
-    # Auto mode ([4] not 2/3) has no C3 basic match: no evidence for [23].
+    # Unknown mode ([4] not 1/2/3) has no C3 basic match: no evidence for [23].
     body = bytearray(STATUS_E8_SET)
-    body[4] = 0x01
+    body[4] = 0x07
     status = _decode(bytes(body))
     assert status.c3_basic is None
     assert status.error_code == 0
