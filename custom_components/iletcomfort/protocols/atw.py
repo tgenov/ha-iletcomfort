@@ -261,13 +261,21 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
         # Without a C3 basic match there is no evidence for body[23].
         status.error_code = basic.error_code
     # A C3 basic unit without DHW (cap_dhw False) still fills body[22] with a
-    # non-reading (#138: 0xf1 = 241 °C; #47/#123/#139: constant 0x19), so the
+    # non-reading (#138: 0xf1 = -15 °C; #47/#123/#139: constant 0x19), so the
     # tank is unavailable. Without a C3 match there is no capability evidence.
-    if basic is None or basic.cap_dhw:
-        status.box_bottom_temp = float(body[ATW_DHW_TANK_TEMP_INDEX])
+    # body[22] is signed int8 with 0xFF as sensor fault sentinel (Lua L273).
+    if basic is not None:
+        if basic.cap_dhw and basic.dhw_tank_temp is not None:
+            status.box_bottom_temp = float(basic.dhw_tank_temp)
+    else:
+        raw_tank = body[ATW_DHW_TANK_TEMP_INDEX]
+        if raw_tank != 0xFF:
+            status.box_bottom_temp = float(raw_tank - 256 if raw_tank > 127 else raw_tank)
     if basic is not None:
         if basic.zone1_power:
-            cooling = basic.is_cooling_mode
+            cooling = basic.is_cooling_mode or (
+                basic.mode == 1 and body[5] == 2
+            )
             status.mode = STATUS_MODE_COOL if cooling else STATUS_MODE_HEAT
             status.mode_name = "Cool" if cooling else "Heat"
         else:

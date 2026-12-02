@@ -72,12 +72,11 @@ KJRH120L_ZONE1_COOL_MAX_INDEX = 39
 KJRH120L_ZONE1_COOL_MIN_INDEX = 40
 KJRH120L_TBH_INDEX = 18  # field 0x0a
 KJRH120L_FAST_DHW_INDEX = 19  # field 0x0b
-# Field 0x36 (Zone 1 weather curve) does not follow body[8 + N]: its state
-# reads at body[16] and body[80], which moved together in the 2026-12-01
-# capture (unit in heat). The vendor has separate heat and cool curve states
-# and which byte is which is unknown, so both are read: on when either is 1,
-# off only when both are 0, unknown otherwise (kjrh120l_zone1_curve_state).
+# Zone 1 weather curve (T_0000_C3_17100003.lua L693, L1116-1134):
+# body[16] = zone1_curve_state (active), body[79] = zone1_cool_curve_state
+# (field 0x35), body[80] = zone1_heat_curve_state (field 0x36).
 KJRH120L_ZONE1_CURVE_INDEX = 16
+KJRH120L_ZONE1_COOL_CURVE_INDEX = 79
 KJRH120L_ZONE1_CURVE_INDEX_B = 80
 # Vendor silence_set_state, set while Silent is enabled. body[31] is
 # silence_on_state, whether the unit runs quiet right now; a timer window can
@@ -87,6 +86,7 @@ KJRH120L_SILENT_SET_INDEX = 21
 # Group 00 field ids of the 2026-12-01 capture (#69), all read back.
 KJRH120L_FIELD_TBH = 0x0A
 KJRH120L_FIELD_FAST_DHW = 0x0B
+KJRH120L_FIELD_ZONE1_COOL_CURVE = 0x35
 KJRH120L_FIELD_ZONE1_CURVE = 0x36
 
 # Silent: status subtype 0x05 holds the group 02 Silent block, field N at
@@ -224,12 +224,13 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
 
     fields: dict[str, Any] = {}
     if body_len > KJRH120L_POWER_INDEX:
-        dhw_on = body[KJRH120L_POWER_INDEX] != 0
-        fields["dhw_power"] = dhw_on
-        status.mode = KJRH120L_MODE_ON if dhw_on else KJRH120L_MODE_OFF
-        status.mode_name = _KJRH120L_MODES.get(
-            status.mode, f"Unknown({status.mode})"
-        )
+        dhw_on = {0: False, 1: True}.get(body[KJRH120L_POWER_INDEX])
+        if dhw_on is not None:
+            fields["dhw_power"] = dhw_on
+            status.mode = KJRH120L_MODE_ON if dhw_on else KJRH120L_MODE_OFF
+            status.mode_name = _KJRH120L_MODES.get(
+                status.mode, f"Unknown({status.mode})"
+            )
 
     if body_len > KJRH120L_DHW_SETPOINT_INDEX:
         dhw_setpoint = body[KJRH120L_DHW_SETPOINT_INDEX]
@@ -285,14 +286,21 @@ def _decode_kjrh120l_fields(body: bytearray | bytes) -> dict[str, Any]:
 
 
 def kjrh120l_zone1_curve_state(body: bytearray | bytes) -> bool | None:
-    """Return the Zone 1 weather curve state from status body[16] and body[80].
+    """Return the Zone 1 weather curve state for the current mode.
 
-    True when either byte is 1, False only when both are exactly 0, else None
-    (another value, or a body too short to hold body[80]).
+    Reads ``body[16]`` (``zone1_curve_state``) paired with ``body[79]``
+    (``zone1_cool_curve_state``) in Cool mode or ``body[80]``
+    (``zone1_heat_curve_state``) otherwise. True when either byte is 1, False
+    only when both are 0, else None.
     """
-    if len(body) <= KJRH120L_ZONE1_CURVE_INDEX_B:
+    is_cool = (
+        len(body) > KJRH120L_RUN_MODE_INDEX
+        and body[KJRH120L_RUN_MODE_INDEX] == KJRH120L_RUN_MODE_COOL
+    )
+    mode_index = KJRH120L_ZONE1_COOL_CURVE_INDEX if is_cool else KJRH120L_ZONE1_CURVE_INDEX_B
+    if len(body) <= mode_index:
         return None
-    pair = (body[KJRH120L_ZONE1_CURVE_INDEX], body[KJRH120L_ZONE1_CURVE_INDEX_B])
+    pair = (body[KJRH120L_ZONE1_CURVE_INDEX], body[mode_index])
     if 1 in pair:
         return True
     if pair == (0, 0):
@@ -350,7 +358,12 @@ def build_kjrh120l_run_mode(run_mode: int, zone1_setpoint: int) -> str:
 
 def build_kjrh120l_flag(field: int, on: bool) -> str:
     """Return the on/off write ``00 <field> 01 <0/1> ff`` for a captured flag field."""
-    if field not in (KJRH120L_FIELD_TBH, KJRH120L_FIELD_FAST_DHW, KJRH120L_FIELD_ZONE1_CURVE):
+    if field not in (
+        KJRH120L_FIELD_TBH,
+        KJRH120L_FIELD_FAST_DHW,
+        KJRH120L_FIELD_ZONE1_COOL_CURVE,
+        KJRH120L_FIELD_ZONE1_CURVE,
+    ):
         raise ValueError(f"KJRH-120L field 0x{field:02x} is not a captured on/off field")
     if not isinstance(on, bool):
         raise ValueError(f"KJRH-120L field 0x{field:02x} value must be a bool, got {on!r}")
@@ -382,14 +395,14 @@ def kjrh120l_silent_block(body: bytes) -> dict[int, int]:
         field: body[field - KJRH120L_SILENT_FIELD_OFFSET]
         for field in KJRH120L_SILENT_FIELDS
     }
-    flags = (
+    bool_flags = (
         KJRH120L_SILENT_ENABLE,
-        KJRH120L_SILENT_LEVEL,
         KJRH120L_SILENT_TIMER1_ENABLE,
         KJRH120L_SILENT_TIMER2_ENABLE,
     )
     valid = (
-        all(block[field] in (0, 1) for field in flags)
+        all(block[field] in (0, 1) for field in bool_flags)
+        and block[KJRH120L_SILENT_LEVEL] in (0, 1, 2)
         and all(block[field] <= _SILENT_HOUR_MAX for field in _SILENT_HOUR_FIELDS)
         and all(block[field] <= _SILENT_MINUTE_MAX for field in _SILENT_MINUTE_FIELDS)
     )
@@ -473,7 +486,8 @@ def apply_kjrh120l_silent(
     return dataclasses.replace(
         status,
         kjrh120l=dataclasses.replace(
-            kjrh, super_silent=bool(block[KJRH120L_SILENT_LEVEL])
+            kjrh,
+            super_silent={0: False, 1: True}.get(block[KJRH120L_SILENT_LEVEL]),
         ),
     )
 
@@ -703,8 +717,10 @@ def plan_kjrh120l_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePla
             f"kjrh120l run_mode={run_mode} zone1_target={setpoint}",
         )
     if isinstance(command, SetZoneCurveCommand) and command.zone == 1:
+        is_cool = kjrh120l_status(ctx.status).run_mode == KJRH120L_RUN_MODE_COOL
+        field = KJRH120L_FIELD_ZONE1_COOL_CURVE if is_cool else KJRH120L_FIELD_ZONE1_CURVE
         return WritePlan.static(
-            build_kjrh120l_flag(KJRH120L_FIELD_ZONE1_CURVE, command.enabled),
+            build_kjrh120l_flag(field, command.enabled),
             f"kjrh120l zone1_curve={command.enabled}",
         )
     if isinstance(command, SetFastDhwCommand):
