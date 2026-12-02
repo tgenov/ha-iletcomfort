@@ -53,13 +53,16 @@ from custom_components.iletcomfort.protocols.kjrh120l2 import (
     KJRH120L2_PAGE_CONFIG,
     KJRH120L2_PAGE_ENERGY,
     KJRH120L2_PAGE_TELEMETRY,
-    KJRH120L2_READ_ONLY,
-    KJRH120L2_WRITES_REFUSED,
+    KJRH120L2_RUN_MODE_SWITCH_REFUSED,
+    KJRH120L2_UNSUPPORTED_WRITE,
     build_kjrh120l2_page_query,
+    build_kjrh120l2_zone1_power_write,
+    build_kjrh120l2_zone1_target_write,
     decode_kjrh120l2_sensors,
     decode_kjrh120l2_status,
     kjrh120l2_page_matches,
     parse_kjrh120l2_page_reply,
+    verify_kjrh120l2_write,
 )
 from custom_components.iletcomfort.protocols.profile import (
     KJRH120L2_SN8,
@@ -422,16 +425,14 @@ def test_diagnostics_flatten_keeps_the_page_struct() -> None:
 # -- views -----------------------------------------------------------------------
 
 
-def test_climate_view_is_a_read_only_zone1_card() -> None:
+def test_climate_view_is_a_writable_zone1_card() -> None:
     view = ADAPTER.climate_view(_state().status, ViewContext())
     assert view.hvac_mode == "heat"
     assert view.hvac_modes == ("off", "heat")
     assert view.target_temperature == 65.0
     assert (view.min_temp, view.max_temp) == (35.0, 65.0)
-    # Shown like the read-only ATW card (target visible); every write is refused
-    # by ``read_only_reason`` before anything is sent.
     assert view.supports_target_temperature is True
-    assert view.read_only_reason == KJRH120L2_READ_ONLY
+    assert view.read_only_reason is None
 
 
 def test_climate_view_zone1_off() -> None:
@@ -491,30 +492,104 @@ def test_no_optional_entities() -> None:
 
 
 # -- writes ----------------------------------------------------------------------
+# Real write frames and replies captured on 2026-12-01 (19:21-19:22 UTC, #272).
+WRITE_ZONE1_POWER_ON_HEX = "aa18c300000000000002002010ffffffff01ffff00000101f6"
+WRITE_ZONE1_POWER_OFF_HEX = "aa18c300000000000002002010ffffffff01ffff00000100f7"
+WRITE_ZONE1_TARGET_63_HEX = "aa19c300000000000002002010ffffffff01ffff000402027679"
+WRITE_ZONE1_TARGET_64_HEX = "aa19c300000000000002002010ffffffff01ffff00040202806f"
+WRITE_REPLY_TARGET_63 = (
+    "aa,7c,c3,00,00,00,00,00,00,02,00,20,10,ff,1c,ff,ff,00,ff,ff,01,ff,ff,03,02,"
+    "76,7f,ff,00,f0,7f,ff,00,ff,00,00,00,00,01,00,00,00,00,00,00,00,01,00,00,00,"
+    "01,01,02,02,8a,01,5e,00,fa,00,32,02,8a,01,5e,00,fa,00,32,01,2c,00,aa,02,58,"
+    "00,c8,00,00,00,01,00,06,ff,01,01,30,00,00,00,00,2f,00,00,00,00,00,00,00,00,"
+    "00,00,00,00,00,00,01,ff,ec,ff,00,ff,ff,00,1a,0c,01,14,20,ff,00,00,ff,00,3d"
+)
+
+
+def test_write_frames_match_2026_12_01_hardware_capture() -> None:
+    assert build_kjrh120l2_zone1_power_write(True) == WRITE_ZONE1_POWER_ON_HEX
+    assert build_kjrh120l2_zone1_power_write(False) == WRITE_ZONE1_POWER_OFF_HEX
+    assert build_kjrh120l2_zone1_target_write(63.0) == WRITE_ZONE1_TARGET_63_HEX
+    assert build_kjrh120l2_zone1_target_write(64.0) == WRITE_ZONE1_TARGET_64_HEX
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_hex"),
+    [
+        (SetPowerCommand(True), WRITE_ZONE1_POWER_ON_HEX),
+        (SetPowerCommand(False), WRITE_ZONE1_POWER_OFF_HEX),
+        (SetZonePowerCommand(1, True), WRITE_ZONE1_POWER_ON_HEX),
+        (SetZonePowerCommand(1, False), WRITE_ZONE1_POWER_OFF_HEX),
+        (SetHvacModeCommand("heat"), WRITE_ZONE1_POWER_ON_HEX),
+        (SetHvacModeCommand("off"), WRITE_ZONE1_POWER_OFF_HEX),
+        (SetTargetTemperatureCommand(63.0), WRITE_ZONE1_TARGET_63_HEX),
+        (SetTargetTemperatureCommand(64.0), WRITE_ZONE1_TARGET_64_HEX),
+        (SetZoneTargetCommand(1, 63.0), WRITE_ZONE1_TARGET_63_HEX),
+        # Clamped to the unit's 35.0-65.0 C Zone 1 heat limits.
+        (SetTargetTemperatureCommand(80.0), build_kjrh120l2_zone1_target_write(65.0)),
+        (SetTargetTemperatureCommand(20.0), build_kjrh120l2_zone1_target_write(35.0)),
+    ],
+)
+def test_validated_writes_plan_to_captured_frames(command, expected_hex: str) -> None:
+    plan = ADAPTER.plan_write(command, WriteContext(status=_state().status))
+    assert plan.command == expected_hex
+    assert plan.verify is verify_kjrh120l2_write
+
+
+def test_hvac_mode_refuses_unvalidated_run_mode_switch_and_missing_status() -> None:
+    # Unit is in Heat (run_mode=3): switching to Cool is refused.
+    with pytest.raises(WriteRefused, match="run mode"):
+        ADAPTER.plan_write(
+            SetHvacModeCommand("cool"), WriteContext(status=_state().status)
+        )
+    assert "#272" in KJRH120L2_RUN_MODE_SWITCH_REFUSED
+    # Missing status refuses turning on in a mode (cannot verify current run_mode).
+    with pytest.raises(WriteRefused, match="not reported its status"):
+        ADAPTER.plan_write(SetHvacModeCommand("heat"), WriteContext(status=None))
+    # When the unit is already in Cool (run_mode=2), "cool" turns Zone 1 on.
+    cool_config = bytearray(CONFIG_OFF)
+    cool_config[13] = 2
+    cool_status = decode_kjrh120l2_status(bytes(cool_config), ENERGY)
+    plan = ADAPTER.plan_write(
+        SetHvacModeCommand("cool"), WriteContext(status=cool_status)
+    )
+    assert plan.command == WRITE_ZONE1_POWER_ON_HEX
+    with pytest.raises(WriteRefused, match="run mode"):
+        ADAPTER.plan_write(SetHvacModeCommand("heat"), WriteContext(status=cool_status))
+
+
+def test_verify_write_accepts_page_2010_and_rejects_echo_or_wrong_page() -> None:
+    verify_kjrh120l2_write(WRITE_ZONE1_TARGET_63_HEX, WRITE_REPLY_TARGET_63)
+    with pytest.raises(ApiError, match="echoed back"):
+        verify_kjrh120l2_write(WRITE_ZONE1_TARGET_63_HEX, WRITE_ZONE1_TARGET_63_HEX)
+    with pytest.raises(ApiError, match="page 0x2010"):
+        verify_kjrh120l2_write(WRITE_ZONE1_TARGET_63_HEX, PAGE_2F10)
+    with pytest.raises(ApiError, match="page 0x2010"):
+        verify_kjrh120l2_write(WRITE_ZONE1_TARGET_63_HEX, ECHO)
+    with pytest.raises(ApiError, match="invalid hex"):
+        verify_kjrh120l2_write(WRITE_ZONE1_TARGET_63_HEX, "not-hex")
 
 
 @pytest.mark.parametrize(
     "command",
     [
-        SetPowerCommand(True),
-        SetHvacModeCommand("heat"),
-        SetTargetTemperatureCommand(40),
         SetDhwTargetCommand(50),
         SetBoostCommand(True),
         SetSilentModeCommand(level=1),
-        SetZonePowerCommand(1, True),
-        SetZoneTargetCommand(1, 40),
+        SetZonePowerCommand(2, True),
+        SetZoneTargetCommand(2, 40),
         SetZoneRunModeCommand(zone=1, mode="cool"),
         SetZoneCurveCommand(1, True),
         SetDhwPowerCommand(True),
         SetEcoModeCommand(True),
         SetFastDhwCommand(True),
+        SetHvacModeCommand("fan_only"),
     ],
 )
-def test_every_write_is_refused(command) -> None:
+def test_unvalidated_writes_are_refused(command) -> None:
     with pytest.raises(WriteRefused, match="KJRH-120L2"):
         ADAPTER.plan_write(command, WriteContext(status=_state().status))
-    assert "#272" in KJRH120L2_WRITES_REFUSED
+    assert "#272" in KJRH120L2_UNSUPPORTED_WRITE
 
 
 # -- push ------------------------------------------------------------------------
@@ -607,11 +682,10 @@ async def test_setup_exposes_read_only_page_entities(hass) -> None:
         assert payload["sensors"]["raw_body"].startswith("00,2f,10")
 
 
-async def test_climate_service_is_refused_without_sending(hass) -> None:
+async def test_climate_service_sends_validated_target_write(hass) -> None:
     from unittest.mock import AsyncMock
 
     from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
-    from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import entity_registry as er
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -635,6 +709,8 @@ async def test_climate_service_is_refused_without_sending(hass) -> None:
         ]
         client.query_status.return_value = decode_kjrh120l2_status(CONFIG, ENERGY)
         client.query_sensors.return_value = decode_kjrh120l2_sensors(TELEMETRY)
+        client.query_hex_command.return_value = PAGE_2010_HEATING
+        client.send_hex_command.return_value = WRITE_REPLY_TARGET_63
         entry = MockConfigEntry(
             domain=DOMAIN,
             unique_id="user@example.com:APPL1",
@@ -652,14 +728,17 @@ async def test_climate_service_is_refused_without_sending(hass) -> None:
         climate_id = er.async_get(hass).async_get_entity_id(
             "climate", DOMAIN, "APPL1_climate"
         )
-        with pytest.raises(HomeAssistantError, match="KJRH-120L2"):
-            await hass.services.async_call(
-                "climate",
-                "set_temperature",
-                {"entity_id": climate_id, "temperature": 50},
-                blocking=True,
-            )
-        client.send_hex_command.assert_not_called()
+        await hass.services.async_call(
+            "climate",
+            "set_temperature",
+            {"entity_id": climate_id, "temperature": 63},
+            blocking=True,
+        )
+        sent = [call.args for call in client.send_hex_command.call_args_list]
+        assert sent == [
+            ("APPL1", build_kjrh120l2_page_query(KJRH120L2_PAGE_CONFIG)),
+            ("APPL1", WRITE_ZONE1_TARGET_63_HEX),
+        ]
 
 
 # -- paired capture, 2026-12-01 ---------------------------------------------------
@@ -758,7 +837,7 @@ def test_paired_capture_target_and_outlet_match_the_controller() -> None:
     view = ADAPTER.climate_view(state.status, ViewContext())
     assert view.hvac_mode == "heat"
     assert view.target_temperature == 65.0
-    assert view.read_only_reason == KJRH120L2_READ_ONLY
+    assert view.read_only_reason is None
 
 
 def test_paired_capture_zone1_off_while_the_compressor_runs_down() -> None:
@@ -784,4 +863,4 @@ def test_paired_capture_zone1_off_while_the_compressor_runs_down() -> None:
     view = ADAPTER.climate_view(state.status, ViewContext())
     assert view.hvac_mode == "off"
     assert view.target_temperature == 64.0
-    assert view.read_only_reason == KJRH120L2_READ_ONLY
+    assert view.read_only_reason is None

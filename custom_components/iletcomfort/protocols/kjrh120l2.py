@@ -1,4 +1,4 @@
-"""KJRH-120L2 page dialect (sn8 17100007, Kaisai KHC-12RY3-B, #272). Read-only.
+"""KJRH-120L2 page dialect (sn8 17100007, Kaisai KHC-12RY3-B, #272).
 
 The controller does not answer the standard C3 subtype queries: the cloud
 echoes the 0x01 query back as a 1-byte body (``aa,0b,c3,...,03,01,2e``). It
@@ -22,15 +22,20 @@ The mapped offsets come from one unit, captured on 2026-11-30 with the
 compressor running. They were compared with controller photos taken at a
 different time; that is not a paired capture. Only the fields that agree are
 mapped. A 2026-12-01 log with photos in the same seconds pairs the Zone 1
-target, water outlet, outdoor temperature and run mode (see AGENTS.md). The 0x2F10 Tp (discharge), Th (suction) and TF probes, the buffer
-tank, the fans, the pump and the pump PWM are not mapped: the integration
-fields ``tp_temp`` / ``tf_temp`` / ``th_temp`` mean plate HX / refrigerant /
-DHW tank, which are different sensors. The instantaneous power and capacity
-in 0x2F12 are not mapped. Page 0x2F17 is not read. No error-code location is
-known, so ``error_code`` is None (unknown, as on KJR-86T3; #319).
+target, water outlet, outdoor temperature and run mode (see AGENTS.md). The
+0x2F10 Tp (discharge), Th (suction) and TF probes, the buffer tank, the fans,
+the pump and the pump PWM are not mapped: the integration fields
+``tp_temp`` / ``tf_temp`` / ``th_temp`` mean plate HX / refrigerant / DHW tank,
+which are different sensors. The instantaneous power and capacity in 0x2F12
+are not mapped. Page 0x2F17 is not read. No error-code location is known, so
+``error_code`` is None (unknown, as on KJR-86T3; #319).
 
-Writes (a sparse TLV on page 0x2010, from midea-local #898) are not validated
-on hardware. Every write is refused.
+Writes use a sparse TLV on page 0x2010 (message type 0x02, body
+``00 20 10 ff ff ff ff 01 ff ff <field u16 BE> <len u8> <value>``). On
+2026-12-01, Zone 1 power (field ``0x0000``, 1 byte) and Zone 1 target
+temperature (field ``0x0004``, 2 bytes u16 x10) were validated on hardware
+with full request, reply and 0x2010 readback captures (#272). All other
+writes (including run-mode switching) remain refused.
 """
 
 from __future__ import annotations
@@ -44,7 +49,14 @@ from ..api import MODE_COOL, ITSSensors, ITSStatus
 from ..c3_basic import C3BasicStatus
 from ..c3_frame import build_c3_frame, build_c3_query, extract_c3_body, parse_hex_response
 from ..cloud import ApiError
-from ..commands import HeatPumpCommand
+from ..commands import (
+    HeatPumpCommand,
+    SetHvacModeCommand,
+    SetPowerCommand,
+    SetTargetTemperatureCommand,
+    SetZonePowerCommand,
+    SetZoneTargetCommand,
+)
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .push_energy import PushEnergyRules
 from .profile import ModelProfile
@@ -58,7 +70,7 @@ from .views import (
     ViewContext,
     legacy_climate_view,
 )
-from .write import WriteContext, WritePlan, WriteRefused
+from .write import STATUS_NOT_REPORTED, WriteContext, WritePlan, WriteRefused
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,6 +78,10 @@ KJRH120L2_PAGE_CONFIG = 0x2010
 KJRH120L2_PAGE_TELEMETRY = 0x2F10
 KJRH120L2_PAGE_ENERGY = 0x2F12
 KJRH120L2_QUERY_TAIL = (0xFF, 0x1C, 0xFF, 0xFF, 0x00, 0xFF, 0xFF)
+KJRH120L2_WRITE_TAIL = (0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0xFF, 0xFF)
+# Validated page 0x2010 sparse TLV field IDs (#272).
+KJRH120L2_FIELD_ZONE1_POWER = 0x0000
+KJRH120L2_FIELD_ZONE1_TARGET = 0x0004
 # A real page reply is long; the echo of an unsupported query has 1 byte.
 KJRH120L2_MIN_PAGE_LEN = 20
 
@@ -117,12 +133,13 @@ _RUN_MODE_TO_STATUS = {
 # Zone 1 heat range when the unit reports no valid limits.
 KJRH120L2_FALLBACK_RANGE = (35.0, 65.0)
 
-KJRH120L2_READ_ONLY = (
-    "Zone 1 control on the KJRH-120L2 is not validated yet; the card is read-only"
+KJRH120L2_UNSUPPORTED_WRITE = (
+    "Only Zone 1 power and target temperature writes are validated on the "
+    "KJRH-120L2 (#272); use the iLetComfort app to change other settings"
 )
-KJRH120L2_WRITES_REFUSED = (
-    "Writes to the KJRH-120L2 are not validated yet (#272); "
-    "use the iLetComfort app to change settings"
+KJRH120L2_RUN_MODE_SWITCH_REFUSED = (
+    "Switching run mode on the KJRH-120L2 is not validated yet (#272); "
+    "use the iLetComfort app to change between Heat and Cool"
 )
 
 _UNUSED_S16 = (0x7FFF, 0x8000)
@@ -170,6 +187,64 @@ def build_kjrh120l2_page_query(page: int) -> str:
     """Return the read-only page query frame for ``page``."""
     body = bytes([0x00, (page >> 8) & 0xFF, page & 0xFF, *KJRH120L2_QUERY_TAIL])
     return build_c3_frame(0x03, body)
+
+
+def build_kjrh120l2_page_write(page: int, field: int, value: bytes) -> str:
+    """Return a sparse TLV page SET frame (message type 0x02) for one field."""
+    if not 1 <= len(value) <= 0xFF:
+        raise ValueError(f"Invalid KJRH-120L2 TLV value length: {len(value)}")
+    body = bytes(
+        [
+            0x00,
+            (page >> 8) & 0xFF,
+            page & 0xFF,
+            *KJRH120L2_WRITE_TAIL,
+            (field >> 8) & 0xFF,
+            field & 0xFF,
+            len(value),
+            *value,
+        ]
+    )
+    return build_c3_frame(0x02, body)
+
+
+def build_kjrh120l2_zone1_power_write(on: bool) -> str:
+    """Return the validated page 0x2010 SET frame for Zone 1 power (#272)."""
+    return build_kjrh120l2_page_write(
+        KJRH120L2_PAGE_CONFIG,
+        KJRH120L2_FIELD_ZONE1_POWER,
+        bytes([1 if on else 0]),
+    )
+
+
+def build_kjrh120l2_zone1_target_write(temperature: float) -> str:
+    """Return the validated page 0x2010 SET frame for Zone 1 target °C (#272)."""
+    raw = round(temperature * 10)
+    if not 0 <= raw <= 0xFFFF:
+        raise ValueError(f"Zone 1 target temperature out of u16 range: {temperature}")
+    return build_kjrh120l2_page_write(
+        KJRH120L2_PAGE_CONFIG,
+        KJRH120L2_FIELD_ZONE1_TARGET,
+        raw.to_bytes(2, "big"),
+    )
+
+
+def verify_kjrh120l2_write(command_hex: str, response_hex: str) -> None:
+    """Raise ``ApiError`` when the device echoed a write or returned no page 0x2010 reply."""
+    try:
+        raw_reply = parse_hex_response(response_hex)
+    except ValueError as err:
+        raise ApiError(f"The KJRH-120L2 write returned invalid hex: {err}") from err
+    if bytes(raw_reply) == bytes.fromhex(command_hex):
+        raise ApiError("The KJRH-120L2 rejected the write (command echoed back)")
+    try:
+        _body_type, body = extract_c3_body(raw_reply)
+    except ValueError as err:
+        raise ApiError(f"The KJRH-120L2 write returned an invalid reply: {err}") from err
+    if not kjrh120l2_page_matches(body, KJRH120L2_PAGE_CONFIG):
+        raise ApiError(
+            "The KJRH-120L2 write did not return an updated page 0x2010 reply"
+        )
 
 
 def kjrh120l2_page_matches(body: bytes | bytearray, page: int) -> bool:
@@ -383,7 +458,7 @@ def kjrh120l2_temp_bounds(
 
 
 def kjrh120l2_climate_view(status: ITSStatus | None) -> ClimateView:
-    """Read-only Zone 1 card: power, run mode and Zone 1 target from page 0x2010."""
+    """Zone 1 climate card: power, run mode and Zone 1 target from page 0x2010."""
     page = kjrh120l2_status(status)
     modes: tuple[str, ...] = HEAT_OFF_MODES
     if status is not None and status.mode == 2:
@@ -392,9 +467,6 @@ def kjrh120l2_climate_view(status: ITSStatus | None) -> ClimateView:
         status,
         lambda set_mode: kjrh120l2_temp_bounds(status, set_mode),
         hvac_modes=modes,
-        # Like the read-only ATW card: the target stays visible and
-        # ``read_only_reason`` refuses every write before anything is sent.
-        read_only_reason=KJRH120L2_READ_ONLY,
         zone1_target=page.zone1_target,
     )
     if page.zone1_target is None:
@@ -403,8 +475,62 @@ def kjrh120l2_climate_view(status: ITSStatus | None) -> ClimateView:
     return view
 
 
+def plan_kjrh120l2_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
+    """Plan a validated KJRH-120L2 page 0x2010 write (#272).
+
+    Validated on hardware (2026-12-01): Zone 1 power (field 0x0000) and Zone 1
+    target temperature (field 0x0004). Run-mode switching and all other fields
+    remain refused until captured.
+    """
+    if isinstance(command, SetPowerCommand):
+        return WritePlan.static(
+            build_kjrh120l2_zone1_power_write(command.on),
+            f"kjrh120l2 zone1_power={command.on}",
+            verify=verify_kjrh120l2_write,
+        )
+    if isinstance(command, SetZonePowerCommand) and command.zone == 1:
+        return WritePlan.static(
+            build_kjrh120l2_zone1_power_write(command.on),
+            f"kjrh120l2 zone1_power={command.on}",
+            verify=verify_kjrh120l2_write,
+        )
+    if isinstance(command, SetHvacModeCommand):
+        if command.mode == "off":
+            return WritePlan.static(
+                build_kjrh120l2_zone1_power_write(False),
+                "kjrh120l2 zone1_power=False",
+                verify=verify_kjrh120l2_write,
+            )
+        if command.mode in ("heat", "cool"):
+            if ctx.status is None:
+                raise WriteRefused(STATUS_NOT_REPORTED)
+            expected_run_mode = (
+                KJRH120L2_RUN_MODE_HEAT
+                if command.mode == "heat"
+                else KJRH120L2_RUN_MODE_COOL
+            )
+            if kjrh120l2_status(ctx.status).run_mode != expected_run_mode:
+                raise WriteRefused(KJRH120L2_RUN_MODE_SWITCH_REFUSED)
+            return WritePlan.static(
+                build_kjrh120l2_zone1_power_write(True),
+                f"kjrh120l2 zone1_power=True ({command.mode})",
+                verify=verify_kjrh120l2_write,
+            )
+        raise WriteRefused(KJRH120L2_UNSUPPORTED_WRITE)
+    if isinstance(command, SetTargetTemperatureCommand) or (
+        isinstance(command, SetZoneTargetCommand) and command.zone == 1
+    ):
+        temp = round(kjrh120l2_climate_view(ctx.status).clamp(command.temperature), 1)
+        return WritePlan.static(
+            build_kjrh120l2_zone1_target_write(temp),
+            f"kjrh120l2 zone1_target={temp}",
+            verify=verify_kjrh120l2_write,
+        )
+    raise WriteRefused(KJRH120L2_UNSUPPORTED_WRITE)
+
+
 class Kjrh120l2Adapter:
-    """Read-only dialect adapter for the KJRH-120L2 page controller (#272)."""
+    """Dialect adapter for the KJRH-120L2 page controller (#272)."""
 
     profile = ModelProfile.KJRH120L2
     # No 0x01 push has been seen from this controller.
@@ -533,4 +659,4 @@ class Kjrh120l2Adapter:
         return NO_ZONE2_VIEW
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
-        raise WriteRefused(KJRH120L2_WRITES_REFUSED)
+        return plan_kjrh120l2_write(command, ctx)
