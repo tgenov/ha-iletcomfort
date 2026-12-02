@@ -64,10 +64,18 @@ uv run ruff check .
 uv run mypy custom_components/iletcomfort/
 ```
 
+The suite runs in parallel with `pytest-xdist` (installed with
+`pytest-homeassistant-custom-component`): `uv run pytest tests/ -n 6` takes about 10 s
+instead of about 30 s. Choose a worker count of about the number of performance cores;
+on an Apple Silicon Mac `-n auto` also uses the efficiency cores and is slower. A test
+that uses `hass` gets the custom integration enabled automatically (`tests/conftest.py`);
+other tests do not start Home Assistant. Regenerate the diagnostics golden file
+(`ILET_UPDATE_DIAGNOSTICS_GOLDEN=1`) without `-n`: every worker rewrites the same file.
+
 To upgrade locked dev dependencies intentionally, run `uv lock --upgrade` and
 commit the updated `uv.lock`.
 
-CI runs the same suite on every PR via `.github/workflows/tests.yml`, plus `ruff`, `mypy`, `hassfest`, and `HACS` validation via `.github/workflows/validate.yml`.
+CI runs the same suite on every PR via `.github/workflows/tests.yml`, plus `ruff`, `mypy`, `hassfest`, and `HACS` validation via `.github/workflows/validate.yml`. On a push to `main`, `.github/workflows/release-please.yml` runs both workflows first. release-please opens the release PR and creates a release only after they pass on that commit, and the HACS zip is built after the release.
 
 ## Changing UI text
 

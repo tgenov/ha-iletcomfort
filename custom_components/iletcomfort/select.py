@@ -9,7 +9,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .commands import SetSilentModeCommand, SetZoneRunModeCommand
+from .commands import (
+    SetSilentLevelCommand,
+    SetSilentModeCommand,
+    SetZoneRunModeCommand,
+)
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
 from .entity import (
@@ -19,6 +23,7 @@ from .entity import (
     build_device_info,
 )
 from .protocols.kjrh120l import (
+    KJRH120L_RUN_MODE_AUTO,
     KJRH120L_RUN_MODE_COOL,
     KJRH120L_RUN_MODE_HEAT,
 )
@@ -26,13 +31,17 @@ from .protocols.kjrh120l import (
 MUTE_OPTIONS = ["Off", "Level 1", "Level 2"]
 _MUTE_TO_API = {"Off": 0, "Level 1": 1, "Level 2": 2}
 
-# KJRH-120L run mode codes at status body[11] and write field 0x03. The app
-# capture has heat=3 and cool=2 only. The Auto code was never captured, so any
-# other reported code shows as no option and cannot be selected.
+# KJRH-120L run mode codes at status body[11] and write field 0x03, from the
+# app captures: heat=3, cool=2, auto=5 (2026-12-01). Any other reported code
+# shows as no option and cannot be selected.
 _KJRH120L_RUN_MODE_OPTIONS = {
     "heat": KJRH120L_RUN_MODE_HEAT,
     "cool": KJRH120L_RUN_MODE_COOL,
+    "auto": KJRH120L_RUN_MODE_AUTO,
 }
+
+# KJRH-120L Silent level (subtype 0x05 field 0x3b): 0 Silent, 1 Super silent.
+KJRH120L_SILENT_LEVEL_OPTIONS = ["Silent", "Super silent"]
 
 
 async def async_setup_entry(
@@ -61,7 +70,10 @@ async def async_setup_entry(
         coordinator,
         entry,
         async_add_entities,
-        lambda: [ILetComfortKjrh120lModeSelect(coordinator)],
+        lambda: [
+            ILetComfortKjrh120lModeSelect(coordinator),
+            ILetComfortKjrh120lSilentLevelSelect(coordinator),
+        ],
     )
 
 
@@ -98,11 +110,17 @@ class ILetComfortMuteSelect(CoordinatorEntity[ILetComfortCoordinator], SelectEnt
 class ILetComfortKjrh120lModeSelect(
     CoordinatorEntity[ILetComfortCoordinator], SelectEntity
 ):
-    """KJRH-120L run mode, Heat or Cool, written with field 0x03.
+    """KJRH-120L run mode, Heat, Cool or Auto, written with field 0x03.
 
-    The app sends the mode together with the Zone 1 setpoint. The setpoint
-    sent here is the current one clamped into the destination mode's reported
-    range, so selecting Cool never sends a heating target.
+    The app sends the mode together with the Zone 1 setpoint. For Heat and
+    Cool the setpoint sent here is the current one clamped into the
+    destination mode's reported range, so selecting Cool never sends a
+    heating target. For Auto no range is decoded, so the current setpoint is
+    sent unchanged, as the app did.
+
+    While the Zone 1 weather curve is on or unknown the mode stays readable
+    but a change is refused with the projected reason
+    (``EntityCapabilities.kjrh120l_zone1_target``), before anything is sent.
     """
 
     _attr_has_entity_name = True
@@ -125,7 +143,57 @@ class ILetComfortKjrh120lModeSelect(
     async def async_select_option(self, option: str) -> None:
         if option not in _KJRH120L_RUN_MODE_OPTIONS:
             raise HomeAssistantError(f"Unsupported KJRH-120L mode {option!r}")
+        reason = self.coordinator.entity_capabilities.kjrh120l_zone1_target.read_only_reason
+        if reason is not None:
+            raise HomeAssistantError(reason)
         mode_intent: str = option
         await self.coordinator.async_send_command(
             SetZoneRunModeCommand(zone=1, mode=mode_intent)  # type: ignore[arg-type]
+        )
+
+
+class ILetComfortKjrh120lSilentLevelSelect(
+    CoordinatorEntity[ILetComfortCoordinator], SelectEntity
+):
+    """KJRH-120L Silent level, Silent or Super silent (group 02 field 0x3b).
+
+    State is subtype 0x05 body[9]; the entity is unavailable until a 0x05
+    reply is decoded. The level is kept while Silent is off, and selecting it
+    does not switch Silent on. Each write re-reads subtype 0x05 and sends the
+    full Silent block with only the level changed.
+    """
+
+    _attr_has_entity_name = True
+    _attr_name = "Silent Level"
+    _attr_icon = "mdi:volume-low"
+    _attr_options = KJRH120L_SILENT_LEVEL_OPTIONS
+
+    def __init__(self, coordinator: ILetComfortCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_silent_level"
+        self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def _super_silent(self) -> bool | None:
+        state = self.coordinator.data
+        return state.super_silent_selected if state is not None else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._super_silent is not None
+
+    @property
+    def current_option(self) -> str | None:
+        super_silent = self._super_silent
+        if super_silent is None:
+            return None
+        return KJRH120L_SILENT_LEVEL_OPTIONS[1 if super_silent else 0]
+
+    async def async_select_option(self, option: str) -> None:
+        if option not in KJRH120L_SILENT_LEVEL_OPTIONS:
+            raise HomeAssistantError(f"Unsupported KJRH-120L Silent level {option!r}")
+        await self.coordinator.async_send_command(
+            SetSilentLevelCommand(
+                super_silent=option == KJRH120L_SILENT_LEVEL_OPTIONS[1]
+            )
         )

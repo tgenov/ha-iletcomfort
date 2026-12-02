@@ -1,0 +1,865 @@
+"""Energy-history sync: backfill, incremental sync, sessions and errors (#278).
+
+The contract notes in #278 are the acceptance tests. The recorder is an
+in-memory store here; ``tests/test_energy_sync_recorder.py`` uses the real one.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+from custom_components.iletcomfort import energy_sync
+from custom_components.iletcomfort.const import (
+    CONF_ENERGY_BACKFILL_DAY,
+    CONF_ENERGY_BACKFILL_FAILURES,
+    CONF_ENERGY_BACKFILL_SKIPPED,
+    DOMAIN,
+    OPERATION_MODE_PHONE_APP,
+)
+from custom_components.iletcomfort.energy_cloud import (
+    EnergyApiError,
+    EnergyAuthError,
+    EnergyRegionError,
+    EnergyResponseError,
+    EnergySignatureError,
+    EnergyTokenMissingError,
+    EnergyTransportError,
+)
+from custom_components.iletcomfort.energy_history import Category, Metric, TimeRule
+from custom_components.iletcomfort.energy_statistics import statistic_id
+from custom_components.iletcomfort.energy_sync import (
+    IMPORTED_STATISTICS,
+    LOOKBACK_DAYS,
+    EnergyHistorySync,
+    parse_start_date,
+)
+from custom_components.iletcomfort.session import AuthError
+from tests.energy_sync_helpers import (
+    APPLIANCE_CODE,
+    HOUR,
+    NOW,
+    RULE,
+    SERIAL,
+    TODAY,
+    WARSAW,
+    FakeEnergyClient,
+    FakeHost,
+    MemoryStore,
+    RecordingSleep,
+    hourly_data,
+    make_entry,
+    make_host,
+)
+
+SID_ALL = statistic_id(APPLIANCE_CODE, Metric.ELECTRICITY, Category.ALL)
+SID_THERMAL = statistic_id(APPLIANCE_CODE, Metric.THERMAL_ALL_PRODUCE, Category.ALL)
+DAY = timedelta(days=1)
+
+
+@pytest.fixture(autouse=True)
+def _time_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The vendor label zone is not decided (#281); the tests set one."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", RULE)
+
+
+class Harness:
+    def __init__(self, hass: HomeAssistant, host: FakeHost, client: FakeEnergyClient) -> None:
+        self.hass = hass
+        self.host = host
+        self.client = client
+        self.store = MemoryStore()
+        self.sleep = RecordingSleep()
+        self.now = NOW
+        self.sync = self.build()
+
+    def build(self) -> EnergyHistorySync:
+        sync = EnergyHistorySync(
+            self.hass,
+            self.host.entry,
+            self.host,  # type: ignore[arg-type]
+            client=self.client,  # type: ignore[arg-type]
+            store=self.store,
+            sleep=self.sleep,
+            now=lambda: self.now,
+        )
+        self.host.energy_sync = sync
+        return sync
+
+
+def _harness(hass: HomeAssistant, *, mode: str | None = None, data: dict[str, Any] | None = None, **client_kw: Any) -> Harness:
+    entry = make_entry(**({"mode": mode} if mode else {}), data=data)
+    entry.add_to_hass(hass)
+    host = make_host(hass, entry)
+    client = FakeEnergyClient(lambda: host.client.access_token, **client_kw)
+    return Harness(hass, host, client)
+
+
+def _sum_never_decreases(series: list[tuple[datetime, Decimal, Decimal]]) -> bool:
+    sums = [total for _, _, total in series]
+    return all(b >= a for a, b in zip(sums, sums[1:], strict=False))
+
+
+# --- start date -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        ("2026-06-10", date(2026, 6, 10)),
+        ("2026-06-10 00:00:00", date(2026, 6, 10)),
+        ("2026-06-10T08:00:00", date(2026, 6, 10)),
+        (None, None),
+        ("", None),
+        ("10.06.2026", None),
+        ("2026-13-40", None),
+        (1749513600000, None),
+        ({"startDate": "2026-06-10"}, None),
+    ],
+)
+def test_parse_start_date_accepts_only_a_leading_iso_date(data: Any, expected: date | None) -> None:
+    assert parse_start_date(data) == expected
+
+
+# --- backfill ---------------------------------------------------------------------
+
+
+async def test_backfill_is_oldest_first_one_day_per_request_with_a_delay(hass: HomeAssistant) -> None:
+    h = _harness(hass)
+
+    await h.sync.async_run(initial=True)
+
+    # Backfill 10..17 June (before the lookback window), then the lookback 18..20.
+    backfill_end = TODAY - LOOKBACK_DAYS * DAY
+    expected = [date(2026, 6, 10) + i * DAY for i in range((backfill_end - date(2026, 6, 10)).days + 1)]
+    expected += [TODAY - (LOOKBACK_DAYS - 1 - i) * DAY for i in range(LOOKBACK_DAYS)]
+    assert h.client.calls[0][0] == "start"
+    assert h.client.hour_days == expected
+    # One delay between two requests, never before the first one.
+    assert len(h.sleep.delays) == len(h.client.calls) - 1
+    assert all(1.5 < d <= energy_sync.REQUEST_DELAY_SECONDS for d in h.sleep.delays)
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == backfill_end.isoformat()
+    assert h.sync.status.last_error is None
+
+
+async def test_backfill_writes_only_the_imported_statistics(hass: HomeAssistant) -> None:
+    h = _harness(hass)
+
+    await h.sync.async_run(initial=True)
+
+    expected = {statistic_id(APPLIANCE_CODE, m, c) for m, c in IMPORTED_STATISTICS}
+    assert set(h.store.rows) == expected
+    assert len(expected) == 11
+    # The provisional thermal parts are never written (#278 note 8).
+    assert not any("thermal_produce" in sid or "thermal_reproduce" in sid for sid in h.store.rows)
+    meta = h.store.metadata[SID_THERMAL]
+    assert meta["source"] == DOMAIN
+    assert meta["unit_of_measurement"] == "kWh"
+    assert meta["has_sum"] is True
+    assert meta["name"] == "Heat pump thermal energy total"
+    assert h.store.metadata[statistic_id(APPLIANCE_CODE, Metric.ELECTRICITY, Category.HEAT)]["name"] == (
+        "Heat pump electricity heating"
+    )
+
+
+async def test_rows_are_hourly_with_a_continuous_sum(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-18")
+
+    await h.sync.async_run(initial=True)
+
+    series = h.store.series(SID_ALL)
+    starts = [s for s, _, _ in series]
+    first = datetime(2026, 6, 18, tzinfo=WARSAW)
+    assert starts[0] == first
+    assert all(b - a == HOUR for a, b in zip(starts, starts[1:], strict=False))
+    # Only complete hours: 12:30 local now, so the last row is 11:00 local.
+    assert starts[-1] == datetime(2026, 6, 20, 11, tzinfo=WARSAW)
+    running = Decimal(0)
+    for _, state, total in series:
+        running += state
+        assert total == running
+
+
+async def test_restart_resumes_after_the_last_completed_day(hass: HomeAssistant) -> None:
+    h = _harness(hass, data={CONF_ENERGY_BACKFILL_DAY: "2026-06-14"})
+
+    await h.sync.async_run(initial=True)
+
+    # The start date is not asked again; the backfill continues at 15 June.
+    assert all(name != "start" for name, _, _ in h.client.calls)
+    assert h.client.hour_days[0] == date(2026, 6, 15)
+
+
+async def test_a_failed_day_keeps_the_progress_and_the_lookback_still_runs(hass: HomeAssistant) -> None:
+    h = _harness(hass, days={date(2026, 6, 13): EnergyApiError("Energy service error (code=500)", code=500)})
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-12"
+    # Three attempts at 13 June (two retries), then the lookback of the same run.
+    assert h.client.hour_days.count(date(2026, 6, 13)) == 1 + len(energy_sync.RETRY_DELAYS_SECONDS)
+    assert h.client.hour_days[-3:] == [date(2026, 6, 18), date(2026, 6, 19), date(2026, 6, 20)]
+    assert SID_ALL in h.store.rows and h.store.series(SID_ALL)[-1][0].date() == date(2026, 6, 20)
+    assert h.sync.status.last_error == ("api", 500)
+    assert h.host.client.logins == 0  # a 500 is never an auth error (note 2)
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_FAILURES] == {"day": "2026-06-13", "count": 1}
+
+    del h.client.days[date(2026, 6, 13)]
+    h.client.calls.clear()
+    await h.sync.async_run()
+
+    assert h.client.hour_days[0] == date(2026, 6, 13)
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-17"
+    assert CONF_ENERGY_BACKFILL_FAILURES not in h.host.entry.data
+    assert h.sync.status.last_error is None
+
+
+async def test_a_day_that_always_fails_is_skipped_after_three_runs(hass: HomeAssistant) -> None:
+    h = _harness(hass, days={date(2026, 6, 13): EnergyResponseError("HTTP 502", http_status=502)})
+
+    for _ in range(energy_sync.MAX_DAY_FAILURES - 1):
+        await h.sync.async_run()
+        assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-12"
+    await h.sync.async_run()
+
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-17"
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_SKIPPED] == 1
+    assert h.sync.status.skipped_days == 1
+    assert energy_sync.diagnostics_block(h.sync, h.host.entry)["counts"]["skipped_days"] == 1
+
+
+async def test_a_transient_error_is_retried_inside_the_run(hass: HomeAssistant) -> None:
+    flaky = date(2026, 6, 19)
+    h = _harness(
+        hass,
+        start_date="2026-06-19",
+        days={flaky: [EnergyTransportError("Energy request failed: Timeout"), hourly_data(flaky)]},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.hour_days.count(flaky) == 2
+    assert energy_sync.RETRY_DELAYS_SECONDS[0] in h.sleep.delays
+    assert h.sync.status.last_error is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        EnergyTokenMissingError("no token (code=3010)", code=3010),
+        EnergyApiError("Energy service error (code=1234)", code=1234),
+        EnergyResponseError("Energy service returned HTTP 404", http_status=404),
+    ],
+)
+async def test_errors_that_a_retry_cannot_repair_are_not_retried(hass: HomeAssistant, error: Exception) -> None:
+    h = _harness(hass, start_date=error)
+
+    await h.sync.async_run(initial=True)
+
+    assert [name for name, _, _ in h.client.calls].count("start") == 1  # not retried
+    assert h.sync.status.last_error is not None
+
+
+async def test_only_one_re_auth_per_pass(hass: HomeAssistant) -> None:
+    """A second rejected token in the same pass stops it; no second login (review item 4)."""
+    h = _harness(
+        hass,
+        rejected_tokens={"token-1"},
+        days={date(2026, 6, 12): EnergyAuthError("rejected (code=14005)", code=14005)},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 1
+    assert h.sync.status.last_error == ("auth", 14005)
+    assert h.client.hour_days[-1] == date(2026, 6, 12)  # no lookback after an auth error
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-11"
+
+
+async def test_progress_is_not_saved_when_the_rows_are_not_stored(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-16")
+    original = h.store.async_write
+    failed = False
+
+    async def lossy_write(metadata: Any, rows: Any, adjust_from: Any, delta: Any) -> None:
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise energy_sync.StatisticsNotStoredError("rows not found after the commit")
+        await original(metadata, rows, adjust_from, delta)
+
+    h.store.async_write = lossy_write  # type: ignore[method-assign]
+    await h.sync.async_run(initial=True)
+
+    assert CONF_ENERGY_BACKFILL_DAY not in h.host.entry.data
+    assert h.sync.status.last_error == ("recorder", None)
+    assert h.client.hour_days == [date(2026, 6, 16)]  # no lookback after a recorder error
+
+
+async def test_a_new_instance_after_a_crash_rewrites_a_day_without_double_counting(hass: HomeAssistant) -> None:
+    """Rows were written but the progress was not saved: the re-run is idempotent."""
+    h = _harness(hass, start_date="2026-06-16")
+    await h.sync.async_run(initial=True)
+    before = h.store.series(SID_ALL)
+
+    hass.config_entries.async_update_entry(
+        h.host.entry, data={k: v for k, v in h.host.entry.data.items() if k != CONF_ENERGY_BACKFILL_DAY}
+    )
+    h.sync = h.build()
+    await h.sync.async_run(initial=True)
+
+    assert h.store.series(SID_ALL) == before
+
+
+async def test_data_null_creates_no_statistics_and_no_error(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date=None)
+    h.client.days = {TODAY - i * DAY: None for i in range(LOOKBACK_DAYS)}
+
+    await h.sync.async_run(initial=True)
+
+    assert h.store.rows == {}
+    assert h.store.writes == []
+    assert h.sync.status.last_error is None
+    assert h.sync.status.reason == "no_start_date"
+
+
+async def test_an_unparsable_start_date_skips_the_backfill_without_the_value(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    h = _harness(hass, start_date="SECRET-START-1749513600")
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.hour_days == [TODAY - (LOOKBACK_DAYS - 1 - i) * DAY for i in range(LOOKBACK_DAYS)]
+    assert h.sync.status.reason == "start_date_unparsable"
+    assert "SECRET-START" not in caplog.text
+
+
+async def test_no_serial_skips_the_sync(hass: HomeAssistant) -> None:
+    h = _harness(hass)
+    h.host.appliance_meta = None
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.calls == []
+    assert h.sync.status.reason == "no_serial"
+
+
+async def test_reason_is_cleared_when_a_later_run_imports(hass: HomeAssistant) -> None:
+    """Diagnostics must not show an old reason while the import runs (#279 docs review)."""
+    h = _harness(hass)
+    meta = h.host.appliance_meta
+    h.host.appliance_meta = None
+    await h.sync.async_run(initial=True)
+    assert h.sync.status.reason == "no_serial"
+
+    h.host.appliance_meta = meta
+    await h.sync.async_run(initial=True)
+
+    assert h.client.calls != []
+    assert h.sync.status.reason is None
+
+
+async def test_a_start_date_reason_stays_over_later_runs(hass: HomeAssistant) -> None:
+    """Each run clears the reason, so the cached start-date reason must be set again."""
+    h = _harness(hass, start_date=None)
+    h.client.days = {TODAY - i * DAY: None for i in range(LOOKBACK_DAYS)}
+
+    await h.sync.async_run(initial=True)
+    await h.sync.async_run(initial=True)
+
+    assert h.sync.status.reason == "no_start_date"
+
+
+# --- incremental sync and re-import ---------------------------------------------
+
+
+async def test_incremental_sync_fetches_today_and_the_lookback_days(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-15")
+    await h.sync.async_run(initial=True)
+    h.client.calls.clear()
+
+    h.now = NOW + 2 * HOUR
+    await h.sync.async_run()
+
+    assert h.client.hour_days == [date(2026, 6, 18), date(2026, 6, 19), date(2026, 6, 20)]
+    # The new complete hours of today were added.
+    assert h.store.series(SID_ALL)[-1][0] == datetime(2026, 6, 20, 13, tzinfo=WARSAW)
+
+
+async def test_a_late_change_in_the_lookback_window_is_corrected(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-18")
+    await h.sync.async_run(initial=True)
+    old = dict((s, (st, su)) for s, st, su in h.store.series(SID_ALL))
+
+    changed = date(2026, 6, 19)
+    h.client.days[changed] = hourly_data(changed, value=lambda d, hr: "9.5" if hr == 3 else f"{(d.day % 7) + 1}.{hr:02d}")
+    await h.sync.async_run()
+
+    series = h.store.series(SID_ALL)
+    moment = datetime(2026, 6, 19, 3, tzinfo=WARSAW)
+    new = {s: (st, su) for s, st, su in series}
+    assert new[moment][0] == Decimal("9.5")
+    delta = Decimal("9.5") - old[moment][0]
+    later = [s for s in new if s > moment]
+    assert later and all(new[s][1] == old[s][1] + delta for s in later)
+    assert _sum_never_decreases(series)
+
+
+async def test_a_dropped_hour_keeps_the_stored_state_and_the_sum_never_decreases(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-18")
+    await h.sync.async_run(initial=True)
+    before = h.store.series(SID_ALL)
+
+    dropped = date(2026, 6, 19)
+    h.client.days[dropped] = hourly_data(dropped, value=lambda d, hr: None if hr == 5 else f"{(d.day % 7) + 1}.{hr:02d}")
+    await h.sync.async_run()
+
+    assert h.store.series(SID_ALL) == before
+    assert _sum_never_decreases(h.store.series(SID_ALL))
+
+
+async def test_a_second_run_writes_nothing_when_nothing_changed(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-18")
+    await h.sync.async_run(initial=True)
+    rows_before = {sid: dict(table) for sid, table in h.store.rows.items()}
+    h.store.writes.clear()
+
+    await h.sync.async_run()
+
+    assert h.store.writes == []
+    assert h.store.adjusts == []
+    assert {sid: dict(table) for sid, table in h.store.rows.items()} == rows_before
+
+
+async def test_an_end_of_hour_rule_merges_the_shared_hour_of_two_days(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With end labels, ``day 00:00`` ends the last hour of the day before (note 7)."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", TimeRule.local_end(WARSAW))
+    h = _harness(hass, start_date="2026-06-18")
+    for i in range(LOOKBACK_DAYS):
+        day = TODAY - i * DAY
+        # Labels 00:00 .. 23:00 of the day: 00:00 ends the hour of the day before.
+        h.client.days[day] = hourly_data(day, value=lambda d, hr: f"{d.day}.{hr:02d}")
+    h.client.days[date(2026, 6, 18)] = hourly_data(
+        date(2026, 6, 18), value=lambda d, hr: f"{d.day}.{hr:02d}", hours=range(25)
+    )
+
+    await h.sync.async_run(initial=True)
+
+    rows = {s: st for s, st, _ in h.store.series(SID_ALL)}
+    shared = datetime(2026, 6, 18, 23, tzinfo=WARSAW)  # 19 June 00:00 is its end label
+    # The 18 June response (hour 24 = 19 June 00:00) and the 19 June response
+    # (00:00) both have it; the later day wins.
+    assert rows[shared] == Decimal("19.00")
+    assert len(rows) == len(set(rows))
+
+
+# --- sessions (#278 notes 1-4) ----------------------------------------------------
+
+
+async def test_ha_primary_re_authenticates_once_on_14005_and_retries(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-19", rejected_tokens={"token-1"})
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 1
+    assert h.client.calls[0][2] == "token-1"
+    assert h.client.calls[1][2] == "token-2"  # the coordinator's new token, read per request
+    assert h.sync.status.last_error is None
+
+
+async def test_ha_primary_stops_the_run_when_the_retry_is_rejected_again(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-19", rejected_tokens={"token-1", "token-2"})
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 1
+    assert h.sync.status.last_error == ("auth", 14005)
+
+
+async def test_ha_primary_never_logs_in_on_a_500(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date=EnergyApiError("Energy service error (code=500)", code=500))
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 0
+    assert h.sync.status.last_error == ("api", 500)
+
+
+async def test_poll_and_sync_share_the_single_flight_re_auth(hass: HomeAssistant) -> None:
+    """A poll and a sync that fail auth with the same token log in one time only.
+
+    Both blocking calls meet at a barrier before they fail, so both have seen
+    the old token before any re-auth starts.
+    """
+    h = _harness(hass, start_date="2026-06-19")
+    barrier = threading.Barrier(2, timeout=5)
+    poll_calls = 0
+    original_start = h.client.get_start_date
+    first_start = True
+
+    def start_date(sn: str) -> Any:
+        nonlocal first_start
+        if first_start:
+            first_start = False
+            token = h.host.client.access_token
+            barrier.wait()
+            if token == "token-1":
+                h.client.calls.append(("start", None, token))
+                raise EnergyAuthError("Energy service rejected the access token (code=14005)", code=14005)
+        return original_start(sn)
+
+    def poll() -> str:
+        nonlocal poll_calls
+        poll_calls += 1
+        token = h.host.client.access_token
+        if poll_calls == 1:
+            barrier.wait()
+        if token == "token-1":
+            raise AuthError("14005")
+        return "ok"
+
+    h.client.get_start_date = start_date  # type: ignore[method-assign]
+    await asyncio.gather(
+        h.host.session.async_run_authenticated(poll, reason="poll"),
+        h.sync.async_run(initial=True),
+    )
+
+    assert poll_calls == 2  # the poll failed one time, then succeeded
+    assert h.client.calls[0][2] == "token-1"  # the sync failed with the old token too
+    assert h.host.client.logins == 1
+    assert h.sync.status.last_error is None
+
+
+async def test_phone_app_mode_runs_one_pass_at_setup_and_never_again(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "_recorder_loaded", lambda hass: True)
+    h = _harness(hass, mode=OPERATION_MODE_PHONE_APP, start_date="2026-06-19")
+
+    await h.sync.async_start()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    first = len(h.client.calls)
+    assert first > 0
+
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(hours=3))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await h.sync.async_run()  # a later run is refused by the policy
+
+    assert len(h.client.calls) == first
+    await h.sync.async_stop()
+
+
+async def test_phone_app_mode_never_logs_in_on_14005(hass: HomeAssistant) -> None:
+    """A token from the store, then 14005 (the phone app logged in): no login (note 1)."""
+    h = _harness(hass, mode=OPERATION_MODE_PHONE_APP, rejected_tokens={"token-1"})
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 0
+    assert len(h.client.calls) == 1
+    assert h.sync.status.last_error == ("auth", 14005)
+
+
+async def test_ha_primary_schedules_the_hourly_sync(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "_recorder_loaded", lambda hass: True)
+    h = _harness(hass, start_date="2026-06-19")
+
+    await h.sync.async_start()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    h.client.calls.clear()
+
+    async_fire_time_changed(hass, dt_util.utcnow() + energy_sync.SYNC_INTERVAL + timedelta(seconds=1))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert h.client.hour_days == [date(2026, 6, 18), date(2026, 6, 19), date(2026, 6, 20)]
+    await h.sync.async_stop()
+    assert h.client.closed
+
+
+async def test_a_tick_during_a_run_is_skipped(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-19")
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def slow_sleep(seconds: float) -> None:
+        started.set()
+        await release.wait()
+
+    h.sync._sleep = slow_sleep  # noqa: SLF001
+    first = asyncio.create_task(h.sync.async_run(initial=True))
+    await started.wait()
+    await h.sync.async_run()  # skipped: the first run holds the lock
+    calls_during = len(h.client.calls)
+    release.set()
+    await first
+
+    assert calls_during == 1
+
+
+# --- errors (#278 notes 3 and 5) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "kind", "repair"),
+    [
+        (EnergySignatureError("signature (code=3014)", code=3014), "signature", energy_sync.REPAIR_SIGNATURE),
+        (EnergyRegionError("region (code=3114016)", code=3114016), "region", energy_sync.REPAIR_REGION),
+    ],
+)
+async def test_a_permanent_error_stops_the_sync_and_creates_a_repair(
+    hass: HomeAssistant, error: Exception, kind: str, repair: str
+) -> None:
+    h = _harness(hass, start_date=error)
+
+    await h.sync.async_run(initial=True)
+
+    registry = ir.async_get(hass)
+    issue = registry.async_get_issue(DOMAIN, f"{repair}_{h.host.entry.entry_id}")
+    assert issue is not None
+    assert issue.translation_key == repair
+    assert h.sync.status.last_error == (kind, error.code)  # type: ignore[attr-defined]
+    assert h.sync.status.stopped
+    assert len(h.client.calls) == 1  # never retried
+
+    h.client.calls.clear()
+    await h.sync.async_run()
+    assert h.client.calls == []  # stopped until the next restart
+
+
+@pytest.mark.parametrize(
+    ("error", "kind", "code"),
+    [
+        (EnergyTransportError("Energy request failed: Timeout"), "transport", None),
+        (EnergyResponseError("Energy service returned HTTP 502", http_status=502), "response", None),
+        (EnergyApiError("Energy service error (code=500)", code=500), "api", 500),
+    ],
+)
+async def test_a_transient_error_retries_at_the_next_run_without_a_repair(
+    hass: HomeAssistant, error: Exception, kind: str, code: int | None
+) -> None:
+    h = _harness(hass, start_date=error)
+
+    await h.sync.async_run(initial=True)
+
+    assert h.sync.status.last_error == (kind, code)
+    assert not h.sync.status.stopped
+    assert not ir.async_get(hass).issues
+    h.client.start_date = "2026-06-19"
+    await h.sync.async_run()
+    assert h.sync.status.last_error is None
+
+
+async def test_a_successful_run_removes_an_old_repair(hass: HomeAssistant) -> None:
+    h = _harness(hass, start_date="2026-06-19")
+    issue_id = f"{energy_sync.REPAIR_SIGNATURE}_{h.host.entry.entry_id}"
+    ir.async_create_issue(
+        hass, DOMAIN, issue_id, is_fixable=False, severity=ir.IssueSeverity.ERROR,
+        translation_key=energy_sync.REPAIR_SIGNATURE,
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_errors_and_logs_contain_no_serial_token_or_value(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("DEBUG")
+    h = _harness(hass, start_date="2026-06-19", rejected_tokens={"token-1"})
+    secret_value = "7.31"
+    h.client.days[TODAY] = hourly_data(TODAY, value=lambda d, hr: secret_value)
+
+    await h.sync.async_run(initial=True)
+
+    text = caplog.text + json.dumps(energy_sync.diagnostics_block(h.sync, h.host.entry), default=str)
+    for secret in (SERIAL, "token-1", "token-2", secret_value):
+        assert secret not in text
+
+
+# --- LABEL_TIME_RULE is not set (#281) -------------------------------------------
+
+
+async def test_no_time_rule_means_no_sync(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", None)
+    h = _harness(hass)
+
+    await h.sync.async_start()
+    await h.sync.async_run(initial=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert h.client.calls == []
+    assert h.sync.status.reason == "time_rule_unknown"
+    assert not energy_sync.energy_history_available("eu")
+
+
+def test_the_time_rule_has_no_default() -> None:
+    """The vendor zone is not confirmed (#281). Do not guess one."""
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(energy_sync))
+    values = [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "LABEL_TIME_RULE"
+    ]
+    assert len(values) == 1
+    assert isinstance(values[0], ast.Constant) and values[0].value is None
+
+
+async def test_disabled_option_means_no_sync(hass: HomeAssistant) -> None:
+    entry = make_entry(enabled=False)
+    entry.add_to_hass(hass)
+    host = make_host(hass, entry)
+    client = FakeEnergyClient(lambda: host.client.access_token)
+    sync = EnergyHistorySync(hass, entry, host, client=client, store=MemoryStore(), now=lambda: NOW)  # type: ignore[arg-type]
+
+    await sync.async_start()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert client.calls == []
+    assert sync.status.reason == "disabled"
+
+
+async def test_no_recorder_means_no_sync(hass: HomeAssistant) -> None:
+    h = _harness(hass)
+
+    await h.sync.async_start()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert h.client.calls == []
+    assert h.sync.status.reason == "recorder_not_loaded"
+
+
+async def test_phone_app_mode_with_no_token_never_logs_in(hass: HomeAssistant) -> None:
+    h = _harness(hass, mode=OPERATION_MODE_PHONE_APP)
+    h.host.client.access_token = None
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 0
+    assert len(h.client.calls) == 1
+    assert h.sync.status.last_error == ("auth", None)
+
+
+async def test_stop_cancels_a_running_backfill_before_it_closes_the_client(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "_recorder_loaded", lambda hass: True)
+    h = _harness(hass)
+    started = asyncio.Event()
+    never = asyncio.Event()
+
+    async def blocking_sleep(seconds: float) -> None:
+        started.set()
+        await never.wait()
+
+    h.sync._sleep = blocking_sleep  # noqa: SLF001
+    await h.sync.async_start()
+    await started.wait()
+    progress = h.host.entry.data.get(CONF_ENERGY_BACKFILL_DAY)
+
+    await h.sync.async_stop()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert h.client.closed
+    assert h.host.entry.data.get(CONF_ENERGY_BACKFILL_DAY) == progress
+    calls = len(h.client.calls)
+    await h.sync.async_run()  # a stopped sync never runs again
+    assert len(h.client.calls) == calls
+
+
+async def test_only_the_first_entry_of_an_appliance_imports(hass: HomeAssistant) -> None:
+    first = make_entry(unique_id="a@example.com:x")
+    first.add_to_hass(hass)
+    h = _harness(hass, data=None)  # a second entry for the same appliance code
+    h.host.entry  # noqa: B018
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.calls == []
+    assert h.sync.status.reason == "duplicate_appliance"
+    assert energy_sync.diagnostics_block(h.sync, h.host.entry)["reason"] == "duplicate_appliance"
+    assert energy_sync.is_import_owner(hass, first)
+    assert not energy_sync.is_import_owner(hass, h.host.entry)
+
+
+async def test_turning_the_option_off_clears_the_backfill_progress(hass: HomeAssistant) -> None:
+    entry = make_entry(
+        enabled=False,
+        data={
+            CONF_ENERGY_BACKFILL_DAY: "2026-06-12",
+            CONF_ENERGY_BACKFILL_FAILURES: {"day": "2026-06-13", "count": 1},
+            CONF_ENERGY_BACKFILL_SKIPPED: 2,
+        },
+    )
+    entry.add_to_hass(hass)
+    host = make_host(hass, entry)
+
+    assert await energy_sync.async_setup_entry_sync(hass, entry, host) is None  # type: ignore[arg-type]
+
+    for key in (CONF_ENERGY_BACKFILL_DAY, CONF_ENERGY_BACKFILL_FAILURES, CONF_ENERGY_BACKFILL_SKIPPED):
+        assert key not in entry.data
+
+
+async def test_a_login_that_times_out_is_tried_one_time_only(hass: HomeAssistant) -> None:
+    """14005, then the re-auth login raises a Timeout: no retry logs in again."""
+    import requests
+
+    h = _harness(hass, rejected_tokens={"token-1"})
+    h.host.client.login_error = requests.Timeout("login timed out")
+
+    await h.sync.async_run(initial=True)
+
+    assert h.host.client.logins == 1
+    assert h.sync.status.last_error == ("transport", None)
+    assert h.client.hour_days == []  # the pass ended; no lookback
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        energy_sync.RecorderTimeoutError("the recorder did not commit in time"),
+        energy_sync.StatisticsNotStoredError("rows not found after the commit"),
+        ValueError("a stored statistics row has no state or sum"),
+    ],
+)
+async def test_recorder_errors_never_skip_a_backfill_day(hass: HomeAssistant, error: Exception) -> None:
+    h = _harness(hass, start_date="2026-06-15")
+    original = h.store.async_write
+
+    async def failing_on_the_16th(metadata: Any, rows: Any, adjust_from: Any, delta: Any) -> None:
+        rows = list(rows)
+        if rows and rows[0].start.astimezone(WARSAW).date() == date(2026, 6, 16):
+            raise error
+        await original(metadata, rows, adjust_from, delta)
+
+    h.store.async_write = failing_on_the_16th  # type: ignore[method-assign]
+    for _ in range(energy_sync.MAX_DAY_FAILURES + 1):
+        h.client.calls.clear()
+        await h.sync.async_run()
+        # The pass ends at the failed day: no lookback with stale stored rows.
+        assert h.client.hour_days[-1] == date(2026, 6, 16)
+
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-15"
+    assert CONF_ENERGY_BACKFILL_FAILURES not in h.host.entry.data
+    assert CONF_ENERGY_BACKFILL_SKIPPED not in h.host.entry.data
+    assert h.sync.status.skipped_days == 0

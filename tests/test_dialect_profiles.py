@@ -16,10 +16,13 @@ These tests pin:
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from custom_components.iletcomfort.api import (
     ILetComfortClient,
+    ITSSensors,
     build_c3_query,
     decode_its_sensors,
     decode_its_status,
@@ -47,6 +50,7 @@ from custom_components.iletcomfort.protocols.profile import (
     resolve_profile,
 )
 from tests.snapshot_helpers import make_state
+from tests.test_atw_active_schedule import NORDIS_75_BYTE_SCHEDULE
 
 
 def _make_client() -> ILetComfortClient:
@@ -199,10 +203,10 @@ def test_resolve_profile_kjrh120l_sn8():
     assert resolve_profile(KJRH120L_SN8) is ModelProfile.KJRH120L
 
 
-def test_known_unconfirmed_kjrh120l2_sn8_falls_back_to_standard():
-    """The known 120L2 model remains on the safe default until hardware data exists."""
+def test_kjrh120l2_sn8_selects_the_read_only_page_dialect():
+    """The 120L2 answers page queries, not the C3 0x01 query (#272)."""
     assert KJRH120L2_SN8 == "17100007"
-    assert resolve_profile(KJRH120L2_SN8) is ModelProfile.STANDARD
+    assert resolve_profile(KJRH120L2_SN8) is ModelProfile.KJRH120L2
 
 
 # ---------------------------------------------------------------------------
@@ -521,6 +525,45 @@ def test_atw_placeholder_keeps_raw_evidence_but_suppresses_all_sensor_entities()
     assert out.t1_temp is None
 
 
+# Kanion S10kW-1N (#341): 75-byte 0x02 template with two schedule-like slots.
+KANION_ATW_PLACEHOLDER_SENSORS_BODY = _bytes(
+    "02,00,03,1e,0d,00,0f,00,03,1e,07,00,16,00,03,1e,00,00,00,00,03,1e,00,00,"
+    "00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,00,03,1e,00,00,00,00,03,1e,00,"
+    "00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,"
+    "00,00,00"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        ATW_PLACEHOLDER_SENSORS_BODY,
+        KANION_ATW_PLACEHOLDER_SENSORS_BODY,
+        NORDIS_75_BYTE_SCHEDULE,
+        *ATW_TEMPLATE_SENSOR_VARIANTS.values(),
+    ],
+)
+def test_atw_placeholder_decodes_no_field_from_the_template(body):
+    """No ITSSensors field comes from a 0x02 template (#341).
+
+    Before #341 the template set the firmware versions (device ``sw_version``
+    "2000-00-00 v0") and diagnostics-only fields (water flow, DC values, online
+    unit count); it could also set the legacy Silent/Boost flags.
+    """
+    assert atw_sensors_are_placeholder(body) is True
+    status = decode_atw_status(ATW_FRAMES["state1"])
+    out = get_adapter(ModelProfile.ATW).decode_sensors(
+        decode_its_sensors(body), status
+    )
+
+    expected = dataclasses.replace(
+        ITSSensors(), raw_body=body, th_temp=status.box_bottom_temp
+    )
+    assert out == expected
+    state = make_state(status, out, sn8=ATW_SN8)
+    assert state.odu_firmware_version is None
+
+
 @pytest.mark.parametrize("name", list(ATW_FRAMES))
 def test_atw_dhw_tank_sensor_value_fn_returns_tank_temp(name):
     """The ``dhw_tank`` sensor ``value_fn`` (th_temp) returns the tank temp."""
@@ -604,7 +647,8 @@ def test_aquapura_ambient_unchanged():
 #     0x00 even when the unit is on, so it is NOT the power byte (issue #35).
 #   - DHW setpoint from body[15] (direct °C; 0x3c → 60), surfaced via t5s_def so
 #     the climate target_temperature reads it.
-#   - error_code = 0, comp_running = False; everything else left at defaults.
+#   - error_code = None, comp_running = None (unknown, #319/#231); everything
+#     else left at defaults.
 #
 # This is the OFF capture: body[10] = 0x00, setpoint body[15] = 0x3c (60 °C).
 KJRH120L_STATUS_BODY = _bytes(
@@ -646,9 +690,10 @@ def test_kjrh120l_status_surfaces_confirmed_setpoint_only():
     # climate target_temperature (t5s_def if not None) shows 60.0.
     assert status.t5s_def == 60.0
     assert status.set_temperature == 60
-    # No fault (STANDARD's error_code=1 is a misread). No compressor-running
-    # signal is confirmed in this frame, so it is unknown, not False.
-    assert status.error_code == 0
+    # STANDARD's error_code=1 is a misread. No fault byte is mapped, so the
+    # code is unknown, not 0 (#319). No compressor-running signal is confirmed
+    # in this frame, so it is unknown, not False.
+    assert status.error_code is None
     assert status.comp_running is None
     # raw_body preserved.
     assert status.raw_body == bytes(KJRH120L_STATUS_BODY)
@@ -710,7 +755,7 @@ def test_kjrh120l_status_power_on_from_body10():
     assert status.set_temperature == 65
     # Power-on is not a compressor-running signal; none is confirmed, so unknown.
     assert status.comp_running is None
-    assert status.error_code == 0
+    assert status.error_code is None
 
 
 def test_kjrh120l_status_power_byte_is_body10_not_body2():
@@ -726,7 +771,7 @@ def test_kjrh120l_status_power_byte_is_body10_not_body2():
 def test_kjrh120l_status_short_frame_is_safe():
     """A frame too short to carry body[15]/body[10] decodes safe, no crash."""
     status = decode_kjrh120l_status(bytes([0x01, 0x00]))
-    assert status.error_code == 0
+    assert status.error_code is None
     assert status.t5s_def is None
     # Defaults to Off when the power byte is absent.
     assert status.mode == 0
@@ -753,8 +798,9 @@ def test_kjrh120l_profile_applied_to_status_object():
     assert kjrh.mode_name == "Off"
     assert kjrh.t5s_def == 60.0
     assert kjrh.set_temperature == 60
-    assert kjrh.error_code == 0
+    assert kjrh.error_code is None
     assert kjrh.comp_running is None
+    assert kjrh.ibh_running is None
     assert kjrh.total_kwh is None
     assert kjrh.comp_frq is None
     assert kjrh.box_bottom_temp is None

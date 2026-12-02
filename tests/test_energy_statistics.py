@@ -299,6 +299,33 @@ def test_reimport_with_no_change_writes_only_the_range() -> None:
     assert len(plan.rows) == 2
 
 
+def test_reimport_repairs_a_lost_adjust_of_the_rows_after() -> None:
+    """The delta is measured against the first row after the range (#278 review).
+
+    A re-import wrote hours 2..3 but its adjust of the later rows was lost, so
+    the rows after the range still continue from the old sum. The next
+    re-import of the same range must move them to the new sum.
+    """
+    db = _stored([(h, "1") for h in range(6)])
+    plan = _reimport(db, 2, 4, [(2, "2"), (3, "2")])
+    db = _overlay(db, list(plan.rows_in_range))  # the adjust is lost
+    assert db[4].sum == Decimal(5)  # still the old sum: inconsistent
+
+    again = _reimport(db, 2, 4, [(2, "2"), (3, "2")])
+    assert again.delta == Decimal(2)
+    assert again.adjust_from == T0 + 4 * HOUR
+    db = _overlay(db, list(again.rows))
+    _assert_consistent(db)
+    assert db[-1].sum == Decimal(8)
+
+
+def test_reimport_delta_without_rows_after_is_not_used() -> None:
+    db = _stored([(h, "1") for h in range(4)])
+    plan = _reimport(db, 2, 4, [(2, "3")])
+    assert plan.adjust_from is None
+    assert plan.rows_after == ()
+
+
 def test_reimport_with_no_stored_rows_in_the_range() -> None:
     db = _stored([(0, "1"), (5, "1")])
     plan = _reimport(db, 2, 4, [(3, "2")])

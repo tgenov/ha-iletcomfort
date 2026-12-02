@@ -1,0 +1,360 @@
+"""Tests for remote HA-native diagnostic probes (iletcomfort.capture_probe, #377)."""
+
+from __future__ import annotations
+
+from datetime import date
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.iletcomfort.c3_frame import build_c3_frame
+from custom_components.iletcomfort.cloud import ApiError
+from custom_components.iletcomfort.const import (
+    CONF_APPLIANCE_CODE,
+    CONF_OPERATION_MODE,
+    CONF_REGION,
+    DOMAIN,
+    OPERATION_MODE_PHONE_APP,
+    REGION_EU,
+)
+from custom_components.iletcomfort.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.iletcomfort.probe_capture import (
+    PROBE_MODE_ENERGY_TEMP_PROFILE,
+    PROBE_MODE_PAGES,
+    PROBE_MODE_SNAPSHOT,
+    PROBE_MODE_SUBTYPES,
+    SERVICE_CAPTURE_PROBE,
+    extract_hourly_temperatures,
+    redact_probe_body,
+    redact_probe_frame,
+    summarize_temp_profile,
+)
+from custom_components.iletcomfort.protocols.kjrh120l2 import (
+    KJRH120L2_PAGE_CONFIG,
+    build_kjrh120l2_page_query,
+)
+from tests.test_kjrh120l2 import (
+    CONFIG as KJRH120L2_CONFIG,
+    ECHO as KJRH120L2_ECHO,
+    ENERGY as KJRH120L2_ENERGY,
+    PAGE_2010_HEATING,
+    TELEMETRY as KJRH120L2_TELEMETRY,
+)
+from custom_components.iletcomfort.protocols.kjrh120l2 import (
+    decode_kjrh120l2_sensors,
+    decode_kjrh120l2_status,
+)
+from custom_components.iletcomfort.protocols.profile import KJRH120L2_SN8
+
+PLANTED_SERIAL = "0000C3111171H120F001234567890001"
+
+
+# -- pure redaction & temperature extraction -----------------------------------
+
+
+def test_redact_probe_frame_scrubs_unknown_page_ascii_serial() -> None:
+    body = bytes([0x00, 0x2F, 0x17, 0x01, 0x02]) + PLANTED_SERIAL.encode("ascii") + b"\x00\x05"
+    frame_hex = build_c3_frame(0x03, body)
+    redacted = redact_probe_frame(frame_hex)
+    assert PLANTED_SERIAL.encode("ascii").hex() not in redacted.replace(",", "")
+    # Prefix and trailing non-serial bytes stay intact.
+    assert ",00,2f,17,01,02,00,00,00" in redacted
+
+
+def test_redact_probe_body_scrubs_ascii_serial() -> None:
+    body = b"\x01\x02" + PLANTED_SERIAL.encode("ascii") + b"\x99"
+    redacted = redact_probe_body(body)
+    assert PLANTED_SERIAL.encode("ascii").hex() not in redacted.replace(",", "")
+    assert redacted.startswith("01,02,00,00")
+    assert redacted.endswith(",99")
+
+
+def test_extract_hourly_temperatures_ignores_energy_and_out_of_range() -> None:
+    day = date(2026, 7, 15)
+    hourly = {
+        "electricityInfoDTOS": [
+            {
+                "type": "all",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": f"{day} 04:00:00", "value": "9.9", "unit": "kWh"}
+                ],
+            }
+        ],
+        "t4DTOS": [
+            {"statisticalTime": f"{day} 04:00:00", "value": "13.2", "unit": "℃"},
+            {"statisticalTime": f"{day} 15:00:00", "value": "27.8", "unit": "℃"},
+            {"statisticalTime": f"{day} 16:00:00", "value": "999.0", "unit": "℃"},
+        ],
+    }
+    temps = extract_hourly_temperatures(hourly)
+    assert temps == {4: 13.2, 15: 27.8}
+    profile = summarize_temp_profile([(day, hourly), (date(2026, 7, 16), None)])
+    assert profile["days"][0]["min"] == {"temp": 13.2, "hour": "04:00"}
+    assert profile["days"][0]["max"] == {"temp": 27.8, "hour": "15:00"}
+    assert profile["days"][1]["points"] == 0
+    assert profile["mean"]["trough_hour"] == "04:00"
+    assert profile["mean"]["peak_hour"] == "15:00"
+
+
+# -- HA service integration ----------------------------------------------------
+
+
+async def _setup_entry(hass, *, phone_app: bool = False):
+    options = {CONF_OPERATION_MODE: OPERATION_MODE_PHONE_APP} if phone_app else {}
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="user@example.com:APPL1",
+        data={
+            CONF_EMAIL: "user@example.com",
+            CONF_PASSWORD: "secret",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_EU,
+        },
+        options=options,
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_capture_probe_snapshot_slots_and_diagnostics(hass) -> None:
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+    ):
+        client = cls.return_value
+        client.load_token.return_value = True
+        client.access_token = "tok-secret"
+        client.list_appliances.return_value = [
+            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+        ]
+        client.query_status.return_value = decode_kjrh120l2_status(
+            KJRH120L2_CONFIG, KJRH120L2_ENERGY
+        )
+        client.query_sensors.return_value = decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+
+        entry = await _setup_entry(hass)
+        resp_a = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {
+                "config_entry_id": entry.entry_id,
+                "mode": PROBE_MODE_SNAPSHOT,
+                "slot": "a",
+                "label": "compressor running",
+            },
+            blocking=True,
+            return_response=True,
+        )
+        resp_b = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {
+                "config_entry_id": entry.entry_id,
+                "mode": PROBE_MODE_SNAPSHOT,
+                "slot": "b",
+                "label": "compressor idle",
+            },
+            blocking=True,
+            return_response=True,
+        )
+        assert resp_a["slot"] == "a"
+        assert resp_a["label"] == "compressor running"
+        assert resp_a["summary"]["compressor_frequency"] == 47
+        assert resp_b["slot"] == "b"
+
+        diag = await async_get_config_entry_diagnostics(hass, entry)
+        text = json.dumps(diag)
+        assert PLANTED_SERIAL not in text
+        assert "tok-secret" not in text
+        assert set(diag["probe_captures"]) == {"snapshot_a", "snapshot_b"}
+        assert diag["probe_captures"]["snapshot_a"]["label"] == "compressor running"
+        assert diag["probe_captures"]["snapshot_b"]["label"] == "compressor idle"
+
+
+async def test_capture_probe_pages_and_subtypes(hass) -> None:
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+    ):
+        client = cls.return_value
+        client.load_token.return_value = True
+        client.access_token = "tok-secret"
+        client.list_appliances.return_value = [
+            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+        ]
+        client.query_status.return_value = decode_kjrh120l2_status(
+            KJRH120L2_CONFIG, KJRH120L2_ENERGY
+        )
+        client.query_sensors.return_value = decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+
+        q_2010 = build_kjrh120l2_page_query(KJRH120L2_PAGE_CONFIG)
+        q_2f10 = build_kjrh120l2_page_query(0x2F10)
+        q_2f12 = build_kjrh120l2_page_query(0x2F12)
+        q_2f17 = build_kjrh120l2_page_query(0x2F17)
+
+        def fake_query(_code: str, cmd: str) -> str:
+            if cmd == q_2010:
+                return PAGE_2010_HEATING
+            if cmd == q_2f10:
+                return KJRH120L2_ECHO
+            if cmd in (q_2f12, q_2f17):
+                raise ApiError("Command failed: System error (code=1214)")
+            # Subtypes: return 0x10 with a planted serial, echo everything else.
+            if cmd.endswith("03101d") or "0310" in cmd:
+                body = bytearray(110)
+                body[0] = 0x10
+                body[96 : 96 + 14] = b"0000C3171H120F"
+                return build_c3_frame(0x03, bytes(body))
+            return KJRH120L2_ECHO
+
+        client.query_hex_command.side_effect = fake_query
+        entry = await _setup_entry(hass)
+
+        pages_resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {"config_entry_id": entry.entry_id, "mode": PROBE_MODE_PAGES},
+            blocking=True,
+            return_response=True,
+        )
+        assert pages_resp["pages"]["0x2010"]["outcome"] == "answered"
+        assert pages_resp["pages"]["0x2f10"]["outcome"] == "echo"
+        assert pages_resp["pages"]["0x2f12"] == {"outcome": "rejected", "error_code": 1214}
+
+        subtypes_resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {"config_entry_id": entry.entry_id, "mode": PROBE_MODE_SUBTYPES},
+            blocking=True,
+            return_response=True,
+        )
+        assert subtypes_resp["subtypes"]["0x10"]["outcome"] == "answered"
+        assert b"0000C3171H120F".hex() not in subtypes_resp["subtypes"]["0x10"]["frame"].replace(",", "")
+
+        diag = await async_get_config_entry_diagnostics(hass, entry)
+        assert "pages" in diag["probe_captures"]
+        assert "subtypes" in diag["probe_captures"]
+
+
+async def test_capture_probe_energy_temp_profile(hass) -> None:
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+        patch("custom_components.iletcomfort.probe_capture.EnergyCloudClient") as e_cls,
+    ):
+        client = cls.return_value
+        client.load_token.return_value = True
+        client.access_token = "tok-secret"
+        client.list_appliances.return_value = [
+            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+        ]
+        client.query_status.return_value = decode_kjrh120l2_status(
+            KJRH120L2_CONFIG, KJRH120L2_ENERGY
+        )
+        client.query_sensors.return_value = decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+
+        energy_client = MagicMock()
+        energy_client.active_host = "https://eu.ibuildinghvac.com"
+        energy_client.get_hour_info_list.side_effect = lambda _sn, d: {
+            "electricityInfoDTOS": [
+                {
+                    "type": "all",
+                    "electricityInfoListDTOS": [
+                        {"statisticalTime": f"{d} 04:00:00", "value": "99.9", "unit": "kWh"}
+                    ],
+                }
+            ],
+            "t4DTOS": [
+                {"statisticalTime": f"{d} 04:00:00", "value": "14.0", "unit": "℃"},
+                {"statisticalTime": f"{d} 15:00:00", "value": "28.0", "unit": "℃"},
+            ],
+        }
+        e_cls.return_value = energy_client
+
+        entry = await _setup_entry(hass)
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {
+                "config_entry_id": entry.entry_id,
+                "mode": PROBE_MODE_ENERGY_TEMP_PROFILE,
+                "day": "2026-07-15",
+                "days": 2,
+            },
+            blocking=True,
+            return_response=True,
+        )
+        assert resp["host"] == "https://eu.ibuildinghvac.com"
+        assert resp["profile"]["mean"]["trough_hour"] == "04:00"
+        assert resp["profile"]["mean"]["peak_hour"] == "15:00"
+        assert "99.9" not in json.dumps(resp)
+        assert PLANTED_SERIAL not in json.dumps(resp)
+        energy_client.close.assert_called_once()
+
+
+async def test_phone_app_mode_allows_snapshot_but_refuses_cloud_probes(hass) -> None:
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+        patch(
+            "custom_components.iletcomfort.coordinator.ILetComfortCoordinator._async_get_push_certificate",
+            new=AsyncMock(),
+        ),
+        patch(
+            "custom_components.iletcomfort.push_supervisor.PrimaryPushSupervisor.async_start",
+            new=AsyncMock(),
+        ),
+    ):
+        client = cls.return_value
+        client.load_token.return_value = True
+        client.access_token = "tok-secret"
+        client.list_appliances.return_value = [
+            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+        ]
+        client.query_status.return_value = decode_kjrh120l2_status(
+            KJRH120L2_CONFIG, KJRH120L2_ENERGY
+        )
+        client.query_sensors.return_value = decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+
+        entry = await _setup_entry(hass, phone_app=True)
+        # Snapshot works using cached state (no extra cloud calls).
+        snap = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {"config_entry_id": entry.entry_id, "mode": PROBE_MODE_SNAPSHOT},
+            blocking=True,
+            return_response=True,
+        )
+        assert snap["mode"] == PROBE_MODE_SNAPSHOT
+        # Cloud probes are refused so phone app session is never disturbed.
+        for mode in (PROBE_MODE_PAGES, PROBE_MODE_SUBTYPES, PROBE_MODE_ENERGY_TEMP_PROFILE):
+            with pytest.raises(HomeAssistantError, match="phone app"):
+                await hass.services.async_call(
+                    DOMAIN,
+                    SERVICE_CAPTURE_PROBE,
+                    {"config_entry_id": entry.entry_id, "mode": mode},
+                    blocking=True,
+                )
+        client.query_hex_command.assert_not_called()
+
+
+async def test_capture_probe_rejects_unloaded_entry(hass) -> None:
+    from custom_components.iletcomfort.probe_capture import async_setup_services
+
+    async_setup_services(hass)
+    with pytest.raises(HomeAssistantError, match="not loaded"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {"config_entry_id": "nonexistent", "mode": PROBE_MODE_SNAPSHOT},
+            blocking=True,
+        )

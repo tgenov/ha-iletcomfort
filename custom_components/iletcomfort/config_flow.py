@@ -22,16 +22,21 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
+from . import const, energy_sync
 from .api import ApiError, AuthError, ILetComfortClient
 from .session import DollinSessionManager, MemoryTokenStore
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_C3_BASIC_CONTROL,
     CONF_ENABLE_MQTT_PUSH,
+    CONF_ENERGY_HISTORY,
+    CONF_HA_PRIMARY_PUSH,
     CONF_OPERATION_MODE,
     CONF_REGION,
     DEFAULT_C3_BASIC_CONTROL,
     DEFAULT_ENABLE_MQTT_PUSH,
+    DEFAULT_ENERGY_HISTORY,
+    DEFAULT_HA_PRIMARY_PUSH,
     DEFAULT_OPERATION_MODE,
     DEFAULT_REGION,
     DOMAIN,
@@ -207,6 +212,8 @@ class ILetComfortOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
         offer_c3_control = self._offers_c3_basic_control()
+        offer_energy = self._offers_energy_history()
+        offer_primary_push = self._offers_primary_push()
         if user_input is not None:
             data = dict(user_input)
             options = self.config_entry.options
@@ -214,6 +221,10 @@ class ILetComfortOptionsFlow(OptionsFlow):
                 # Keep an earlier choice when the field is not shown (e.g.
                 # the model code is not known yet).
                 data[CONF_C3_BASIC_CONTROL] = options[CONF_C3_BASIC_CONTROL]
+            if not offer_energy and CONF_ENERGY_HISTORY in options:
+                data[CONF_ENERGY_HISTORY] = options[CONF_ENERGY_HISTORY]
+            if not offer_primary_push and CONF_HA_PRIMARY_PUSH in options:
+                data[CONF_HA_PRIMARY_PUSH] = options[CONF_HA_PRIMARY_PUSH]
             return self.async_create_entry(data=data)
 
         current = self.config_entry.options.get(CONF_OPERATION_MODE)
@@ -248,9 +259,49 @@ class ILetComfortOptionsFlow(OptionsFlow):
                     ),
                 )
             ] = bool
+        if offer_primary_push:
+            fields[
+                vol.Required(
+                    CONF_HA_PRIMARY_PUSH,
+                    default=self.config_entry.options.get(
+                        CONF_HA_PRIMARY_PUSH, DEFAULT_HA_PRIMARY_PUSH
+                    ),
+                )
+            ] = bool
+        if offer_energy:
+            fields[
+                vol.Required(
+                    CONF_ENERGY_HISTORY,
+                    default=self.config_entry.options.get(
+                        CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY
+                    ),
+                )
+            ] = bool
         return self.async_show_form(
             step_id="init", data_schema=cast(Any, vol.Schema(fields))
         )
+
+    def _offers_energy_history(self) -> bool:
+        """Offer the energy-history import only where it can run (#278).
+
+        The account region must have energy hosts, and the vendor label time
+        rule must be known (it is not yet, #281).
+        """
+        region = self.config_entry.data.get(CONF_REGION, DEFAULT_REGION)
+        return energy_sync.energy_history_available(region)
+
+    def _offers_primary_push(self) -> bool:
+        """Offer MQTT push in HA-primary mode only where the dialect allows it (#313).
+
+        One form holds the operation mode and this field, so the field is
+        shown in both modes; phone app mode always listens for push and
+        ignores it.
+        """
+        if not const.PRIMARY_PUSH_AVAILABLE:
+            return False
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        sn8 = getattr(coordinator, "sn8", None)
+        return get_adapter(sn8).supports_primary_push
 
     def _offers_c3_basic_control(self) -> bool:
         """Offer C3 basic control only where the loaded unit's dialect supports it."""

@@ -148,6 +148,8 @@ _UNKNOWN_STATE_PROPERTIES = (
     "odu_firmware_version",
     "climate_current_temperature",
     "compressor_running",
+    "error_code",
+    "has_error",
 )
 
 
@@ -173,6 +175,8 @@ def test_kjrh120l_publishes_nothing_from_0x02(
     for prop in _UNKNOWN_STATE_PROPERTIES:
         assert getattr(state, prop) is None, f"{case_id}: {prop}"
     assert state.status.comp_running is None, case_id
+    # No IBH signal is mapped from the status frame (#130).
+    assert state.ibh_running is None, case_id
 
     # The validated status-frame outdoor temperature is kept.
     assert state.outdoor_temp == outdoor, case_id

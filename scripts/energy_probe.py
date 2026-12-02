@@ -722,10 +722,12 @@ MAX_MINUTES_DIFF = 1440
 #: not echo an energy value.
 MAX_PERCENT = 999
 MAX_RECHECK_MINUTES = 30
+MAX_TEMP_DAYS = 14
 
 HOUR_FORMAT = "%Y-%m-%d %H:%M:%S"
 #: Units that a check can print. Other units print as ``<other>``.
 SAFE_UNITS = frozenset({"°C", "℃", "°F", "℉", "K", "kWh", "Wh", "kW", "W", "%", "Hz", "kPa", "bar"})
+TEMP_UNITS = frozenset({"°C", "℃", "°F", "℉"})
 _LETTERS_KEY = re.compile(r"[A-Za-z][A-Za-z]{0,47}")
 
 
@@ -1275,6 +1277,80 @@ def run_checks(inputs: CheckInputs) -> list[str]:
     return lines
 
 
+def extract_hourly_temperatures(hourly: Any) -> dict[int, float]:
+    """Extract hourly outdoor temperatures (hour 0..23 -> °C/°F) from ``getHourInfoList`` data.
+
+    Reads only non-energy lists whose points carry a temperature unit in
+    ``TEMP_UNITS`` and finite values in a plausible ambient range (-60..80),
+    so energy values or identifiers can never be returned.
+    """
+    if not isinstance(hourly, dict):
+        return {}
+    for key, value in hourly.items():
+        if key in KNOWN_DATA_KEYS or not isinstance(value, list):
+            continue
+        candidates: list[dict[str, Any]] = []
+        for item in value:
+            if not isinstance(item, dict):
+                continue
+            nested = [v for v in item.values() if isinstance(v, list)]
+            inner = [p for lst in nested for p in lst if isinstance(p, dict)]
+            candidates.extend(inner if inner else [item])
+        if not any(
+            isinstance(p.get("unit"), str) and p.get("unit") in TEMP_UNITS
+            for p in candidates
+        ):
+            continue
+        by_hour: dict[int, float] = {}
+        for point in candidates:
+            stamp = _hour_label(point.get("statisticalTime"))
+            parsed = _value(point.get("value"))
+            if stamp is None or parsed is None:
+                continue
+            temp = float(parsed.number)
+            if not math.isfinite(temp) or not -60.0 <= temp <= 80.0:
+                continue
+            by_hour[stamp.hour] = round(temp, 1)
+        if by_hour:
+            return by_hour
+    return {}
+
+
+def summarize_temp_profile(days: list[tuple[date, Any]]) -> list[str]:
+    """Format multi-day hourly outdoor temperatures and their mean diurnal curve (#281)."""
+    lines: list[str] = []
+    buckets: dict[int, list[float]] = {h: [] for h in range(24)}
+    for day, hourly in days:
+        by_hour = extract_hourly_temperatures(hourly)
+        if not by_hour:
+            lines.append(f"{day.isoformat()}: no temperature series")
+            continue
+        for hour, temp in by_hour.items():
+            buckets[hour].append(temp)
+        min_h = min(by_hour, key=lambda h: (by_hour[h], h))
+        max_h = max(by_hour, key=lambda h: (by_hour[h], -h))
+        series = " ".join(f"{h:02d}={by_hour[h]:.1f}" for h in sorted(by_hour))
+        lines.append(
+            f"{day.isoformat()} ({len(by_hour)} pts, "
+            f"min {by_hour[min_h]:.1f}@{min_h:02d}:00, "
+            f"max {by_hour[max_h]:.1f}@{max_h:02d}:00): {series}"
+        )
+    means = {
+        h: round(sum(vals) / len(vals), 1)
+        for h, vals in buckets.items()
+        if vals
+    }
+    if means:
+        trough_h = min(means, key=lambda h: (means[h], h))
+        peak_h = max(means, key=lambda h: (means[h], -h))
+        mean_series = " ".join(f"{h:02d}={means[h]:.1f}" for h in sorted(means))
+        lines.append(
+            f"mean by hour (trough {means[trough_h]:.1f}@{trough_h:02d}:00, "
+            f"peak {means[peak_h]:.1f}@{peak_h:02d}:00): {mean_series}"
+        )
+    return lines
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -1373,6 +1449,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--temp-days", type=int, default=0, metavar="N",
+        help=(
+            f"fetch N consecutive days (0 to {MAX_TEMP_DAYS}) of getHourInfoList "
+            "starting at --day and print the hourly outdoor temperature series and "
+            "mean diurnal curve so it can be matched against public weather data "
+            "to settle DST (#281). Prints outdoor temperatures only, never energy values"
+        ),
+    )
+    parser.add_argument(
         "--timeout", type=float, default=30.0,
         help="timeout for each request in seconds (default: %(default)s)",
     )
@@ -1392,6 +1477,8 @@ def _parse_args(argv: list[str] | None, today: date) -> tuple[argparse.Namespace
         parser.error(f"--recheck-minutes must be from 0 to {MAX_RECHECK_MINUTES}")
     if args.recheck_minutes and not args.checks:
         parser.error("--recheck-minutes needs --checks")
+    if not 0 <= args.temp_days <= MAX_TEMP_DAYS:
+        parser.error(f"--temp-days must be from 0 to {MAX_TEMP_DAYS}")
     defaults = default_dates(today)
     dates = ProbeDates(
         day=args.day or defaults.day,
@@ -1581,6 +1668,7 @@ def _probe_appliance(
     dates: ProbeDates,
     *,
     clock: Callable[[], datetime] | None,
+    temp_days: int = 0,
 ) -> _RecheckTarget | None:
     """Ask every endpoint on one host for one appliance and print the summary lines.
 
@@ -1606,6 +1694,28 @@ def _probe_appliance(
         except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
             lines = [f"{request.name}: summary failed ({type(err).__name__})"]
         print("\n".join("  " + line for line in lines), flush=True)
+    if temp_days > 0:
+        day_entries: list[tuple[date, Any]] = [
+            (dates.day, response_data(results.get("getHourInfoList")))
+        ]
+        for offset in range(1, temp_days):
+            target_day = dates.day + timedelta(days=offset)
+            extra = run.fetch(
+                host,
+                hostname,
+                index,
+                sn8,
+                _hour_request(sn, target_day),
+                f"getHourInfoList ({target_day.isoformat()})",
+            )
+            day_entries.append((target_day, response_data(extra)))
+        print(
+            f"  temperature profile ({temp_days} days from {dates.day.isoformat()}):"
+        )
+        print(
+            "\n".join("    " + line for line in summarize_temp_profile(day_entries)),
+            flush=True,
+        )
     if clock is None:
         return None
 
@@ -1741,6 +1851,7 @@ def _main(
                 target = _probe_appliance(
                     run, host, str(hostname), host_index, index, appliance, dates,
                     clock=clock if args.checks else None,
+                    temp_days=args.temp_days,
                 )
                 if target is not None:
                     targets.append(target)

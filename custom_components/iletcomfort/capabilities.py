@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .protocols.probes import OptionalProbe
 
 
 @dataclass
@@ -39,27 +43,40 @@ class ProbeState:
         return {"supported": self.supported, "error": self.error}
 
 
-@dataclass
 class DeviceCapabilities:
-    """Centralized capability & probe state owned by the coordinator."""
+    """Centralized capability & probe state owned by the coordinator.
 
-    atw_unit_params: ProbeState = field(default_factory=ProbeState)
-    atw_hmi_params: ProbeState = field(default_factory=ProbeState)
-    atw_silent: ProbeState = field(default_factory=ProbeState)
-    atw_eco: ProbeState = field(default_factory=ProbeState)
+    One session ``ProbeState`` per optional probe of every dialect, keyed by
+    ``OptionalProbe.capability`` (#360). The map is filled once from
+    ``protocols.all_probe_specs()``, so the diagnostics ``probes`` block has
+    the same keys, in the same order, for every dialect. This module names
+    no dialect probe.
+    """
+
+    def __init__(self, specs: Iterable[OptionalProbe] | None = None) -> None:
+        if specs is None:
+            # Lazy: protocols imports api, and this module stays import-light.
+            from .protocols import all_probe_specs
+
+            specs = all_probe_specs()
+        self._probes: dict[str, ProbeState] = {}
+        self._diagnostics_keys: dict[str, str] = {}
+        for spec in specs:
+            self._probes[spec.capability] = ProbeState()
+            self._diagnostics_keys[spec.capability] = spec.diagnostics_key
+
+    def probe(self, capability: str) -> ProbeState:
+        """Return the session ``ProbeState`` for ``capability`` (KeyError if unknown)."""
+        return self._probes[capability]
 
     def reset_probes(self) -> None:
         """Reset all session-scoped probes (e.g. when the resolved profile changes)."""
-        self.atw_unit_params.reset()
-        self.atw_hmi_params.reset()
-        self.atw_silent.reset()
-        self.atw_eco.reset()
+        for probe in self._probes.values():
+            probe.reset()
 
     def probes_as_dict(self) -> dict[str, dict[str, Any]]:
-        """Return JSON-serializable probe diagnostics."""
+        """Return JSON-serializable probe diagnostics, keyed by ``diagnostics_key``."""
         return {
-            "0x10_unit_params": self.atw_unit_params.as_dict(),
-            "0x0a_hmi_params": self.atw_hmi_params.as_dict(),
-            "0x05_silent": self.atw_silent.as_dict(),
-            "0x07_eco": self.atw_eco.as_dict(),
+            self._diagnostics_keys[capability]: probe.as_dict()
+            for capability, probe in self._probes.items()
         }

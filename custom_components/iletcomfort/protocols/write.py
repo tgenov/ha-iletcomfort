@@ -57,8 +57,9 @@ class WriteContext:
     only used to *route* a command (e.g. water vs room target) and for
     HA-side gating. Read-modify-write plans re-validate against the fresh
     reply in ``encode``. ``kjrh120l_zone1_latched`` selects the dual KJRH-120L
-    climate view (and so its bounds); no write is gated on it today (the
-    Zone 1 entities are, which matches pre-#113 behavior).
+    climate view (and so its bounds). The only write gated on it is the
+    KJRH-120L Silent write, which is refused without it; for the rest the
+    Zone 1 entities are gated, which matches pre-#113 behavior.
     """
 
     status: ITSStatus | None = None
@@ -147,23 +148,36 @@ def read_fresh_body(fresh_read: FreshRead, response_hex: str) -> bytes:
     """Extract and validate the reply body for a plan's fresh read."""
     _body_type, body = extract_c3_body(parse_hex_response(response_hex))
     if fresh_read.require_echo and (not body or body[0] != fresh_read.subtype):
+        # Never put the reply itself in the text: this message reaches the
+        # user and the log, and a 0x10 reply holds the unit serial.
         raise ApiError(
-            f"Unexpected response to C3 query 0x{fresh_read.subtype:02x}: "
-            f"{response_hex}"
+            f"Unexpected response to C3 query 0x{fresh_read.subtype:02x} "
+            f"({len(body)} body bytes, starting "
+            f"{bytes(body[:3]).hex(',') or 'empty'})"
         )
     return bytes(body)
 
 
-def run_write_plan(plan: WritePlan, send: Callable[[str], str]) -> dict[str, Any]:
+def run_write_plan(
+    plan: WritePlan,
+    send: Callable[[str], str],
+    *,
+    read: Callable[[str], str] | None = None,
+) -> dict[str, Any]:
     """Execute ``plan`` over ``send`` (hex in → response hex out): read → encode → send.
 
     The caller holds the per-appliance write lock for the whole call. Any
     refusal raised by ``encode`` happens after the read and before the SET,
     so an invalid or unsafe change never reaches the device.
+
+    ``read`` sends the fresh read (default: ``send``). The coordinator passes
+    a read that is repeated once after a stale connection (#306); ``send``,
+    which carries the SET, is never repeated.
     """
     fresh_body: bytes | None = None
     if plan.fresh_read is not None:
-        fresh_body = read_fresh_body(plan.fresh_read, send(plan.fresh_read.command))
+        query = read if read is not None else send
+        fresh_body = read_fresh_body(plan.fresh_read, query(plan.fresh_read.command))
     command = plan.resolve(fresh_body)
     response_hex = send(command)
     if plan.verify is not None:

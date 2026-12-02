@@ -1,5 +1,165 @@
 # Changelog
 
+## [0.47.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.46.0...v0.47.0) (2026-12-02)
+
+
+### Features
+
+* **diagnostics:** add remote read-only capture_probe action ([#377](https://github.com/tgenov/ha-iletcomfort/issues/377)) ([#382](https://github.com/tgenov/ha-iletcomfort/issues/382)) ([7743ade](https://github.com/tgenov/ha-iletcomfort/commit/7743adec6bacd6e05316da4ab8a0c04c0fd8b1c2))
+* **kjrh120l2:** add validated Zone 1 power and target temperature writes ([#272](https://github.com/tgenov/ha-iletcomfort/issues/272)) ([#378](https://github.com/tgenov/ha-iletcomfort/issues/378)) ([6fba22f](https://github.com/tgenov/ha-iletcomfort/commit/6fba22fa67529e87c87c30c50aeb436fd14724e6))
+* **scripts:** add --temp-days outdoor temperature profile to energy_probe ([#281](https://github.com/tgenov/ha-iletcomfort/issues/281)) ([#379](https://github.com/tgenov/ha-iletcomfort/issues/379)) ([0e41ec1](https://github.com/tgenov/ha-iletcomfort/commit/0e41ec11fb92ff705bb8baf82abdf2c70214559b))
+
+
+### Bug Fixes
+
+* **push:** clear stale 0x10 live telemetry on phone-app push rebuilds ([#372](https://github.com/tgenov/ha-iletcomfort/issues/372)) ([#380](https://github.com/tgenov/ha-iletcomfort/issues/380)) ([8d6bbe6](https://github.com/tgenov/ha-iletcomfort/commit/8d6bbe69abdd81d2a300f68df4bbf8cf3202ee31))
+
+## [0.46.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.45.0...v0.46.0) (2026-12-01)
+
+
+### Features
+
+* **scripts:** add a read-only page-query command to c3_probe ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)) ([#375](https://github.com/tgenov/ha-iletcomfort/issues/375)) ([0bd893e](https://github.com/tgenov/ha-iletcomfort/commit/0bd893e3454467f8dde12624e3bb7e53917a8061))
+
+## [0.45.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.44.0...v0.45.0) (2026-12-01)
+
+
+### Features
+
+* **atw:** add a diagnostic Heating Active binary sensor from the 0x04 heating bit ([#367](https://github.com/tgenov/ha-iletcomfort/issues/367)) ([506f186](https://github.com/tgenov/ha-iletcomfort/commit/506f186cf2b202d8615be717e2f1975191154dc1))
+* **atw:** add capacity, suction temp, target frequency, run time, fan and compressor current sensors ([#366](https://github.com/tgenov/ha-iletcomfort/issues/366)) ([#371](https://github.com/tgenov/ha-iletcomfort/issues/371)) ([bc1245d](https://github.com/tgenov/ha-iletcomfort/commit/bc1245d44b624b0dcf9341c893cdd0fa09ee8b83))
+
+
+### Bug Fixes
+
+* **push:** mark the 0x04 flags stale after a long MQTT outage in phone app mode ([#373](https://github.com/tgenov/ha-iletcomfort/issues/373)) ([db11907](https://github.com/tgenov/ha-iletcomfort/commit/db1190797cc04ea00a8779e1f2debfbc47dbc202))
+
+## [0.44.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.43.0...v0.44.0) (2026-12-01)
+
+
+### Features
+
+* **kjrh120l:** add Auto, weather curve, Fast DHW, TBH and Silent controls ([#356](https://github.com/tgenov/ha-iletcomfort/issues/356)) ([3c26a1f](https://github.com/tgenov/ha-iletcomfort/commit/3c26a1f035302a1966f9805a5cbcb51df41f0305)), closes [#69](https://github.com/tgenov/ha-iletcomfort/issues/69)
+
+
+### Bug Fixes
+
+* keep no field from the ATW 0x02 template ([#341](https://github.com/tgenov/ha-iletcomfort/issues/341)) ([#357](https://github.com/tgenov/ha-iletcomfort/issues/357)) ([8b8850e](https://github.com/tgenov/ha-iletcomfort/commit/8b8850e0823987cac1f57b1b067e0640a76cb6c9))
+* simplify the combined-mode state and keep the counter source across restarts ([#347](https://github.com/tgenov/ha-iletcomfort/issues/347)) ([#354](https://github.com/tgenov/ha-iletcomfort/issues/354)) ([2938917](https://github.com/tgenov/ha-iletcomfort/commit/2938917e6262f31f34b36b204b050c1fd513f5af)), closes [#343](https://github.com/tgenov/ha-iletcomfort/issues/343)
+
+## [0.43.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.42.0...v0.43.0) (2026-11-30)
+
+
+### Features
+
+* show the counter source and push merge state in diagnostics ([#345](https://github.com/tgenov/ha-iletcomfort/issues/345)) ([#352](https://github.com/tgenov/ha-iletcomfort/issues/352)) ([297ef6c](https://github.com/tgenov/ha-iletcomfort/commit/297ef6cca8b1f702f3240008e491393be2ae5286)), closes [#343](https://github.com/tgenov/ha-iletcomfort/issues/343)
+
+
+### Bug Fixes
+
+* apply energy counters only from a latched source ([#344](https://github.com/tgenov/ha-iletcomfort/issues/344)) ([#349](https://github.com/tgenov/ha-iletcomfort/issues/349)) ([9e61adb](https://github.com/tgenov/ha-iletcomfort/commit/9e61adbb4c75b07763ab3852ff0c2539ee86f4f7)), closes [#343](https://github.com/tgenov/ha-iletcomfort/issues/343)
+* drop status and energy frames from a stopped MQTT client ([#346](https://github.com/tgenov/ha-iletcomfort/issues/346)) ([#351](https://github.com/tgenov/ha-iletcomfort/issues/351)) ([fc3037e](https://github.com/tgenov/ha-iletcomfort/commit/fc3037e5d703a4b1d7f075fd046ed706a2304a7d)), closes [#343](https://github.com/tgenov/ha-iletcomfort/issues/343)
+
+## [0.42.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.7...v0.42.0) (2026-11-30)
+
+
+### Features
+
+* receive MQTT push in HA-primary mode for 171H120F units ([#312](https://github.com/tgenov/ha-iletcomfort/issues/312)) ([#340](https://github.com/tgenov/ha-iletcomfort/issues/340)) ([fedde7a](https://github.com/tgenov/ha-iletcomfort/commit/fedde7a915d16b6f4ca5cf57bda84cde2a70339f))
+
+## [0.41.7](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.6...v0.41.7) (2026-11-30)
+
+
+### Bug Fixes
+
+* keep availability on polling and gate push-only data on the MQTT link ([#315](https://github.com/tgenov/ha-iletcomfort/issues/315)) ([#338](https://github.com/tgenov/ha-iletcomfort/issues/338)) ([425a527](https://github.com/tgenov/ha-iletcomfort/commit/425a527a99b139c6dbdd0862c107acf2e4bec01d))
+
+## [0.41.6](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.5...v0.41.6) (2026-11-30)
+
+
+### Bug Fixes
+
+* ignore a lower energy counter from a retained MQTT 0x04 frame ([#334](https://github.com/tgenov/ha-iletcomfort/issues/334)) ([#336](https://github.com/tgenov/ha-iletcomfort/issues/336)) ([5a33e9f](https://github.com/tgenov/ha-iletcomfort/commit/5a33e9fcc8cad1f9546cd63ed4ecf967f8981635))
+* treat 0 and 0xFFFF in the 16-bit cumulative counters as unknown ([#234](https://github.com/tgenov/ha-iletcomfort/issues/234)) ([#335](https://github.com/tgenov/ha-iletcomfort/issues/335)) ([ee1273a](https://github.com/tgenov/ha-iletcomfort/commit/ee1273a41433eaefbccda4d15baeb7d5d24553f8))
+* treat 0 and 0xFFFF in the 16-bit cumulative counters as unknown ([#234](https://github.com/tgenov/ha-iletcomfort/issues/234)) ([#335](https://github.com/tgenov/ha-iletcomfort/issues/335)) ([c7de929](https://github.com/tgenov/ha-iletcomfort/commit/c7de929d3878d683c04505a6dfa3bdbd2488763b))
+
+## [0.41.5](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.4...v0.41.5) (2026-11-30)
+
+
+### Bug Fixes
+
+* add native temperature names to climate and water heater ([#219](https://github.com/tgenov/ha-iletcomfort/issues/219)) ([#333](https://github.com/tgenov/ha-iletcomfort/issues/333)) ([813ac51](https://github.com/tgenov/ha-iletcomfort/commit/813ac51160f56fa7a76acafb6618abc84bf262b7))
+* merge polled and pushed data in HA-primary mode and keep counters on skipped probes ([#314](https://github.com/tgenov/ha-iletcomfort/issues/314)) ([#331](https://github.com/tgenov/ha-iletcomfort/issues/331)) ([3c3358c](https://github.com/tgenov/ha-iletcomfort/commit/3c3358c03629d3bb9a91c5b1c67d41651dfe1edb))
+
+## [0.41.4](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.3...v0.41.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* mask the unit serial in ATW 0x10 frames, diagnostics and logs ([#327](https://github.com/tgenov/ha-iletcomfort/issues/327)) ([de1516a](https://github.com/tgenov/ha-iletcomfort/commit/de1516a8068c12141b9b1bed988605657ba129cc))
+
+## [0.41.3](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.2...v0.41.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* report the error code as unknown on KJR-86T3, KJRH-120L and KJRH-120L2 ([#319](https://github.com/tgenov/ha-iletcomfort/issues/319)) ([#324](https://github.com/tgenov/ha-iletcomfort/issues/324)) ([38d8cfa](https://github.com/tgenov/ha-iletcomfort/commit/38d8cfa8e77008710c6d1d265a3e827d9d45e68b))
+
+## [0.41.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.1...v0.41.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* keep the raw reply out of the KJRH-120L2 read error ([#320](https://github.com/tgenov/ha-iletcomfort/issues/320)) ([#322](https://github.com/tgenov/ha-iletcomfort/issues/322)) ([8bdb5c9](https://github.com/tgenov/ha-iletcomfort/commit/8bdb5c98b11bbee3a25f2966d125854d0d68f56e))
+
+## [0.41.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.41.0...v0.41.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* mask the KJR-86T3 unit serial in diagnostics and logs ([#130](https://github.com/tgenov/ha-iletcomfort/issues/130)) ([#318](https://github.com/tgenov/ha-iletcomfort/issues/318)) ([d6488d9](https://github.com/tgenov/ha-iletcomfort/commit/d6488d9e5ea842634431bd944a3841e4e6df2817))
+
+## [0.41.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.40.0...v0.41.0) (2026-11-30)
+
+
+### Features
+
+* add read-only KJRH-120L2 page dialect ([#272](https://github.com/tgenov/ha-iletcomfort/issues/272)) ([#305](https://github.com/tgenov/ha-iletcomfort/issues/305)) ([f3c5cdf](https://github.com/tgenov/ha-iletcomfort/commit/f3c5cdf14d9a56fb264cd6794cf8c081a5775742))
+
+
+### Bug Fixes
+
+* keep the KJR-86T3 table status when a 0x01 push arrives ([#308](https://github.com/tgenov/ha-iletcomfort/issues/308)) ([#311](https://github.com/tgenov/ha-iletcomfort/issues/311)) ([7b8afee](https://github.com/tgenov/ha-iletcomfort/commit/7b8afee7940331ce5d9adc0cc528b51322e967cd))
+* report IBH running as unknown on KJR-86T3 and KJRH-120L ([#130](https://github.com/tgenov/ha-iletcomfort/issues/130)) ([#307](https://github.com/tgenov/ha-iletcomfort/issues/307)) ([fb98804](https://github.com/tgenov/ha-iletcomfort/commit/fb98804d44936e8168f33421ad647c2b8accdffd))
+* retry a read once on a stale keep-alive connection ([#306](https://github.com/tgenov/ha-iletcomfort/issues/306)) ([#310](https://github.com/tgenov/ha-iletcomfort/issues/310)) ([89889e5](https://github.com/tgenov/ha-iletcomfort/commit/89889e5f5e6a39f25591c3cdf64d7d46afe56b84))
+
+## [0.40.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.39.0...v0.40.0) (2026-11-30)
+
+
+### Features
+
+* decode the ATW fault code and 0x04 operation flags, add data-age sensors ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)) ([#303](https://github.com/tgenov/ha-iletcomfort/issues/303)) ([c673ece](https://github.com/tgenov/ha-iletcomfort/commit/c673ece33dae3227ee7af31350fdbad3d9f02f56))
+
+## [0.39.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.38.1...v0.39.0) (2026-11-30)
+
+
+### Features
+
+* add energy history status sensors ([#275](https://github.com/tgenov/ha-iletcomfort/issues/275)) ([#294](https://github.com/tgenov/ha-iletcomfort/issues/294)) ([90dbe54](https://github.com/tgenov/ha-iletcomfort/commit/90dbe54a8f08cb3f24ec9b172690ca02471b3395))
+* import the vendor energy history into long-term statistics ([#278](https://github.com/tgenov/ha-iletcomfort/issues/278)) ([#290](https://github.com/tgenov/ha-iletcomfort/issues/290)) ([132c5d1](https://github.com/tgenov/ha-iletcomfort/commit/132c5d15043a705e6bdce40886442a9699e2cb8f))
+
+
+### Bug Fixes
+
+* clear the stale energy sync reason when a run can import ([#293](https://github.com/tgenov/ha-iletcomfort/issues/293)) ([f8eef07](https://github.com/tgenov/ha-iletcomfort/commit/f8eef07c12882577b91881d610ec1a4c84dfab0b))
+
+## [0.38.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.38.0...v0.38.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* use allEnergyProduce as the thermal statistic and record the 14005 evidence ([#287](https://github.com/tgenov/ha-iletcomfort/issues/287)) ([b896d6c](https://github.com/tgenov/ha-iletcomfort/commit/b896d6cd86f254c122718d043c2a148e7c8d8ca4))
+
 ## [0.38.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.37.0...v0.38.0) (2026-11-30)
 
 

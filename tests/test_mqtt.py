@@ -22,6 +22,7 @@ from custom_components.iletcomfort.mqtt import (
 from custom_components.iletcomfort.protocols import HeatPumpState, flatten_status
 from custom_components.iletcomfort.protocols.atw import atw_features
 from tests.snapshot_helpers import make_state
+from tests.push_helpers import push_energy, push_status
 
 # A real C3 subtype-0x01 status push captured on hardware (issue #55). The
 # device publishes on us/midea/dev/<code>; the payload wraps the C3 frame hex
@@ -375,6 +376,80 @@ async def test_push_client_debug_logs_unhandled_scoped_command_frame(
     assert "APPL1" not in caplog.text
 
 
+async def test_push_client_masks_the_atw_0x10_serial_in_debug_log(
+    hass, fake_paho, caplog
+):
+    """An ATW 0x10 reply on the push topic must not log the unit serial."""
+    import logging
+
+    from tests.test_atw_unit_params import (
+        FAKE_ATW_SERIAL,
+        NORDIS_UNIT_PARAMS_0X10_FULL,
+    )
+
+    api = MagicMock()
+    api.create_app_cert.return_value = _cert()
+    client = ILetComfortPushClient(
+        hass,
+        api,
+        region="eu",
+        appliance_code="APPL1",
+        on_status=lambda *_: None,
+        on_connected_change=lambda *_: None,
+    )
+    body = NORDIS_UNIT_PARAMS_0X10_FULL
+    frame = bytes([0xAA, len(body) + 10, 0xC3, 0, 0, 0, 0, 0, 0, 0x03]) + body
+    frame += bytes([(~sum(frame[1:]) + 1) & 0xFF])
+    payload = json.dumps(
+        {"messageType": "status", "data": {"commandHex": frame.hex()}}
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        await client.async_start()
+        fake_paho["client"].fire_connect()
+        fake_paho["client"].fire_message("eu/midea/dev/APPL1", payload)
+
+    assert "unhandled scoped frame" in caplog.text
+    assert FAKE_ATW_SERIAL.hex() not in caplog.text
+    assert body[:96].hex() in caplog.text
+    await client.async_stop()
+
+
+async def test_push_client_masks_the_kjr86t3_serial_in_debug_log(
+    hass, fake_paho, caplog
+):
+    """#130: a table 1000 reply on the push topic must not log the unit serial."""
+    import logging
+
+    from tests.test_kjr86t3 import FAKE_SERIAL, ISSUE130_TABLE_1000
+
+    api = MagicMock()
+    api.create_app_cert.return_value = _cert()
+    client = ILetComfortPushClient(
+        hass,
+        api,
+        region="eu",
+        appliance_code="APPL1",
+        on_status=lambda *_: None,
+        on_connected_change=lambda *_: None,
+    )
+    frame = bytes([0xAA, 0xEB, 0xC3, 0, 0, 0, 0, 0, 0, 0x03]) + ISSUE130_TABLE_1000
+    frame += bytes([(~sum(frame[1:]) + 1) & 0xFF])
+    payload = json.dumps(
+        {"messageType": "status", "data": {"commandHex": frame.hex()}}
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        await client.async_start()
+        fake_paho["client"].fire_connect()
+        fake_paho["client"].fire_message("eu/midea/dev/APPL1", payload)
+
+    assert "unhandled scoped frame" in caplog.text
+    assert FAKE_SERIAL.hex() not in caplog.text
+    assert b"V10".hex() in caplog.text
+    await client.async_stop()
+
+
 def _issue129_real_energy_frame_hex() -> str:
     """Real 0x04 push body from the #129 diagnostics (v0.33.3), as a full frame.
 
@@ -669,7 +744,7 @@ def test_decode_push_energy_payload_hyundai_issue129():
 
 
 async def test_push_client_dispatches_0x04_energy_callback(hass, fake_paho):
-    received_energy: list[bytes] = []
+    received_energy: list[tuple[bytes, bool]] = []
     api = MagicMock()
     api.create_app_cert.return_value = _cert()
     client = ILetComfortPushClient(
@@ -678,7 +753,7 @@ async def test_push_client_dispatches_0x04_energy_callback(hass, fake_paho):
         region="eu",
         appliance_code="APPL1",
         on_status=lambda *_: None,
-        on_energy=received_energy.append,
+        on_energy=lambda body, retain: received_energy.append((body, retain)),
         on_connected_change=lambda *_: None,
     )
     await client.async_start()
@@ -687,14 +762,21 @@ async def test_push_client_dispatches_0x04_energy_callback(hass, fake_paho):
     msg.payload = json.dumps(
         {"messageType": "status", "data": {"commandHex": HYUNDAI_MQTT_0X04_HEX}}
     ).encode()
+    msg.retain = False
+    client._on_message(client._mqtt, None, msg)
+    # paho 1.6 gives the retain flag as an int.
+    msg.retain = 1
+    client._on_message(client._mqtt, None, msg)
+    # An unknown flag counts as not retained.
+    msg.retain = None
     client._on_message(client._mqtt, None, msg)
 
-    assert len(received_energy) == 1
-    assert received_energy[0][0] == 0x04
+    assert [retain for _, retain in received_energy] == [False, True, False]
+    assert received_energy[0][0][0] == 0x04
     await client.async_stop()
 
 
-async def test_coordinator_apply_push_energy_records_push_and_overlays_atw(
+async def test_coordinator_push_energy_records_push_and_overlays_atw(
     hass,
 ):
     from custom_components.iletcomfort.api import ITSSensors
@@ -743,7 +825,7 @@ async def test_coordinator_apply_push_energy_records_push_and_overlays_atw(
         json.dumps({"messageType": "status", "data": {"commandHex": HYUNDAI_MQTT_0X04_HEX}})
     )
     assert energy_body is not None
-    coord._apply_push_energy(energy_body)
+    push_energy(coord, energy_body)
 
     assert coord._last_push_status_at is not None
     # ATW has no periodic status cadence, so no heartbeat watchdog is armed (#129).
@@ -762,7 +844,7 @@ async def test_coordinator_apply_push_energy_records_push_and_overlays_atw(
             "01 0c 15 90 03 03 28 1e 32 30 41 23 19 05 37 19 19 05 3c 22 3c 14 32 00 80"
         )
     )
-    coord._apply_push_status(next_0x01)
+    push_status(coord, next_0x01)
     assert coord.data.status.total_kwh == 14126
     assert coord.data.status.total_thermal_kwh == 32181
     assert coord.data.sensors.t4_temp == 0.0
@@ -770,14 +852,14 @@ async def test_coordinator_apply_push_energy_records_push_and_overlays_atw(
     # Negative outdoor temp (0xFB -> -5.0 °C) and 0x7F disconnected sentinel / 0xFFFFFFFF guard.
     neg_body = bytearray(energy_body)
     neg_body[10] = 0xFB
-    coord._apply_push_energy(bytes(neg_body))
+    push_energy(coord, bytes(neg_body))
     assert coord.data.sensors.t4_temp == -5.0
 
     sentinel_body = bytearray(energy_body)
     sentinel_body[2:6] = b"\xff\xff\xff\xff"
     sentinel_body[6:10] = b"\x00\x00\x00\x00"
     sentinel_body[10] = 0x7F
-    coord._apply_push_energy(bytes(sentinel_body))
+    push_energy(coord, bytes(sentinel_body))
     assert coord.data.status.total_kwh == 14126
     assert coord.data.status.total_thermal_kwh == 32181
     assert coord.data.sensors.t4_temp == -5.0
@@ -924,13 +1006,12 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     coord = _atw_phone_app_coordinator(hass)
     coord.data = _polled_atw_snapshot()
     before_status = coord.data.status
-    before_sensors = coord.data.sensors
     before_flat = flatten_status(before_status)
     for field in _RETAINED_STATUS_FIELDS + _INSTANT_0X10_STATUS_FIELDS:
         assert before_flat[field] is not None, field
     assert before_status.atw.silent_level == 1
 
-    coord._apply_push_status(decode_atw_status(_ATW_STATUS_SILENT_ON))
+    push_status(coord, decode_atw_status(_ATW_STATUS_SILENT_ON))
 
     after = coord.data
     after_flat = flatten_status(after.status)
@@ -939,8 +1020,9 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     assert after.status.atw.silent_mode is True
     assert after.status.atw.silent_level == 1
     assert after.status.atw.silent_super_selected is False
+    # Live 0x10 sensor fields from the setup poll go unknown on push (#372).
     for field in _OVERLAY_SENSOR_FIELDS:
-        assert getattr(after.sensors, field) == getattr(before_sensors, field), field
+        assert getattr(after.sensors, field) is None, field
     assert after.has_atw_0x10 is True
 
     coord._cancel_push_status_watchdog()
@@ -956,7 +1038,7 @@ async def test_atw_status_push_does_not_freeze_instant_0x10_values_issue225(hass
 
     polled = coord.data.status
     pushed = decode_atw_status(_ATW_STATUS_SILENT_ON)
-    coord._apply_push_status(pushed)
+    push_status(coord, pushed)
 
     # Instantaneous fields are exactly what the pushed 0x01 decode produces
     # (None: not in the frame), never the poll's value.
@@ -990,7 +1072,7 @@ async def test_atw_status_push_updates_status_fields_and_keeps_overlays_issue225
 
     pushed = bytearray(_ATW_STATUS_SILENT_ON)
     pushed[1] = 0x0C  # Zone-1 power off
-    coord._apply_push_status(decode_atw_status(bytes(pushed)))
+    push_status(coord, decode_atw_status(bytes(pushed)))
 
     after = coord.data.status
     assert after.raw_body == bytes(pushed)
@@ -1014,7 +1096,7 @@ async def test_atw_status_push_silent_off_overrides_retained_0x05_issue225(hass)
     assert coord.data.status.atw.silent_level == 1
 
     off = _with_silent_bit(_ATW_STATUS_SILENT_ON, False)
-    coord._apply_push_status(decode_atw_status(off))
+    push_status(coord, decode_atw_status(off))
     status = coord.data.status
     assert status.c3_basic.silent_mode is False
     assert status.atw.silent_mode is False
@@ -1022,7 +1104,7 @@ async def test_atw_status_push_silent_off_overrides_retained_0x05_issue225(hass)
     assert status.atw.silent_super_selected is False
 
     # Turned back on in the app: the retained 0x05 level applies again.
-    coord._apply_push_status(decode_atw_status(_ATW_STATUS_SILENT_ON))
+    push_status(coord, decode_atw_status(_ATW_STATUS_SILENT_ON))
     assert coord.data.status.atw.silent_mode is True
     assert coord.data.status.atw.silent_level == 1
 
@@ -1040,7 +1122,7 @@ async def test_atw_status_push_silent_off_keeps_super_selected_issue225(hass):
     coord.data = _polled_atw_snapshot(silent_frame=bytes(super_on))
     assert coord.data.status.atw.silent_level == 2
 
-    coord._apply_push_status(
+    push_status(coord,
         decode_atw_status(_with_silent_bit(_ATW_STATUS_SILENT_ON, False))
     )
     status = coord.data.status
@@ -1070,7 +1152,7 @@ async def test_atw_status_push_silent_on_with_stale_off_0x05_falls_back_issue225
     )
     assert coord.data.status.atw.silent_level == 0
 
-    coord._apply_push_status(decode_atw_status(_ATW_STATUS_SILENT_ON))
+    push_status(coord, decode_atw_status(_ATW_STATUS_SILENT_ON))
     status = coord.data.status
     assert atw_features(status).silent_mode is None
     assert atw_features(status).silent_level is None
@@ -1098,7 +1180,7 @@ async def test_atw_energy_push_keeps_subtype_overlays_issue225(hass):
         )
     )
     assert energy_body is not None
-    coord._apply_push_energy(energy_body)
+    push_energy(coord, energy_body)
 
     after = coord.data.status
     assert after.total_kwh == 14126
@@ -1112,7 +1194,7 @@ async def test_atw_energy_push_keeps_subtype_overlays_issue225(hass):
     # the 0x04 energy (applied last) and the retained overlays both survive.
     from custom_components.iletcomfort.protocols.atw import decode_atw_status
 
-    coord._apply_push_status(decode_atw_status(_ATW_STATUS_SILENT_ON))
+    push_status(coord, decode_atw_status(_ATW_STATUS_SILENT_ON))
     after = coord.data.status
     assert after.total_kwh == 14126
     assert after.total_thermal_kwh == 32181
@@ -1140,13 +1222,13 @@ async def test_atw_energy_push_keeps_literal_0x04_in_raw_frames_issue225(hass):
         )
     )
     assert energy_body is not None
-    coord._apply_push_energy(energy_body)
+    push_energy(coord, energy_body)
 
     sentinel = bytearray(energy_body)
     sentinel[2:6] = b"\xff\xff\xff\xff"
     sentinel[6:10] = b"\x00\x00\x00\x00"
     sentinel[10] = 0x7F
-    coord._apply_push_energy(bytes(sentinel))
+    push_energy(coord, bytes(sentinel))
 
     assert coord.data.raw_frames[0x04] == bytes(sentinel)
     assert coord.data.status.total_kwh == 14126
@@ -1175,7 +1257,7 @@ async def test_atw_status_push_th_temp_follows_pushed_tank_temp_issue225(hass):
 
     pushed = bytearray(_ATW_STATUS_SILENT_ON)
     pushed[22] = 47  # DHW tank °C
-    coord._apply_push_status(decode_atw_status(bytes(pushed)))
+    push_status(coord, decode_atw_status(bytes(pushed)))
     assert coord.data.sensors.th_temp == 47.0
 
     coord._cancel_push_status_watchdog()
@@ -1193,7 +1275,7 @@ async def test_aquapura_status_push_th_temp_follows_box_bottom_issue225(hass):
     coord.data = make_state(decode_its_status(bytes(frame)), ITSSensors(th_temp=40.0, twin_temp=0.0), {0x01: bytes(frame)}, sn8=coord.sn8)
 
     frame[17] = 0x50  # 80 - 35 = 45 °C
-    coord._apply_push_status(decode_its_status(bytes(frame)))
+    push_status(coord, decode_its_status(bytes(frame)))
     assert coord.data.status.box_bottom_temp == 45.0
     assert coord.data.sensors.th_temp == 45.0
     assert coord.data.sensors.twin_temp == 0.0
@@ -1219,15 +1301,15 @@ async def test_kjrh120l_status_push_t4_follows_pushed_outdoor_issue225(hass):
 
     pushed = bytearray(KJRH120L_SNAPSHOT_A)
     pushed[57] = 0xCA  # 202 - 196 = 6 °C
-    coord._apply_push_status(decode_its_status(bytes(pushed)))
+    push_status(coord, decode_its_status(bytes(pushed)))
     assert coord.data.sensors.t4_temp == 6.0
 
     pushed[57] = 0xFF  # missing
-    coord._apply_push_status(decode_its_status(bytes(pushed)))
+    push_status(coord, decode_its_status(bytes(pushed)))
     assert coord.data.sensors.t4_temp is None
 
     pushed[57] = 0x00  # far out of the valid range
-    coord._apply_push_status(decode_its_status(bytes(pushed)))
+    push_status(coord, decode_its_status(bytes(pushed)))
     assert coord.data.sensors.t4_temp is None
 
     coord._cancel_push_status_watchdog()
@@ -1241,7 +1323,7 @@ async def test_standard_status_push_leaves_sensors_unchanged_issue225(hass):
     sensors = ITSSensors(twin_temp=21.0, th_temp=48.0, t4_temp=3.0)
     coord.data = make_state(ITSStatus(mode=0), sensors, {}, sn8=coord.sn8)
 
-    coord._apply_push_status(ITSStatus(mode=1, box_bottom_temp=99.0))
+    push_status(coord, ITSStatus(mode=1, box_bottom_temp=99.0))
     assert coord.data.sensors is sensors
     assert coord.data.status.mode == 1
 

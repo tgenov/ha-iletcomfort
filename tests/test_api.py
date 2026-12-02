@@ -650,7 +650,7 @@ def test_kjrh120l_refuses_invalid_zone1_requests_without_sending(command, ctx):
     mock_send.assert_not_called()
 
 
-@pytest.mark.parametrize("sn8", [None, "171000AU", "17100007", "UNKNOWN8"])
+@pytest.mark.parametrize("sn8", [None, "171000AU", "UNKNOWN8"])
 @pytest.mark.parametrize(
     "command",
     [
@@ -668,7 +668,7 @@ def test_non_kjrh_refuses_zone1_writes_without_sending(sn8, command):
     mock_send.assert_not_called()
 
 
-@pytest.mark.parametrize("sn8", [None, "171H120F", "171000AU", "17100007", "UNKNOWN8"])
+@pytest.mark.parametrize("sn8", [None, "171H120F", "171000AU", "UNKNOWN8"])
 def test_non_kjrh_refuses_run_mode_without_sending(sn8):
     client = _make_client()
     with patch.object(client, "send_hex_command") as mock_send:

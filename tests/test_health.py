@@ -261,3 +261,50 @@ def test_push_energy_atw_merge_non_atw_ignore_and_poll_supersede() -> None:
     )
     assert t_std.publish_state is False
     assert t_std.health.last_push_status_at == 300.0
+
+
+def test_push_energy_with_another_subtype_is_not_applied_with_the_selected_rules() -> None:
+    """A push energy frame applies only with its own dialect's rules (#360).
+
+    ``is_push_energy_frame`` routes a frame when any dialect has rules for its
+    subtype. A frame of another dialect (here a fake rule for 0x09) must not be
+    stored under the selected dialect's subtype (ATW 0x04) or merged with its
+    rules. It still counts as push activity, as a frame on a dialect without
+    rules does, and it is logged at DEBUG.
+    """
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8="171H120F"
+    )
+    initial = build_snapshot(
+        get_adapter("171H120F"), _status(temp=35), _sensors(t4=10.0), {}
+    )
+    foreign = bytes([0x09] + [0] * 14)
+
+    from datetime import datetime, timezone
+
+    t_foreign = sm.on_push_energy(
+        foreign,
+        sn8="171H120F",
+        now=200.0,
+        cached_state=initial,
+        received_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+    assert t_foreign.publish_state is False
+    assert t_foreign.state is None
+    assert t_foreign.health.last_push_status_at == 200.0
+    assert sm.atw_energy_notify is None
+    assert [level for level, _ in t_foreign.log_events] == [logging.DEBUG]
+    assert "0x09" in t_foreign.log_events[0][1]
+
+    # An ATW 0x04 frame still applies as before. This call gives no
+    # received_at, so energy_received_at stays None: the foreign frame
+    # did not set it.
+    energy_body = bytes([0x04] + [0] * 14)
+    t_atw = sm.on_push_energy(
+        energy_body, sn8="171H120F", now=300.0, cached_state=initial
+    )
+    assert t_atw.publish_state is True
+    assert t_atw.state is not None
+    assert t_atw.state.energy_received_at is None
+    assert t_atw.log_events == ()
+    assert sm.atw_energy_notify == energy_body

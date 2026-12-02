@@ -37,11 +37,13 @@ from custom_components.iletcomfort.coordinator import (
     SUSTAINED_FAILURE_THRESHOLD,
     ILetComfortCoordinator,
 )
+from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.protocols.kjrh120l import (
     decode_kjrh120l_status as _decode_kjrh120l_status,
 )
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A as _KJRH120L_SNAPSHOT_A
 from tests.snapshot_helpers import make_state
+from tests.push_helpers import push_link, push_status, start_push_callbacks
 
 
 def _entry(region: str | None) -> MockConfigEntry:
@@ -470,7 +472,11 @@ async def test_async_send_command_plans_in_the_sn8_dialect(hass: HomeAssistant):
 
     await coord.async_send_command(SetDhwTargetCommand(60))
 
-    assert client.send_hex_command.call_args_list == [call("APPL1", "0007013cff")]
+    warm = get_adapter("17100003").plan_status_read().commands[0]
+    assert client.send_hex_command.call_args_list == [
+        call("APPL1", warm),  # warm-up status read for a static plan (#306)
+        call("APPL1", "0007013cff"),
+    ]
     coord.async_request_refresh.assert_awaited_once()
 
 
@@ -753,9 +759,9 @@ async def test_push_disabled_by_default_no_client_no_interval_change(hass: HomeA
     coordinator = ILetComfortCoordinator(hass, entry)
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
 
     push_cls.assert_not_called()
     assert coordinator.update_interval.total_seconds() == DEFAULT_SCAN_INTERVAL
@@ -767,11 +773,11 @@ async def test_push_enabled_starts_client(hass: HomeAssistant):
     coordinator = ILetComfortCoordinator(hass, entry)
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         instance = push_cls.return_value
         instance.async_start = AsyncMock()
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
 
     push_cls.assert_called_once()
     instance.async_start.assert_awaited_once()
@@ -788,10 +794,10 @@ async def test_phone_app_mode_starts_push_client(hass: HomeAssistant):
     coordinator = ILetComfortCoordinator(hass, entry)
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         push_cls.return_value.async_start = AsyncMock()
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
 
     push_cls.assert_called_once()
 
@@ -810,12 +816,12 @@ async def test_phone_app_mode_push_start_failure_does_not_fall_back_to_polling(
     )
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         push_cls.return_value.async_start = AsyncMock(
             side_effect=RuntimeError("broker unavailable")
         )
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
 
     assert coordinator.update_interval is None
     assert coordinator.last_update_success is False
@@ -851,8 +857,9 @@ async def test_push_status_updates_data_keeping_sensors(hass: HomeAssistant):
         make_state(ITSStatus(mode=0), prior_sensors, sn8=coordinator.sn8)
     )
 
+    callbacks = await start_push_callbacks(coordinator)
     pushed = ITSStatus(mode=1, set_temperature=42)
-    coordinator._apply_push_status(pushed)
+    await callbacks.status(pushed)
 
     assert coordinator.data.status.mode == 1
     assert coordinator.data.status.set_temperature == 42
@@ -866,7 +873,8 @@ async def test_push_status_ignored_before_first_poll(hass: HomeAssistant):
     entry.add_to_hass(hass)
     coordinator = ILetComfortCoordinator(hass, entry)
 
-    coordinator._apply_push_status(ITSStatus(mode=1))  # data is None
+    callbacks = await start_push_callbacks(coordinator)
+    await callbacks.status(ITSStatus(mode=1))  # data is None
     # a push before the first poll is ignored, not published with no sensors
     assert coordinator.data is None
 
@@ -879,7 +887,7 @@ async def test_legacy_push_option_migrates_to_phone_app_polling_behavior(
     entry.add_to_hass(hass)
     coordinator = ILetComfortCoordinator(hass, entry)
 
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
 
     assert coordinator.update_interval is None
 
@@ -894,7 +902,7 @@ async def test_phone_app_mode_connected_disables_account_polling(
     entry.add_to_hass(hass)
     coordinator = ILetComfortCoordinator(hass, entry)
 
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
 
     assert coordinator.update_interval is None
 
@@ -912,7 +920,8 @@ async def test_phone_app_mode_status_watchdog_marks_silent_device_unavailable(
         make_state(ITSStatus(mode=1), ITSSensors(), sn8=coordinator.sn8)
     )
 
-    coordinator._apply_push_connected(True)
+    callbacks = await start_push_callbacks(coordinator)
+    await callbacks.link(True)
     coordinator._check_push_status_freshness()
 
     assert coordinator.last_update_success is False
@@ -938,11 +947,12 @@ async def test_phone_app_mode_atw_connected_push_never_expires_on_silence(
         make_state(ITSStatus(mode=1), ITSSensors(), sn8=coordinator.sn8)
     )
 
+    callbacks = await start_push_callbacks(coordinator)
     with patch(
         "custom_components.iletcomfort.coordinator.async_call_later"
     ) as call_later:
-        coordinator._apply_push_connected(True)
-        coordinator._apply_push_status(ITSStatus(mode=1))
+        await callbacks.link(True)
+        await callbacks.status(ITSStatus(mode=1))
 
     call_later.assert_not_called()
     assert coordinator._push_status_watchdog is None
@@ -950,7 +960,7 @@ async def test_phone_app_mode_atw_connected_push_never_expires_on_silence(
     coordinator._check_push_status_freshness()
     assert coordinator.last_update_success is True
 
-    coordinator._apply_push_connected(False)
+    await callbacks.link(False)
     assert coordinator.last_update_success is False
 
 
@@ -971,7 +981,7 @@ async def test_phone_app_mode_watchdog_armed_before_sn8_skips_once_atw_resolves(
         "custom_components.iletcomfort.coordinator.async_call_later",
         return_value=lambda: None,
     ) as call_later:
-        coordinator._apply_push_connected(True)
+        push_link(coordinator, True)
         assert call_later.call_count == 1
 
         coordinator.appliance_meta = {"sn8": "171H120F"}
@@ -1005,7 +1015,7 @@ async def test_phone_app_mode_status_watchdog_schedules_callback_job(
             scheduled_jobs.append(action) or (lambda: None)
         ),
     ):
-        coordinator._apply_push_connected(True)
+        push_link(coordinator, True)
 
     assert len(scheduled_jobs) == 1
     job = scheduled_jobs[0]
@@ -1029,9 +1039,9 @@ async def test_phone_app_mode_status_push_recovers_from_status_watchdog(
         make_state(ITSStatus(mode=1), ITSSensors(), sn8=coordinator.sn8)
     )
 
-    coordinator._apply_push_connected(True)
+    push_link(coordinator, True)
     coordinator._check_push_status_freshness()
-    coordinator._apply_push_status(ITSStatus(mode=4))
+    push_status(coordinator, ITSStatus(mode=4))
 
     assert coordinator.last_update_success is True
     assert coordinator.data.status.mode == 4
@@ -1053,8 +1063,8 @@ async def test_phone_app_mode_disconnect_is_unavailable_without_polling(
     with patch.object(
         coordinator, "async_request_refresh", new=AsyncMock()
     ) as refresh:
-        coordinator._apply_push_connected(True)
-        coordinator._apply_push_connected(False)
+        push_link(coordinator, True)
+        push_link(coordinator, False)
         await hass.async_block_till_done()
 
     assert coordinator.update_interval is None
@@ -1071,8 +1081,8 @@ async def test_legacy_push_option_disconnect_does_not_refresh(hass: HomeAssistan
     with patch.object(
         coordinator, "async_request_refresh", new=AsyncMock()
     ) as refresh:
-        coordinator._apply_push_connected(True)
-        coordinator._apply_push_connected(False)
+        push_link(coordinator, True)
+        push_link(coordinator, False)
         await hass.async_block_till_done()
 
     refresh.assert_not_awaited()
@@ -1085,12 +1095,12 @@ async def test_async_stop_push_stops_client(hass: HomeAssistant):
     coordinator = ILetComfortCoordinator(hass, entry)
 
     with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortPushClient"
+        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
     ) as push_cls:
         instance = push_cls.return_value
         instance.async_start = AsyncMock()
         instance.async_stop = AsyncMock()
-        await coordinator.async_start_push()
+        await coordinator.push_supervisor.async_start()
         await coordinator.async_stop_push()
 
     instance.async_stop.assert_awaited_once()
@@ -1210,7 +1220,7 @@ async def test_kjrh120l_push_status_latches_zone1_capability(hass: HomeAssistant
     coord.data = make_state(ITSStatus(), ITSSensors(), sn8=coord.sn8)
     assert CONF_KJRH120L_ZONE1_CAPABLE not in coord.entry.data
 
-    coord._apply_push_status(decode_its_status(bytearray(KJRH120L_SNAPSHOT_A)))
+    push_status(coord, decode_its_status(bytearray(KJRH120L_SNAPSHOT_A)))
     coord._cancel_push_status_watchdog()
 
     assert coord.entry.data[CONF_KJRH120L_ZONE1_CAPABLE] is True
@@ -1261,8 +1271,10 @@ async def test_async_send_command_sends_kjrh120l_run_mode_with_clamped_setpoint(
     await coord.async_send_command(SetZoneRunModeCommand(zone=1, mode="cool"))
 
     # Snapshot A's 50 C heating target is clamped into the 5-25 C Cool range.
+    warm = get_adapter("17100003").plan_status_read().commands[0]
     assert mock_cls.return_value.send_hex_command.call_args_list == [
-        call("APPL1", "00030102ff00040119ff")
+        call("APPL1", warm),
+        call("APPL1", "00030102ff00040119ff"),
     ]
     coord.async_request_refresh.assert_awaited_once()
 
@@ -1299,12 +1311,17 @@ async def test_async_send_command_reauths_then_retries_zone1_write(hass: HomeAss
     coord.async_request_refresh = AsyncMock()
     coord._async_login = AsyncMock()
     client = mock_cls.return_value
-    client.send_hex_command.side_effect = [AuthError("expired"), "ok"]
+    # The SET is rejected with an auth error, so the transaction (warm-up read
+    # and SET) runs again after one re-auth.
+    client.send_hex_command.side_effect = ["status", AuthError("expired"), "status", "ok"]
 
     await coord.async_send_command(SetZonePowerCommand(zone=1, on=True))
 
     coord._async_login.assert_awaited_once()
+    warm = get_adapter("17100003").plan_status_read().commands[0]
     assert client.send_hex_command.call_args_list == [
+        call("APPL1", warm),
         call("APPL1", "00000101ff"),
+        call("APPL1", warm),
         call("APPL1", "00000101ff"),
     ]

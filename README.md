@@ -20,9 +20,18 @@ Some heat pumps can *also* be controlled by other vendor apps — for example **
 
 ### Manual
 
-1. Download or clone this repository.
-2. Copy the `custom_components/iletcomfort` folder into your Home Assistant `config/custom_components/` directory.
+1. Download `iletcomfort.zip` from the latest [release](https://github.com/tgenov/ha-iletcomfort/releases).
+2. Unzip it into a new folder `config/custom_components/iletcomfort/` in your Home Assistant configuration.
 3. Restart Home Assistant.
+
+### Help us see which versions are in use
+
+The integration sends no telemetry. To help us see how many installations use
+each version, turn on analytics in Home Assistant: go to **Settings → System →
+Analytics**, turn on **Basic analytics**, and then turn on **Usage analytics**.
+Home Assistant then sends the names and versions of your custom integrations,
+without personal data. Only aggregated totals are published, at
+[Home Assistant analytics](https://analytics.home-assistant.io/).
 
 ## Configuration
 
@@ -124,6 +133,132 @@ requested field; commands are sent one at a time. Not supported: switching
 the operating mode, and cooling writes (a unit in Cool mode is shown as Cool,
 but Heat and setpoint changes are refused). Control requires the **HA is the
 primary client** operation mode.
+
+**Push-only entities.** `171H120F` units send an energy frame (`0x04`) over
+MQTT when the operation changes. The integration receives it in **Leave the
+phone app connected** mode, and in **HA is the primary client** mode when
+**Also receive MQTT push** is on (see below). It reads these flags from it:
+
+| Entity | What it shows |
+|---|---|
+| **IBH Running** (binary sensor) | The backup heater is on. Unknown until the first energy frame arrives. In HA primary mode without push it stays unknown, because only the push frame carries it. |
+| **DHW Active** (binary sensor) | The unit heats the hot water tank now (for example during disinfection). This is the operation, not the DHW on/off setting. Unknown until the first energy frame arrives. Exists only when push is on. |
+| **Heating Active** (diagnostic binary sensor) | The unit is in heating operation now. On one unit (#129) it came on a few minutes after Zone-1 power, together with the rise in power use, and went off with Zone-1 power. It is not proven to be the compressor, so it does not change **Compressor Running** or the climate entity. Unknown until the first energy frame arrives. Exists only when push is on. |
+| **Last Energy Update** (diagnostic) | When the last energy frame arrived. Exists only when push is on. |
+
+After an MQTT outage of more than 60 seconds, in both modes, **IBH Running**,
+**DHW Active** and **Heating Active** show unknown until the next live energy
+frame. A flag can change while the link is down, and an old "on" would be wrong.
+
+**Fault codes.** **Error Code** and **Error** show the fault code from the
+status frame (for example `69` = panel `E8`, water flow fault). In phone app
+mode the value changes only when a status frame arrives. On one unit (#129) a
+status frame arrived when an E8 fault started and another when it cleared. This
+was seen only once, and the official app was opened near that time, so it is
+not known if every unit sends a frame for each fault. Some faults, such as E8,
+clear without help after about 5 minutes, so the fault can show for a short
+time only. Limit: when the unit is in **Auto** mode, the status frame does not
+match the decoded layout, and the error code shows `0`.
+On KJRH-120L, KJR-86T3 and KJRH-120L2 controllers, no fault field is known
+yet, so **Error Code** and **Error** show unknown (#319).
+
+**How old is a value?** The **Last Status Update** diagnostic sensor (all
+models) shows when the last status frame arrived. Its `source` attribute is
+`poll` or `push`. The DHW tank temperature, the setpoints and the fault code
+come from this frame. In phone app mode a `171H120F` unit sends it only now
+and then, so these values can be some hours old.
+
+### Polling and push together (HA primary mode)
+
+On `171H120F` units, **HA is the primary client** mode has the option **Also
+receive MQTT push** (Settings → Devices & Services → iLetComfort → Configure).
+It is off by default. When it is on, HA polls the unit every minute as before
+and also listens for the MQTT frames that the unit sends when a value changes.
+Control does not change.
+
+| Source | What it gives |
+|---|---|
+| Poll, every minute (`0x01`) | DHW tank temperature, setpoints, fault code (**Error Code**, **Error**), Zone-1 power |
+| Push, when a value changes (`0x04`) | **IBH Running**, **DHW Active**, **Heating Active**, **Last Energy Update**. On units that do not answer the `0x10` query ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)), also **Total Energy**, **Total Thermal Energy** and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
+
+- **One source for the energy counters.** For each session, HA uses one source
+  for **Total Energy** and **Total Thermal Energy**: the polled `0x10` values if
+  the unit answers that query, else the pushed values. The source does not
+  change during a session, so the counters never jump between two sources. HA
+  also remembers the source across a restart or a reload. A remembered push
+  source is always used again. A remembered `0x10` source is used again while
+  the unit answers `0x10`; if it does not (for example the query is now
+  rejected), HA changes to push one time and then keeps push. After a restart
+  the counter can drop a little one time if the broker replays an older frame;
+  the next live frame corrects it. To make HA forget the source,
+  turn **Also receive MQTT push** off and on again (each change reloads the
+  integration). A change of the operation mode or of the unit model also
+  clears it.
+- **A replayed old frame cannot lower a counter.** The MQTT broker can send an
+  old frame again (a retained message). If that frame has a lower counter, HA
+  keeps the current value. A live frame always applies, so a real meter reset
+  still shows.
+- **Availability.** Polling decides if the device is available. If the MQTT
+  link is down for more than 60 seconds, only **IBH Running**, **DHW Active**,
+  **Heating Active** and **Last Energy Update** become unavailable. Short reconnects do not affect
+  them. The energy counters and the outdoor temperature keep their last value.
+- **After a long MQTT outage**, **IBH Running**, **DHW Active** and **Heating Active** show unknown
+  until the next live frame. The unit sends a frame only when a flag changes,
+  so this can take some hours. This is intentional: an old "on" can be wrong.
+- **Login war.** If HA and the official app use the same account, the app
+  still loses its session at the next HA poll. Give HA its own account (see
+  [the login war](docs/TROUBLESHOOTING.md#2-heat-pump-keeps-dropping-offline-the-login-war)).
+- **If push cannot start**, or an expired push certificate cannot be renewed,
+  a Repair card **MQTT push is not running; polling continues** appears. HA
+  tries again at most once an hour. The diagnostics file
+  shows the push state under `coordinator.push`.
+- **After an upgrade**: earlier versions did not show this option. If the
+  entry already has it stored as on (for example from a test build), push
+  starts after the upgrade without a new options save.
+
+## `17100003` units (KJRH-120L controller)
+
+Units whose diagnostics show `sn8` **`17100003`** with a Zone 1 (seen once in
+a status frame, then remembered) get these controls. The **Heat Pump** climate
+shows the Zone 1 target read-only. Writes use the command format the
+iLetComfort app sends, and the state comes from the next status read.
+
+| Entity | What it does |
+|---|---|
+| **Zone 1 Power** / **DHW Power** (switches) | Zone 1 and hot water on/off |
+| **Zone 1 Target** / **DHW Setpoint** (numbers) | Zone 1 water target (limits come from the unit) and hot water target, 35 to 60 °C |
+| **Mode** (select) | `heat`, `cool` or `auto`. Heat and cool move the Zone 1 target into that mode's range. Auto keeps the current target, and Zone 1 Target is unavailable in Auto because the unit reports no Auto range. While Zone 1 Weather Curve is on or its state is unknown, Mode shows the current mode but refuses a change: turn the curve off first |
+| **Zone 1 Weather Curve** (switch) | Weather-compensation curve on/off. While it is on, the unit sets the Zone 1 target from the curve: **Zone 1 Target** is unavailable and the **Heat Pump** climate shows the curve's target. If the unit does not report the curve state clearly, the switch shows unknown, Zone 1 Target is unavailable and Mode refuses changes |
+| **Fast DHW** / **TBH** (switches) | Fast hot water and the tank backup heater. The unit accepts them only while the tank is below the DHW setpoint; otherwise it ignores the request without an error and the switch stays off |
+| **Silent Mode** (switch) | Silent on/off. Turning it off also turns off both Silent timers, as the iLetComfort app does: the unit keeps Silent on while a timer is on. The timer times are kept, so you can turn a timer on again in the app |
+| **Silent Level** (select) | `Silent` or `Super silent`. Changing it does not turn Silent on or off. Unavailable until the unit answers the Silent query |
+
+Silent writes first read the unit's Silent settings and send them back with
+only the changed fields. If that read fails or looks wrong, nothing is sent.
+The weather-curve type and the Silent timer times cannot be changed from Home
+Assistant. Close the phone app or give Home Assistant its own account: while
+the app is logged in, commands can be acknowledged without reaching the unit.
+
+## `17100007` units (KJRH-120L2 controller, e.g. Kaisai KHC-12RY3-B)
+
+Units whose diagnostics show `sn8` **`17100007`** do not answer the standard
+status query. The integration reads three data pages from them instead (#272).
+Support is **read-only**:
+
+- The **Heat Pump** climate shows Zone-1 Heat/Off and the Zone-1 water target.
+  Commands are refused; use the iLetComfort app to change settings.
+- The sensors show the water inlet and outlet, outdoor and condenser (T3)
+  temperatures, compressor frequency, run hours, high pressure, ODU current and
+  voltage, total electrical energy, and (disabled by default) water flow, DC bus
+  voltage and current, expansion valve opening and total thermal energy.
+- Boost, Silent Mode, Zone 2 and Hot Water entities are not created.
+- In **phone app coexistence** mode the values come from the setup read only.
+  This controller sends no status push that the integration can use, so the
+  values do not change until Home Assistant restarts or the entry reloads. The
+  "Last Status Update" sensor shows their age.
+
+The values were compared with controller photos from one unit. If a value does
+not match your controller or the app, please report it with a diagnostics file.
 
 ## Troubleshooting & reporting issues
 

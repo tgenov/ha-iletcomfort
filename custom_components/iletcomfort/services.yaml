@@ -1,0 +1,60 @@
+import_energy_history:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: iletcomfort
+    start:
+      required: true
+      example: "2026-06-01"
+      selector:
+        date:
+    end:
+      required: true
+      example: "2026-06-30"
+      selector:
+        date:
+
+capture_probe:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: iletcomfort
+    mode:
+      required: true
+      selector:
+        select:
+          options:
+            - snapshot
+            - pages
+            - subtypes
+            - energy_temp_profile
+    slot:
+      required: false
+      default: a
+      selector:
+        select:
+          options:
+            - a
+            - b
+    label:
+      required: false
+      example: "compressor running"
+      selector:
+        text:
+    day:
+      required: false
+      example: "2026-07-15"
+      selector:
+        date:
+    days:
+      required: false
+      default: 7
+      selector:
+        number:
+          min: 1
+          max: 14
+          mode: box

@@ -36,7 +36,21 @@ LOGIN_AUTH_ERROR_MAX = 15000
 
 
 class AuthError(Exception):
-    """Authentication or authorization error."""
+    """Authentication or authorization error.
+
+    ``code`` is the vendor code that rejected the token (e.g. ``14005``), when
+    known. It is logged by the re-auth path; the token is never logged.
+    """
+
+    def __init__(self, *args: object, code: int | None = None) -> None:
+        super().__init__(*args)
+        self.code = code
+
+
+def _auth_error_detail(err: AuthError) -> str:
+    """Return `` (code=N)`` for the re-auth log line, or ``""`` without a code."""
+    code = getattr(err, "code", None)
+    return f" (code={code})" if code is not None else ""
 
 
 class ReauthError(AuthError):
@@ -241,8 +255,12 @@ class DollinSessionManager:
         try:
             result: T = await self._run_blocking(action)
             return result
-        except AuthError:
-            _LOGGER.info("Auth error during %s, re-authenticating", reason)
+        except AuthError as err:
+            _LOGGER.info(
+                "Auth error during %s%s, re-authenticating",
+                reason,
+                _auth_error_detail(err),
+            )
             await self._async_reauth_once(token_before)
             retry_result: T = await self._run_blocking(action)
             return retry_result
@@ -264,8 +282,12 @@ class DollinSessionManager:
         token_before = self._client.access_token
         try:
             return await action()
-        except AuthError:
-            _LOGGER.info("Auth error during %s, re-authenticating", reason)
+        except AuthError as err:
+            _LOGGER.info(
+                "Auth error during %s%s, re-authenticating",
+                reason,
+                _auth_error_detail(err),
+            )
             try:
                 await self._async_reauth_once(token_before)
                 return await action()

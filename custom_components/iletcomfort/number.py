@@ -94,8 +94,12 @@ class ILetComfortKjrh120lZone1Setpoint(
 
     Value is status body[12]. Min and max are the range the device reports
     for its current run mode (body[37]/[38] heat, body[39]/[40] cool). Without
-    a valid range the entity is unavailable and refuses writes. Whole-degree
-    and range validation is the dialect's (``kjrh120l_zone1_target``).
+    a valid range (Auto) the entity is unavailable and refuses writes. It is
+    unavailable too while the Zone 1 weather curve is on or unknown
+    (``EntityCapabilities.kjrh120l_zone1_target``): the unit then sets the
+    target from the curve, and the Heat Pump climate still shows it.
+    Whole-degree and range validation and the curve refusal are the dialect's
+    (``plan_kjrh120l_write``).
     """
 
     _attr_has_entity_name = True
@@ -119,6 +123,7 @@ class ILetComfortKjrh120lZone1Setpoint(
     def available(self) -> bool:
         return (
             super().available
+            and self.coordinator.entity_capabilities.kjrh120l_zone1_target.available
             and self._range is not None
             and self.native_value is not None
         )

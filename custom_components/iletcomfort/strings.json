@@ -43,10 +43,67 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "energy_history_status": {
+        "name": "Energy history status",
+        "state": {
+          "idle": "Idle",
+          "running": "Running",
+          "backfilling": "Importing old days",
+          "error": "Error",
+          "stopped": "Stopped",
+          "not_running": "Not running"
+        },
+        "state_attributes": {
+          "last_backfill_day": {
+            "name": "Last imported old day"
+          },
+          "skipped_days": {
+            "name": "Skipped days"
+          },
+          "last_error_kind": {
+            "name": "Last error type"
+          },
+          "last_error_code": {
+            "name": "Last error code"
+          },
+          "reason": {
+            "name": "Reason"
+          },
+          "host": {
+            "name": "Host"
+          },
+          "schedule": {
+            "name": "Schedule",
+            "state": {
+              "hourly": "Every hour",
+              "setup_only": "At setup only"
+            }
+          }
+        }
+      },
+      "energy_history_last_success": {
+        "name": "Energy history last success"
+      }
+    }
+  },
   "issues": {
+    "push_start_failed": {
+      "title": "MQTT push is not running; polling continues",
+      "description": "Home Assistant could not start MQTT push for device `{appliance_code}`, or its expired push certificate could not be renewed, so the values that come only from push (DHW Active, Heating Active, Last Energy Update, IBH Running and, on units without the 0x10 query, the energy counters) do not update. Polling continues, and the other entities are not affected. Home Assistant tries again at most once an hour. The diagnostics file shows the error type and code under `coordinator.push`. The card clears automatically when push runs again, or when you turn off \"Also receive MQTT push\" in the integration options."
+    },
     "device_offline": {
       "title": "Heat pump appears offline",
       "description": "Home Assistant has been receiving empty responses from device `{appliance_code}` for several minutes, so entities are showing the last known values. This usually means the heat pump has lost its connection to the iLetComfort cloud, or has been powered off. Check the device in the official iLetComfort / BTRI mobile app — if it shows as offline there too, the issue is on the device or vendor cloud side, not Home Assistant. The card will clear automatically once the device starts responding again."
+    },
+    "energy_signature_rejected": {
+      "title": "Energy service refused the request signature",
+      "description": "The iLetComfort energy service refused the signed requests of the energy history import (code 3014). Possible causes: the vendor changed the signature, or the system clock of Home Assistant is wrong. Make sure that the clock is correct. The import stops until Home Assistant starts again or the integration entry is reloaded. The other entities are not affected. Update the integration when a new version is available."
+    },
+    "energy_region_rejected": {
+      "title": "Energy service refused the account region",
+      "description": "No energy-service host of your account region accepted the account token (code 3114016). The energy history import stops until Home Assistant starts again or the integration entry is reloaded. The other entities are not affected. Make sure that the region of the integration is the region of your iLetComfort account."
     }
   },
   "options": {
@@ -56,12 +113,104 @@
         "description": "Choose which client owns the cloud account session. HA primary keeps the existing polling and control behavior. Phone app coexistence is read-only: after an initial login to mint its MQTT certificate, HA stops account polling and blocks control commands, so the official app can remain signed in. If MQTT disconnects, entities become unavailable instead of HA taking the phone's session.",
         "data": {
           "operation_mode": "Operation mode",
-          "c3_basic_control": "Enable standard Midea C3 control (sn8 171H120F)"
+          "c3_basic_control": "Enable standard Midea C3 control (sn8 171H120F)",
+          "energy_history_import": "Import energy history",
+          "ha_primary_push": "Also receive MQTT push (HA primary mode, 171H120F)"
         },
         "data_description": {
-          "c3_basic_control": "Experimental. Validated on a Rotenso Aquami: Zone-1 (and Zone-2 on dual-zone units) heating on/off and water or room (0.5 °C) setpoint (Heat mode only), hot water on/off, setpoint and Fast DHW, weather curve, Silent (Off / Level 1 / Level 2) and ECO mode. Enable it only if the displayed setpoint ('zone1_water_target' in water mode, or 'room_target' in room mode) matches the official app. Cooling and operating-mode changes are not supported. It has no effect in the read-only phone app mode."
+          "c3_basic_control": "Experimental. Validated on a Rotenso Aquami: Zone-1 (and Zone-2 on dual-zone units) heating on/off and water or room (0.5 °C) setpoint (Heat mode only), hot water on/off, setpoint and Fast DHW, weather curve, Silent (Off / Level 1 / Level 2) and ECO mode. Enable it only if the displayed setpoint ('zone1_water_target' in water mode, or 'room_target' in room mode) matches the official app. Cooling and operating-mode changes are not supported. It has no effect in the read-only phone app mode.",
+          "ha_primary_push": "HA primary mode, air-to-water units with model code 171H120F only. HA keeps polling every minute (tank temperature, setpoints, fault code) and also listens for the MQTT push frames that the unit sends when a value changes. These frames update IBH Running, DHW Active, Heating Active and Last Energy Update. On units that do not answer the 0x10 query, they also give Total Energy, Total Thermal Energy and the outdoor temperature (the outdoor temperature also when the 0x10 frame has none). If the MQTT link is down for more than 60 seconds, only IBH Running, DHW Active, Heating Active and Last Energy Update become unavailable; the energy totals and the outdoor temperature keep their last value, and polling continues. If HA and the official app use the same account, the app still loses its session at the next HA poll; use a second account to avoid this. Phone app mode always uses push and ignores this option.",
+          "energy_history_import": "Import the hourly energy history of the iLetComfort app into the Home Assistant long-term statistics (electricity and thermal energy for each category). The first import reads one day of history every 2 seconds, from the first day that the cloud has. After that, HA reads the last 3 days again every hour. In the phone app mode, the import runs one time only, when HA starts or loads the integration. If two entries are for the same heat pump, only the first entry with this option imports. When you turn the option off, HA forgets the import progress: if you turn it on again, HA imports the full history again (the stored hours are replaced, not added)."
         }
       }
+    }
+  },
+  "services": {
+    "import_energy_history": {
+      "name": "Import energy history",
+      "description": "Imports the hourly energy history of a date range again from the iLetComfort cloud and replaces the stored hours. The import runs in the background, one day every 2 seconds.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Heat pump",
+          "description": "The iLetComfort integration entry to import for."
+        },
+        "start": {
+          "name": "Start date",
+          "description": "The first day to import (in the time zone of the vendor cloud)."
+        },
+        "end": {
+          "name": "End date",
+          "description": "The last day to import. It must be before today."
+        }
+      }
+    },
+    "capture_probe": {
+      "name": "Capture diagnostic probe",
+      "description": "Runs a read-only diagnostic probe using the active cloud session and attaches the serial-redacted result to Download diagnostics.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Heat pump",
+          "description": "The iLetComfort integration entry to probe."
+        },
+        "mode": {
+          "name": "Probe mode",
+          "description": "snapshot captures the current state into slot a or b; pages probes 0x2010/0x2F10/0x2F12/0x2F17; subtypes sweeps C3 subtypes; energy_temp_profile fetches hourly outdoor temperatures only (no energy values)."
+        },
+        "slot": {
+          "name": "Snapshot slot",
+          "description": "Slot a or b for paired before/after or running/idle snapshots (snapshot mode only)."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Optional short note describing the unit state during capture (e.g. 'compressor running')."
+        },
+        "day": {
+          "name": "Start day",
+          "description": "First day for energy_temp_profile (YYYY-MM-DD)."
+        },
+        "days": {
+          "name": "Number of days",
+          "description": "Consecutive days (1-14) for energy_temp_profile."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "time_rule_unknown": {
+      "message": "The energy history import is not available yet: the time zone of the vendor data is not confirmed."
+    },
+    "entry_not_loaded": {
+      "message": "The iLetComfort entry is not loaded."
+    },
+    "phone_app_mode": {
+      "message": "The energy history import is not available in the phone app mode. In this mode, Home Assistant uses the account only when it starts."
+    },
+    "energy_history_disabled": {
+      "message": "Turn on \"Import energy history\" in the integration options first."
+    },
+    "energy_history_not_started": {
+      "message": "The energy history import did not start yet. Wait until the integration entry is loaded, then try again."
+    },
+    "energy_history_stopped": {
+      "message": "The energy history import stopped after an error from the energy service. Look at the repair issue, then restart Home Assistant or reload the integration entry."
+    },
+    "invalid_range": {
+      "message": "The start date must be on or before the end date."
+    },
+    "end_not_before_today": {
+      "message": "The end date must be before today. The hourly sync updates today and the 2 days before it."
+    },
+    "range_too_long": {
+      "message": "The date range is too long. Import at most 366 days in one call."
+    },
+    "before_start_date": {
+      "message": "The start date is before the first day of the energy history in the cloud."
+    },
+    "start_date_failed": {
+      "message": "Could not read the first day of the energy history from the cloud. Try again later."
+    },
+    "duplicate_appliance": {
+      "message": "Another iLetComfort entry for the same heat pump imports its energy history. Use that entry."
     }
   }
 }

@@ -26,11 +26,29 @@ class ViewContext:
     profile-gated) observation that a KJRH-120L unit has a Zone 1.
     ``writes_allowed`` is False in phone app coexistence mode, where the
     session refuses every write (#266); the projections then show state only.
+    ``receives_push`` is True when the owner's options ask for MQTT push:
+    always in phone app coexistence mode, and in HA-primary mode when the
+    "Also receive MQTT push" option is on (#312) and the kill switch
+    ``const.PRIMARY_PUSH_AVAILABLE`` is on. Only then can the ATW 0x04 frame
+    arrive. It means "requested and allowed", not "the client is running":
+    while ``sn8`` is still unknown the push client cannot start yet, but the
+    push-only entities must stay ``possible`` so that they are added when the
+    dialect settles to ATW. A dialect that does not allow push next to
+    polling (``supports_primary_push``) exposes no push-only entity.
+    ``push_live`` is False only in HA-primary mode with push requested, after
+    push data could not arrive for longer than the grace period
+    (``const.PUSH_OUTAGE_GRACE_SECONDS``, 60 s): the client is not
+    running (a failed start, or the retry is pending) or the MQTT link is
+    down (#315). Polling still drives every other entity there, so only the
+    push-only data goes unavailable. In phone app mode it stays True: an MQTT
+    outage there makes every entity unavailable through the coordinator.
     """
 
     c3_basic_control: bool = False
     kjrh120l_zone1_latched: bool = False
     writes_allowed: bool = True
+    receives_push: bool = False
+    push_live: bool = True
 
 
 @dataclass(frozen=True)
@@ -49,9 +67,15 @@ class EntitySupport:
     possible: bool = False
     available: bool = False
     writable: bool = False
+    # Why the dialect refuses a write that the state alone rules out (e.g. the
+    # KJRH-120L weather curve); the entity raises it before sending. None when
+    # nothing in the state blocks a write.
+    read_only_reason: str | None = None
 
 
 UNSUPPORTED = EntitySupport()
+# An always-present entity whose data is available (#315).
+ALWAYS_AVAILABLE = EntitySupport(exists=True, possible=True, available=True)
 
 
 @dataclass(frozen=True)
@@ -72,9 +96,24 @@ class EntityCapabilities:
     c3_controls: EntitySupport = UNSUPPORTED
     zone2_curve: EntitySupport = UNSUPPORTED
     fast_dhw: EntitySupport = UNSUPPORTED
-    # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint
-    # and Zone 1 Target.
+    # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint,
+    # Zone 1 Target, Zone 1 Weather Curve, Fast DHW, TBH, Silent Mode and
+    # Silent Level (#69).
     kjrh120l_zone1: EntitySupport = UNSUPPORTED
+    # KJRH-120L Zone 1 Target and Mode writes: both send field 0x04, so both
+    # need the Zone 1 weather curve known to be off (#69). ``available`` is
+    # False and ``read_only_reason`` set while the curve is on or unknown.
+    kjrh120l_zone1_target: EntitySupport = UNSUPPORTED
+    # Read-only entities fed only by the MQTT 0x04 push (#129): DHW Active and
+    # Last Energy Update.
+    push_operation: EntitySupport = UNSUPPORTED
+    # The always-present IBH Running binary sensor (#315). Only its
+    # availability is projected here. STANDARD and AQUAPURA decode IBH from a
+    # polled frame; KJRH-120L, KJRH-120L2 and KJR-86T3 report it as unknown
+    # (None, #130). All of them keep the default (always available). The ATW
+    # dialect, where only the 0x04 push carries it, follows the push link
+    # (``ViewContext.push_live``).
+    ibh_running: EntitySupport = ALWAYS_AVAILABLE
     profile_settled: bool = True
 
     def widen_possible(self, other: EntityCapabilities) -> EntityCapabilities:
@@ -286,14 +325,26 @@ def read_only_climate_view(view: ClimateView, ctx: ViewContext) -> ClimateView:
 def read_only_capabilities(
     caps: EntityCapabilities, ctx: ViewContext
 ) -> EntityCapabilities:
-    """Mark every optional entity not writable when the session refuses writes."""
+    """Mark every optional entity not writable when the session refuses writes.
+
+    A dialect's ``read_only_reason`` becomes ``PHONE_APP_READ_ONLY``, so an
+    entity that raises it gives the same text as the session refusal.
+    """
     if ctx.writes_allowed:
         return caps
     changes: dict[str, Any] = {}
     for f in fields(caps):
         value = getattr(caps, f.name)
-        if isinstance(value, EntitySupport) and value.writable:
-            changes[f.name] = replace(value, writable=False)
+        if not isinstance(value, EntitySupport):
+            continue
+        if value.writable or value.read_only_reason is not None:
+            changes[f.name] = replace(
+                value,
+                writable=False,
+                read_only_reason=(
+                    PHONE_APP_READ_ONLY if value.read_only_reason is not None else None
+                ),
+            )
     return replace(caps, **changes)
 
 

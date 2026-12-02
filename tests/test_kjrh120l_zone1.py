@@ -155,14 +155,15 @@ def test_zone1_number_keeps_previous_unique_id_and_name():
 
 
 @pytest.mark.parametrize(
-    ("run_mode", "expected"), [(3, "heat"), (2, "cool"), (1, None), (0, None), (4, None)]
+    ("run_mode", "expected"),
+    [(3, "heat"), (2, "cool"), (5, "auto"), (1, None), (0, None), (4, None)],
 )
-def test_mode_select_reports_heat_and_cool_only(run_mode, expected):
+def test_mode_select_reports_heat_cool_and_auto_only(run_mode, expected):
     entity = ILetComfortKjrh120lModeSelect(
         _coordinator(_with(KJRH120L_SNAPSHOT_A, b11=run_mode))
     )
 
-    assert entity.options == ["heat", "cool"]
+    assert entity.options == ["heat", "cool", "auto"]
     assert entity.current_option == expected
 
 
@@ -214,7 +215,7 @@ async def test_mode_select_refuses_unknown_option():
     entity = ILetComfortKjrh120lModeSelect(_coordinator(KJRH120L_SNAPSHOT_A))
 
     with pytest.raises(HomeAssistantError):
-        await entity.async_select_option("auto")
+        await entity.async_select_option("dry")
 
     entity.coordinator.async_execute_plan.assert_not_awaited()
 
@@ -406,7 +407,7 @@ async def test_dual_unit_gets_entities_at_setup_and_latches_without_reload(
     assert _kjrh_entities_present(hass)
 
 
-@pytest.mark.parametrize("sn8", [None, "171H120F", "171000AU", "17100007"])
+@pytest.mark.parametrize("sn8", [None, "171H120F", "171000AU"])
 async def test_non_kjrh_unit_gets_no_zone1_entities_even_with_flag(
     hass: HomeAssistant, mock_client, sn8
 ):
