@@ -1006,7 +1006,6 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     coord = _atw_phone_app_coordinator(hass)
     coord.data = _polled_atw_snapshot()
     before_status = coord.data.status
-    before_sensors = coord.data.sensors
     before_flat = flatten_status(before_status)
     for field in _RETAINED_STATUS_FIELDS + _INSTANT_0X10_STATUS_FIELDS:
         assert before_flat[field] is not None, field
