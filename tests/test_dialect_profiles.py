@@ -651,6 +651,8 @@ def test_aquapura_51byte_lua_layout_fixes():
     status = adapter.decode_status(decode_its_status(s01))
     sensors = adapter.decode_sensors(decode_its_sensors(s02), status)
     assert status.comp_frq == 0  # not 512 Hz
+    assert status.fan_speed_rpm == 0
+    assert status.comp_run_minutes == 0
     assert status.comp_running is False
     assert status.pump_outdoor is False
     assert status.mode_name == "DHW"
@@ -671,6 +673,8 @@ def test_aquapura_51byte_lua_layout_fixes():
     rstatus = adapter.decode_status(decode_its_status(r01))
     rsensors = adapter.decode_sensors(decode_its_sensors(r02), rstatus)
     assert rstatus.comp_frq == 39
+    assert rstatus.fan_speed_rpm == 300
+    assert rstatus.comp_run_minutes == 0
     assert rstatus.comp_running is True
     assert rstatus.pump_outdoor is True
     assert rstatus.force_heat_valid is True
@@ -680,12 +684,22 @@ def test_aquapura_51byte_lua_layout_fixes():
     assert rsensors.suction_temp == 16.0
 
     # Error code is body[15], enable flags are body[24] (never report enable as fault).
+    # 0xFFFF in body[32..33] / body[34..35] stays unknown (None).
     fault_body = bytearray(s01)
     fault_body[15] = 0x12
     fault_body[24] = 0x80
+    fault_body[32:36] = b"\xff\xff\xff\xff"
     fstatus = adapter.decode_status(decode_its_status(fault_body))
     assert fstatus.error_code == 0x12
     assert fstatus.enable_flags_1 == 0x80
+    assert fstatus.fan_speed_rpm is None
+    assert fstatus.comp_run_minutes is None
+
+    # Live non-zero compRunTim in body[34..35] (u16 BE).
+    run_body = bytearray(r01)
+    run_body[34:36] = (45).to_bytes(2, "big")
+    run_status = adapter.decode_status(decode_its_status(run_body))
+    assert run_status.comp_run_minutes == 45
 
 
 def test_aquapura_51byte_write_preserves_dhw_mode_bounds_and_echo_bytes():
