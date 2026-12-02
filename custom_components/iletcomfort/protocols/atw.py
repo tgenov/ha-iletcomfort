@@ -457,11 +457,14 @@ def apply_atw_unit_params(
         return status, sensors
 
     comp_frq = body[1]
+    raw_pressure_l = (body[45] << 8) | body[46]
     status_updates: dict[str, Any] = {
         "comp_frq": comp_frq,
         "comp_running": comp_frq > 0,
+        "pump_outdoor": bool(body[33] & 0x40),  # fgPumpOOn (Lua L4664)
         "exv_drg": (body[20] << 8) | body[21],
         "pressure_h": (body[43] << 8) | body[44],
+        "pressure_l": None if raw_pressure_l == 0xFFFF else raw_pressure_l,
         # Matched to the wired controller in two paired captures (#341, #366)
         # and, for [3], [17] and [49], to a Sinum RS-485 reference (#118).
         # midea-local reads the fan at [4] and the capacity as one byte at
@@ -816,6 +819,7 @@ _ATW_UNIT_LIVE_STATUS_FIELDS = (
     "comp_running",
     "exv_drg",
     "pressure_h",
+    "pressure_l",
     "fan_speed_rpm",
     "comp_current",
     "comp_target_frq",

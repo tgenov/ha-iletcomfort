@@ -87,8 +87,10 @@ def test_apply_atw_unit_params_decodes_verified_issue120_fields():
 
     assert out_status.comp_frq == 0
     assert out_status.comp_running is False
+    assert out_status.pump_outdoor is True
     assert out_status.exv_drg == 480
     assert out_status.pressure_h == 1220
+    assert out_status.pressure_l == 2100
     assert out_status.total_kwh == 6463
 
     assert out_sensors.t3_temp == 14.0
