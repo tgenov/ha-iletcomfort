@@ -148,8 +148,6 @@ _UNKNOWN_STATE_PROPERTIES = (
     "odu_firmware_version",
     "climate_current_temperature",
     "compressor_running",
-    "error_code",
-    "has_error",
 )
 
 
