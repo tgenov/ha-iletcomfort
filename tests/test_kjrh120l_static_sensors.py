@@ -132,8 +132,8 @@ def _corpus_frames() -> list[tuple[str, str, str, float]]:
 ALL_FRAMES = _corpus_frames() + REPORTER_FRAMES
 
 # Every 0x02-derived value that an entity, attribute or device-info field reads.
+# (dhw_tank_temp now comes from 0x01 body[49] gated on body[24] dhw_enable.)
 _UNKNOWN_STATE_PROPERTIES = (
-    "dhw_tank_temp",
     "refrigerant_temp",
     "plate_hx_temp",
     "water_inlet_temp",
@@ -199,11 +199,32 @@ def test_kjrh120l_decode_sensors_is_an_allowlist(
     raw_sensors = _hex_csv(sensors_csv)
     out = adapter.decode_sensors(decode_its_sensors(bytearray(raw_sensors)), status)
 
-    expected = ITSSensors(raw_body=raw_sensors, t4_temp=outdoor)
+    expected = ITSSensors(
+        raw_body=raw_sensors,
+        t4_temp=outdoor,
+        th_temp=status.box_bottom_temp,
+    )
     for field in dataclasses.fields(ITSSensors):
         assert getattr(out, field.name) == getattr(expected, field.name), (
             f"{case_id}: sensors.{field.name}"
         )
+
+
+def test_kjrh120l_dhw_tank_temp_gated_on_dhw_enable() -> None:
+    """body[49] decodes tank_actual_temp via (raw + 60) mod 256 when body[24]==1."""
+    by_id = {frame[0]: frame for frame in ALL_FRAMES}
+    # DHW-enabled units (body[24] == 1):
+    assert _decode(*by_id["kjrh120l_dual_snapshot_a_issue148"][1:3])[1].dhw_tank_temp == 42.0
+    assert _decode(*by_id["kjrh120l_dual_snapshot_b_zone1_off_issue148"][1:3])[1].dhw_tank_temp == 44.0
+    assert _decode(*by_id["kjrh120l_pure_dhw_off_issue5"][1:3])[1].dhw_tank_temp == 79.0
+    # Non-DHW units (body[24] == 0, constant 0xdd placeholder):
+    assert _decode(*by_id["kjrh120l_dual_issue142_keramys_v0183"][1:3])[1].dhw_tank_temp is None
+    assert _decode(*by_id["issue119_airwell_a"][1:3])[1].dhw_tank_temp is None
+    # 0x7F sentinel gives None even when body[24] == 1:
+    sentinel = bytearray(_hex_csv(by_id["kjrh120l_dual_snapshot_a_issue148"][1]))
+    sentinel[49] = 0x7F
+    adapter = get_adapter(KJRH_SN8)
+    assert adapter.decode_status(decode_its_status(sentinel)).box_bottom_temp is None
 
 
 def test_kjrh120l_status_keeps_validated_fields() -> None:
