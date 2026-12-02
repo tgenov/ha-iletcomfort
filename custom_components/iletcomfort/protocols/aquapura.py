@@ -281,11 +281,14 @@ class AquapuraAdapter:
         # T_0000_C3_171000AU_2024010201.lua L6609-6693:
         # body[2]=mode (2=DHW), body[13]=valid flags, body[15]=errorCode,
         # body[16]=status flags (0x80 compSta, 0x60 ibh1/2Sta, 0x01 sterilizeSta),
-        # body[24]=enable flags, body[42]=runMode, body[43]=u8 compFrq,
+        # body[24]=enable flags, body[32..33]=u16 BE oduFanSpd,
+        # body[34..35]=u16 BE compRunTim, body[42]=runMode, body[43]=u8 compFrq,
         # body[50]=pumpOSta(0x01)|pumpSSta(0x02).
         flags = body[16]
         valid = body[13]
         pumps = body[50]
+        raw_fan_rpm = (body[32] << 8) | body[33]
+        raw_comp_run = (body[34] << 8) | body[35]
         return dataclasses.replace(
             status,
             mode_name=_AQUAPURA_MODES.get(body[2], f"Unknown({body[2]})"),
@@ -301,6 +304,8 @@ class AquapuraAdapter:
             error_code=body[15],
             enable_flags_1=body[24],
             enable_flags_2=0,
+            fan_speed_rpm=None if raw_fan_rpm == 0xFFFF else raw_fan_rpm,
+            comp_run_minutes=None if raw_comp_run == 0xFFFF else raw_comp_run,
             comp_frq=body[43],
         )
 
