@@ -134,11 +134,32 @@ KJRH120L_SILENT_NEEDS_ZONE1 = (
     "reported a Zone 1"
 )
 
-# Outdoor ambient temperature (T4) in status subtype 0x01: raw = T4 + 196.
+# Outdoor ambient temperature (T4, body[57]) and DHW tank temperature (T5,
+# body[49], gated on body[24] dhw_enable) use Lua ``temp`` encoding
+# (T_0000_C3_17100003_2024011601.lua L1006, L17097-17108): signed int8
+# ``(raw + 60) mod 256`` with ``0x7F`` as the disconnected/fault sentinel.
+KJRH120L_DHW_ENABLE_INDEX = 24
+KJRH120L_DHW_TANK_TEMP_INDEX = 49
 KJRH120L_OUTDOOR_TEMP_INDEX = 57
+KJRH120L_TEMP_SENTINEL = 0x7F
 KJRH120L_OUTDOOR_TEMP_OFFSET = 196
 KJRH120L_OUTDOOR_TEMP_MIN = -50
 KJRH120L_OUTDOOR_TEMP_MAX = 58
+KJRH120L_TANK_TEMP_MIN = -20
+KJRH120L_TANK_TEMP_MAX = 100
+
+
+def _decode_kjrh120l_temp(
+    raw: int, *, min_temp: int, max_temp: int
+) -> float | None:
+    """Decode KJRH-120L Lua ``temp`` byte: signed ``(raw + 60) mod 256``."""
+    if raw == KJRH120L_TEMP_SENTINEL:
+        return None
+    tmp = (raw + 60) & 0xFF
+    temp = tmp - 256 if tmp >= 0x80 else tmp
+    if min_temp <= temp <= max_temp:
+        return float(temp)
+    return None
 
 _KJRH120L_MODES = {0: "Off", 1: "Heat", 2: "Cool", 3: "Auto", 4: "Water Pump"}
 
@@ -249,6 +270,16 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
             status.t5s_def = float(dhw_setpoint)
             status.set_temperature = dhw_setpoint
 
+    if (
+        body_len > KJRH120L_DHW_TANK_TEMP_INDEX
+        and body[KJRH120L_DHW_ENABLE_INDEX] == 1
+    ):
+        status.box_bottom_temp = _decode_kjrh120l_temp(
+            body[KJRH120L_DHW_TANK_TEMP_INDEX],
+            min_temp=KJRH120L_TANK_TEMP_MIN,
+            max_temp=KJRH120L_TANK_TEMP_MAX,
+        )
+
     fields.update(_decode_kjrh120l_fields(body))
     decoded = Kjrh120lStatus(**fields)
     # None when nothing was decoded, so an empty sub-struct never differs
@@ -293,11 +324,13 @@ def _decode_kjrh120l_fields(body: bytearray | bytes) -> dict[str, Any]:
         if body_len > index:
             fields[name] = {0: False, 1: True}.get(body[index])
     if body_len > KJRH120L_OUTDOOR_TEMP_INDEX:
-        raw_t4 = body[KJRH120L_OUTDOOR_TEMP_INDEX]
-        if raw_t4 != 0xFF:
-            t4 = raw_t4 - KJRH120L_OUTDOOR_TEMP_OFFSET
-            if KJRH120L_OUTDOOR_TEMP_MIN <= t4 <= KJRH120L_OUTDOOR_TEMP_MAX:
-                fields["outdoor_temp"] = float(t4)
+        t4 = _decode_kjrh120l_temp(
+            body[KJRH120L_OUTDOOR_TEMP_INDEX],
+            min_temp=KJRH120L_OUTDOOR_TEMP_MIN,
+            max_temp=KJRH120L_OUTDOOR_TEMP_MAX,
+        )
+        if t4 is not None:
+            fields["outdoor_temp"] = t4
     return fields
 
 
@@ -841,10 +874,11 @@ class Kjrh120lAdapter:
         self, sensors: ITSSensors, status: ITSStatus
     ) -> ITSSensors:
         # Allowlist: start from "nothing reported" and keep only the raw
-        # body plus the status-frame outdoor temperature (see module note).
+        # body plus status-frame temperatures (T4 outdoor + T5 DHW tank).
         return ITSSensors(
             raw_body=sensors.raw_body,
             t4_temp=kjrh120l_status(status).outdoor_temp,
+            th_temp=status.box_bottom_temp,
         )
 
     def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
