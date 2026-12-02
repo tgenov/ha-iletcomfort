@@ -12,6 +12,7 @@ in **Download diagnostics**.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 import logging
 import math
 import re
@@ -281,8 +282,10 @@ async def _run_pages_probe(
             cmd = _build_page_query(page)
             try:
                 raw_hex = await coordinator.session.async_run_authenticated(
-                    lambda c=cmd: coordinator.client.query_hex_command(
-                        coordinator.appliance_code, c
+                    partial(
+                        coordinator.client.query_hex_command,
+                        coordinator.appliance_code,
+                        cmd,
                     ),
                     reason=f"diagnostic page probe {key}",
                 )
@@ -325,8 +328,10 @@ async def _run_subtypes_probe(
             cmd = build_c3_query(subtype)
             try:
                 raw_hex = await coordinator.session.async_run_authenticated(
-                    lambda c=cmd: coordinator.client.query_hex_command(
-                        coordinator.appliance_code, c
+                    partial(
+                        coordinator.client.query_hex_command,
+                        coordinator.appliance_code,
+                        cmd,
                     ),
                     reason=f"diagnostic page probe {key}",
                 )
@@ -375,7 +380,12 @@ async def _run_energy_temp_profile_probe(
         raise HomeAssistantError(
             "Appliance serial is not available yet; wait for the integration to finish setup."
         )
-    region = coordinator.config_entry.data.get(CONF_REGION, DEFAULT_REGION)
+    entry = coordinator.config_entry
+    region = (
+        entry.data.get(CONF_REGION, DEFAULT_REGION)
+        if entry is not None
+        else DEFAULT_REGION
+    )
     energy_client = EnergyCloudClient(
         None,
         region,
@@ -388,7 +398,7 @@ async def _run_energy_temp_profile_probe(
             target_day = start_day + timedelta(days=offset)
             try:
                 data = await coordinator.session.async_run_authenticated(
-                    lambda d=target_day: energy_client.get_hour_info_list(sn, d),
+                    partial(energy_client.get_hour_info_list, sn, target_day),
                     reason="diagnostic energy temperature profile",
                 )
             except EnergyCloudError as err:
