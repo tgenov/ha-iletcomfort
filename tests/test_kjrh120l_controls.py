@@ -713,3 +713,57 @@ async def test_never_dual_unit_gets_no_new_entities(hass: HomeAssistant, mock_cl
 
     assert not any(_entity_ids(hass).values())
     mock_client.query_kjrh120l_silent.assert_not_called()
+
+
+def test_cool_mode_zone1_curve_reads_body79_and_writes_0x35():
+    """Cool mode uses body[79] / field 0x35 (Lua L1116), not heat curve body[80]."""
+    from custom_components.iletcomfort.commands import SetZoneCurveCommand
+    from custom_components.iletcomfort.protocols.write import WriteContext
+
+    body = bytearray(KJRH120L_SNAPSHOT_A)
+    body[11] = 2  # Cool mode
+    body[16] = 0  # zone1_curve_state
+    body[79] = 0  # zone1_cool_curve_state = OFF
+    body[80] = 1  # zone1_heat_curve_state = ON (must NOT bleed into Cool mode)
+
+    status = decode_kjrh120l_status(body)
+    assert status.kjrh120l is not None
+    assert status.kjrh120l.zone1_curve is False
+
+    adapter = get_adapter(KJRH120L_SN8)
+    plan_on = adapter.plan_write(
+        SetZoneCurveCommand(zone=1, enabled=True),
+        WriteContext(status=status, kjrh120l_zone1_latched=True),
+    )
+    assert plan_on.command == "00350101ff"
+
+    body[79] = 1  # zone1_cool_curve_state = ON
+    status_on = decode_kjrh120l_status(body)
+    assert status_on.kjrh120l is not None
+    assert status_on.kjrh120l.zone1_curve is True
+
+
+def test_silent_0x05_accepts_level_3_without_disabling_probe():
+    """Lua L6158 allows level_3 (0x02); do not reject the block or fake super_silent."""
+    from custom_components.iletcomfort.protocols.kjrh120l import (
+        apply_kjrh120l_silent,
+        kjrh120l_silent_block,
+    )
+
+    level3_body = _silent_body(1, 2)
+    block = kjrh120l_silent_block(level3_body)
+    assert block[0x3B] == 2
+
+    status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
+    overlaid = apply_kjrh120l_silent(status, level3_body, retained=False)
+    assert overlaid.kjrh120l is not None
+    assert overlaid.kjrh120l.super_silent is None
+
+
+def test_dhw_power_invalid_sentinel_is_unknown():
+    """body[10] == 0xFF must not decode as dhw_power=True."""
+    body = bytearray(KJRH120L_SNAPSHOT_A)
+    body[10] = 0xFF
+    status = decode_kjrh120l_status(body)
+    assert status.kjrh120l is not None
+    assert status.kjrh120l.dhw_power is None
