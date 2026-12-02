@@ -1011,22 +1011,35 @@ ISSUE_11_SENSORS_BODY = _bytes(
 )
 
 
-def test_standard_profile_status_is_byte_identical_to_legacy():
-    """STANDARD profile leaves decode_its_status output unchanged (regression)."""
+def test_standard_profile_status_applies_51byte_lua_layout():
+    """STANDARD profile applies 51-byte Lua offsets and leaves shorter frames unchanged."""
     legacy = decode_its_status(ISSUE_11_STATUS_BODY)
     out = get_adapter(ModelProfile.STANDARD).decode_status(legacy)
-    assert out is legacy  # no copy, no mutation for the default path
+    assert out.mode == 1
+    assert out.mode_name == "Heat"
+    assert out.status_flags_raw == 0x80
+    assert out.comp_running is True
+    assert out.comp_frq == 51
+    assert out.fan_speed_rpm == 450
+    assert out.comp_run_minutes == 0
+    assert out.pump_outdoor is True
+    assert out.error_code == 0
+
+    short_legacy = decode_its_status(ISSUE_11_STATUS_BODY[:20])
+    assert get_adapter(ModelProfile.STANDARD).decode_status(short_legacy) is short_legacy
 
 
 @pytest.mark.parametrize("sn8", [None, "", "UNKNOWN8", "00000000"])
-def test_standard_profile_sensors_unchanged_for_unknown_sn8(sn8):
-    """An unknown/None sn8 resolves to STANDARD and does not touch the sensors."""
+def test_standard_profile_sensors_apply_51byte_lua_layout_for_unknown_sn8(sn8):
+    """An unknown/None sn8 resolves to STANDARD and applies 51-byte sensor offsets."""
     profile = resolve_profile(sn8)
     status = decode_its_status(ISSUE_11_STATUS_BODY)
     sensors = decode_its_sensors(ISSUE_11_SENSORS_BODY)
     out = get_adapter(profile).decode_sensors(sensors, status)
-    assert out is sensors
     assert out.twin_temp == sensors.twin_temp
+    assert out.odu_current == 4.0
+    assert out.odu_voltage == 235
+    assert out.suction_temp == 18.0
 
 
 def test_query_status_standard_path_unchanged_with_unknown_sn8():
