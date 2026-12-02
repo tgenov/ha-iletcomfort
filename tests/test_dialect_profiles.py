@@ -688,6 +688,58 @@ def test_aquapura_51byte_lua_layout_fixes():
     assert fstatus.enable_flags_1 == 0x80
 
 
+def test_aquapura_51byte_write_preserves_dhw_mode_bounds_and_echo_bytes():
+    """Verify AQUAPURA SET frame echoes true offsets, enable flags, and DHW mode (Lua L7539)."""
+    from custom_components.iletcomfort.api import ApiError
+    from custom_components.iletcomfort.commands import SetTargetTemperatureCommand
+    from custom_components.iletcomfort.protocols.aquapura import encode_aquapura_set
+    from custom_components.iletcomfort.protocols.write import WriteContext
+
+    # Real #12 frame: body[2]=0x02 (DHW), body[4]=0x6e (max 75C), body[5]=0x37 (min 20C),
+    # body[18]=0x28 (ptcTemp), body[19]=0x3a (trValue), body[20]=0x37 (sterilizeHour),
+    # body[21]=0x00, body[22]=0x26, body[23]=0x37, body[25]=0x3a (workTempLimit).
+    body = bytearray.fromhex(
+        "010102506e375a371426372528000000004b283a37002637003a00000000000000000000"
+        "01e000000000020000000352000000"
+    )
+    body[24] = 0x90  # sterilizeEn (0x80) | openPTC (0x10)
+    body[26:31] = bytes([0x34, 0x25, 0x34, 0x2a, 0x01])  # vacation start/end/mode
+
+    adapter = get_adapter(ModelProfile.AQUAPURA)
+    status = adapter.decode_status(decode_its_status(bytes(body)))
+    assert adapter.climate_temp_bounds(status, None) == (20.0, 75.0)
+
+    plan = adapter.plan_write(
+        SetTargetTemperatureCommand(50),
+        WriteContext(status=status),
+    )
+    frame_hex = plan.resolve(bytes(body))
+    frame = bytes.fromhex(frame_hex)
+    assert len(frame) == 62
+    assert frame[12] == 0x02  # DHW preserved, NOT corrupted to Cool (0x03)
+    assert frame[13] == 50 + 35  # 50 °C accepted within live 20–75 °C bounds
+    assert frame[14] == 0x28  # ptcTemp from body[18], NOT t5sMin (0x37)
+    assert frame[15] == 0x3A  # trValue from body[19], NOT t5sDef (0x5a)
+    assert frame[16] == 0x37  # sterilizeHour from body[20]
+    assert frame[17] == 0x00  # sterilizeMinute from body[21]
+    assert frame[18] == 0x26  # sterilizeTs from body[22]
+    assert frame[19] == 0x37  # sterilizeCycle from body[23]
+    assert frame[20:25] == bytes([0x34, 0x25, 0x34, 0x2a, 0x01])  # vacation dates/mode
+    assert frame[27] == 0x90  # enable flags from body[24] preserved, NOT zeroed
+    assert frame[28] == 0x3A  # heatPumpWorkTempLimit from body[25]
+    assert frame[61] == (~sum(frame[1:61]) + 1) & 0xFF
+
+    # Out-of-range temperature rejected against live bounds (20-75 °C).
+    with pytest.raises(ValueError, match="20-75C"):
+        encode_aquapura_set(bytes(body), temperature=80)
+
+    # Auto mode (5) refused when no explicit mode is requested.
+    auto_body = bytearray(body)
+    auto_body[2] = 5
+    with pytest.raises(ApiError, match="Auto mode"):
+        encode_aquapura_set(bytes(auto_body), temperature=50)
+
+
 # ---------------------------------------------------------------------------
 # KJRH-120L decode (sn8 17100003, issues #21 / #5)
 # ---------------------------------------------------------------------------
