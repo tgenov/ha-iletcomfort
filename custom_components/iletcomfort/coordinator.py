@@ -208,6 +208,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         )
         # entity_capabilities cache: (data, sn8, view context, result).
         self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
+        # In-memory redacted diagnostic probe captures (#377); cleared on reload.
+        self.probe_captures: dict[str, Any] = {}
         # Centralized runtime probe / capability state (#171), and the runner
         # of the dialect's optional subtype probes (#348).
         self.capabilities = DeviceCapabilities()
