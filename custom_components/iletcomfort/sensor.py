@@ -262,7 +262,8 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         entity_registry_enabled_default=False,
         value_fn=lambda state: state.compressor_target_frequency,
     ),
-    # A run timer of unknown reset behaviour: MEASUREMENT, not TOTAL_INCREASING.
+    # Per-cycle run timer (confirmed to reset to 0 min when compressor stops,
+    # #341): MEASUREMENT, not TOTAL_INCREASING.
     ILetComfortSensorDescription(
         key="comp_run_time",
         name="Compressor Run Time",
