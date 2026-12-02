@@ -181,6 +181,12 @@ user to do hard work — re-read the whole thread and check the new signal again
   between frames was 62.5 min. Two frames 3 s apart (14:01:05 and 14:01:08) had the same counters,
   t4 and flags, but are not duplicates: they differ at `body[156]`. That byte is not decoded. It
   changes in almost every frame (232–240 on #129); mains voltage is a guess, not confirmed.
+  `0x04` change notifications are **best-effort**: in a 5.5 h #129 log (2026-12-02, v0.46.0, zero
+  MQTT disconnects or errors), the unit/cloud dropped both `0x11 → 0x01` (IBH off) and `0x01 → 0x00`
+  (heating off) for 55 min (15m 22s after polled Zone-1 power went off and house power fell to
+  267 W) until the periodic `12:00:25` push resynced flags to `0x00` (tracked in #385). In the same
+  log, no byte in `0x01` or `0x04` changed during a 6-minute power dip (09:53–09:59, suspected
+  defrost), so neither frame carries a defrost flag on `171H120F`.
   `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
   `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
   `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
@@ -374,6 +380,9 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   also when the unit has a fault. Do not decode `[23]` without a C3 basic match until a capture
   confirms the layout in Auto mode.
 - ATW sets `comp_running=None` (no confirmed running signal in any 0x01 layout; only 0x10 sets it).
+  On #129 (`171H120F`, v0.47.0 `iletcomfort.capture_probe` `mode: pages`, 2026-12-02), all four
+  KJRH-120L2 page queries (`0x2010`, `0x2F10`, `0x2F12`, `0x2F17`) were also rejected with
+  `code=1214`, like `0x10`.
 - `decode_atw_status(body)` implements this. Uncertain HVAC mode/action is left conservative — validate
   on hardware before adding.
 - **Sensor-template variant (#38, Galmet Prima 8GT):** a 75-byte `0x02` response containing only the
