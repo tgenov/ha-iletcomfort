@@ -250,11 +250,31 @@ async def test_coordinator_disables_0x10_after_1214_and_keeps_placeholder_safe(
 
 
 def test_apply_atw_hmi_params_decodes_verified_issue120_run_hours():
+    from custom_components.iletcomfort.api import ITSSensors
+    from custom_components.iletcomfort.protocols.atw import (
+        apply_atw_hmi_sensor_run_hours,
+    )
+
     status = decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     out_status = apply_atw_hmi_params(NORDIS_HMI_PARAMS_0X0A, status)
     assert out_status.comp_total_run_hours == 7311
     # body[2..3] = 0x0022: the 34 min run time on the #120 service menu (#366).
     assert out_status.comp_run_minutes == 34
+    # body[6..7] = fanRunTotalTime0 (7239 h on NØRDIS #120, Lua L4507).
+    assert out_status.fan_total_run_hours == 7239
+
+    out_sensors = apply_atw_hmi_sensor_run_hours(NORDIS_HMI_PARAMS_0X0A, ITSSensors())
+    assert out_sensors.ibh1_total_run_hours == 148
+    assert out_sensors.ibh2_total_run_hours == 32
+    assert out_sensors.tbh_total_run_hours == 0
+
+    # 0xFFFF sentinel is ignored, preserving previous counter.
+    sentinel_body = bytearray(NORDIS_HMI_PARAMS_0X0A)
+    sentinel_body[10:12] = b"\xff\xff"
+    assert (
+        apply_atw_hmi_sensor_run_hours(sentinel_body, out_sensors).ibh1_total_run_hours
+        == 148
+    )
 
 
 def test_apply_atw_hmi_params_skips_counter_sentinels():

@@ -538,7 +538,42 @@ def apply_atw_hmi_params(
     updates["comp_run_minutes"] = (
         comp_run_minutes if live and comp_run_minutes != 0xFFFF else None
     )
+    # fanRunTotalTime0 (T_0000_C3_171H120F_2023062601.lua L4507; 3-unit corpus
+    # verified: NØRDIS 7239h, Airwell 2515h, Galmet 1392h).
+    if len(body) >= 8:
+        fan_total_run_hours = (body[6] << 8) | body[7]
+        if valid_u16_counter(fan_total_run_hours):
+            updates["fan_total_run_hours"] = fan_total_run_hours
     return dataclasses.replace(status, **updates)
+
+
+def apply_atw_hmi_sensor_run_hours(
+    hmi_body: bytes | bytearray,
+    sensors: ITSSensors,
+) -> ITSSensors:
+    """Overlay ATW subtype 0x0A heater lifetime run hours onto ``sensors``.
+
+    Offsets from ``T_0000_C3_171H120F_2023062601.lua`` L4509-4512, corroborated
+    across NØRDIS (#120), Airwell (#139) and Galmet (#118): ``[10..11]`` IBH1,
+    ``[12..13]`` IBH2, ``[14..15]`` TBH, ``[16..17]`` AHS (u16 BE, 0xFFFF sentinel).
+    """
+    body = bytes(hmi_body)
+    if len(body) < ATW_HMI_PARAMS_MIN_LEN or body[0] != ATW_HMI_PARAMS_SUBTYPE:
+        return sensors
+    updates: dict[str, Any] = {}
+    for field, offset in (
+        ("ibh1_total_run_hours", 10),
+        ("ibh2_total_run_hours", 12),
+        ("tbh_total_run_hours", 14),
+        ("ahs_total_run_hours", 16),
+    ):
+        if len(body) > offset + 1:
+            raw = (body[offset] << 8) | body[offset + 1]
+            if raw != 0xFFFF:
+                updates[field] = raw
+    if not updates:
+        return sensors
+    return dataclasses.replace(sensors, **updates)
 
 
 def apply_atw_silent(
@@ -923,6 +958,8 @@ def apply_atw_overlays(
             retained_subtypes and not ctx.regular_polling
         )
         status = apply_atw_hmi_params(hmi_body, status, live=hmi_live)
+        if sensors is not None:
+            sensors = apply_atw_hmi_sensor_run_hours(hmi_body, sensors)
     if status.c3_basic is not None:
         silent_body = raw_frames.get(ATW_SILENT_SUBTYPE)
         if silent_body is not None:
