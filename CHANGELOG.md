@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.47.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.47.0...v0.47.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **aquapura:** fix 51-byte status and sensor offsets from official 171000AU Lua spec ([#389](https://github.com/tgenov/ha-iletcomfort/issues/389)) ([735bf25](https://github.com/tgenov/ha-iletcomfort/commit/735bf2592ea964a25042338c0fa0be8f0c7297fd))
+* **aquapura:** preserve echo bytes, enable flags, DHW mode, and live bounds on SET writes ([#390](https://github.com/tgenov/ha-iletcomfort/issues/390)) ([c5099d7](https://github.com/tgenov/ha-iletcomfort/commit/c5099d78d586fe59f4ec14b5985cc92585cb19e9))
+* **atw:** decode signed tank_actual_temp with 0xFF sentinel and support Auto mode in C3 basic ([#387](https://github.com/tgenov/ha-iletcomfort/issues/387)) ([29b3706](https://github.com/tgenov/ha-iletcomfort/commit/29b3706d185806bb06f269a043538c45a9bb20ac))
+* **kjrh120l:** fix cool-mode curve field, accept Silent level_3, and strict dhw_power decode ([#388](https://github.com/tgenov/ha-iletcomfort/issues/388)) ([cc7b97c](https://github.com/tgenov/ha-iletcomfort/commit/cc7b97cd8e00b1a3f1619befa3e4c81beb3071bf))
+
 ## [0.47.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.46.0...v0.47.0) (2026-12-02)
 
 
