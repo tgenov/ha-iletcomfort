@@ -220,13 +220,53 @@ def test_silent_and_eco_bits_in_status_byte3():
         b"",
         b"\x01" * 10,
         bytes([0x02]) + bytes(30),
-        # Auto (1) and unknown modes are not decoded.
-        bytes([0x01, 0, 0, 0, 1]) + bytes(20),
+        # Unknown modes (0, 7) are not decoded; Auto (1), Cool (2), Heat (3) are.
+        bytes([0x01, 0, 0, 0, 0]) + bytes(20),
         bytes([0x01, 0, 0, 0, 7]) + bytes(20),
     ],
 )
 def test_decode_rejects_non_basic_frames(body):
     assert decode_c3_basic(body) is None
+
+
+def test_decode_auto_mode_and_refuses_zone_writes():
+    """Auto mode (body[4]==1) decodes C3 basic status while refusing zone writes."""
+    body = bytearray(_body(ROTENSO_BASELINE))
+    body[1] |= 0x01  # zone1_power ON
+    body[4] = 1  # Auto
+    body[5] = C3_MODE_COOL  # runmode_under_auto = Cool
+    body[23] = 0x45  # error code preserved in Auto mode
+
+    basic = decode_c3_basic(body)
+    assert basic is not None
+    assert basic.mode == 1
+    assert basic.error_code == 0x45
+
+    status = decode_atw_status(body)
+    assert status.c3_basic is not None
+    assert status.error_code == 0x45
+    assert status.mode == STATUS_MODE_COOL
+    assert status.mode_name == "Cool"
+
+    with pytest.raises(UnsupportedC3Write):
+        apply_basic_changes(basic, zone1_water_target=40)
+
+
+def test_decode_signed_dhw_tank_temp_and_fault_sentinel():
+    """body[22] is signed int8 with 0xFF as sensor fault sentinel (Lua L273)."""
+    fault_body = bytearray(_body(ROTENSO_BASELINE))
+    fault_body[22] = 0xFF
+    fault_basic = decode_c3_basic(fault_body)
+    assert fault_basic is not None
+    assert fault_basic.dhw_tank_temp is None
+    fault_status = decode_atw_status(fault_body)
+    assert fault_status.box_bottom_temp is None
+
+    neg_body = bytearray(_body(ROTENSO_BASELINE))
+    neg_body[22] = 0xF1  # -15 °C
+    neg_basic = decode_c3_basic(neg_body)
+    assert neg_basic is not None
+    assert neg_basic.dhw_tank_temp == -15
 
 
 # ---------------------------------------------------------------------------
