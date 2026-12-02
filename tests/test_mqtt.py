@@ -1006,7 +1006,6 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     coord = _atw_phone_app_coordinator(hass)
     coord.data = _polled_atw_snapshot()
     before_status = coord.data.status
-    before_sensors = coord.data.sensors
     before_flat = flatten_status(before_status)
     for field in _RETAINED_STATUS_FIELDS + _INSTANT_0X10_STATUS_FIELDS:
         assert before_flat[field] is not None, field
@@ -1021,8 +1020,9 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     assert after.status.atw.silent_mode is True
     assert after.status.atw.silent_level == 1
     assert after.status.atw.silent_super_selected is False
+    # Live 0x10 sensor fields from the setup poll go unknown on push (#372).
     for field in _OVERLAY_SENSOR_FIELDS:
-        assert getattr(after.sensors, field) == getattr(before_sensors, field), field
+        assert getattr(after.sensors, field) is None, field
     assert after.has_atw_0x10 is True
 
     coord._cancel_push_status_watchdog()

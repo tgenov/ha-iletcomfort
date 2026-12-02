@@ -327,15 +327,26 @@ def test_phone_app_setup_poll_publishes_the_live_values() -> None:
 
 
 def test_phone_app_energy_push_does_not_republish_setup_live_values() -> None:
-    """A 0x04 push rebuilds on the cached snapshot: no stale live value (P2)."""
+    """A 0x04 push rebuilds on the cached snapshot: no stale live value (P2, #372)."""
     from datetime import timedelta
 
     sm, setup, at = _phone_app_setup()
+    # Setup poll populates live 0x10 telemetry.
+    assert setup.compressor_frequency == 31
+    assert setup.compressor_running is True
+    assert setup.exv_opening == 96
+    assert setup.high_pressure == 2320
+    assert setup.water_flow_m3h == 0.72
+    assert setup.water_inlet_temp == 34.0
+    assert setup.water_outlet_temp == 38.0
+    assert setup.dc_current == 4
+
     body = bytearray(11)
     body[0] = 0x04
     body[1] = 0x01
     body[2:6] = (730).to_bytes(4, "big")
     body[6:10] = (3100).to_bytes(4, "big")
+    body[10] = 0xFE  # -2 C fresh outdoor temp from 0x04
     transition = sm.on_push_energy(
         bytes(body),
         sn8=ATW_SN8,
@@ -347,11 +358,24 @@ def test_phone_app_energy_push_does_not_republish_setup_live_values() -> None:
     assert pushed is not None
     for key in NEW_KEYS:
         assert _BY_KEY[key].value_fn(pushed) is None, key
+    # All other 0x10 live fields also go unknown (#372).
+    assert pushed.compressor_frequency is None
+    assert pushed.compressor_running is None
+    assert pushed.exv_opening is None
+    assert pushed.high_pressure is None
+    assert pushed.water_flow_m3h is None
+    assert pushed.water_inlet_temp is None
+    assert pushed.water_outlet_temp is None
+    assert pushed.condenser_temp is None
+    assert pushed.dc_current is None
+    assert pushed.dc_bus_voltage is None
+    # Fresh 0x04 outdoor temp still applies.
+    assert pushed.outdoor_temp == -2.0
     # The cumulative run-hours counter is kept.
     assert _BY_KEY["comp_run_hours"].value_fn(pushed) == 639
 
 
-def test_phone_app_status_push_does_not_keep_the_setup_suction_temp() -> None:
+def test_phone_app_status_push_does_not_keep_setup_0x10_live_values() -> None:
     from datetime import timedelta
 
     sm, setup, at = _phone_app_setup()
@@ -367,6 +391,15 @@ def test_phone_app_status_push_does_not_keep_the_setup_suction_temp() -> None:
     assert pushed is not None
     for key in NEW_KEYS:
         assert _BY_KEY[key].value_fn(pushed) is None, key
+    assert pushed.compressor_frequency is None
+    assert pushed.compressor_running is None
+    assert pushed.exv_opening is None
+    assert pushed.high_pressure is None
+    assert pushed.water_flow_m3h is None
+    assert pushed.water_inlet_temp is None
+    assert pushed.water_outlet_temp is None
+    assert pushed.outdoor_temp is None
+    assert pushed.dc_current is None
 
 
 def test_capacity_sentinel_is_unknown() -> None:
