@@ -206,7 +206,7 @@ def test_status_decode_zone1_off() -> None:
 
 @pytest.mark.parametrize(
     ("run_mode", "mode", "name"),
-    [(3, 1, "Heat"), (2, 2, "Cool"), (1, 3, "Auto")],
+    [(3, 1, "Heat"), (2, 2, "Cool"), (5, 3, "Auto")],
 )
 def test_status_decode_run_modes(run_mode: int, mode: int, name: str) -> None:
     config = bytearray(CONFIG)
@@ -864,3 +864,39 @@ def test_paired_capture_zone1_off_while_the_compressor_runs_down() -> None:
     assert view.hvac_mode == "off"
     assert view.target_temperature == 64.0
     assert view.read_only_reason is None
+
+
+def test_lua_audit_auto_mode_5_and_sentinels() -> None:
+    """Verify IduMode Auto=5, 0x7FFF temp limit sentinel, and 0xFF u8 sentinel."""
+    from custom_components.iletcomfort.protocols.kjrh120l2 import (
+        apply_kjrh120l2_telemetry,
+    )
+    # Auto mode is 5 (IduMode), not 1 (wind).
+    auto_cfg = bytearray(CONFIG)
+    auto_cfg[13] = 5
+    auto_status = decode_kjrh120l2_status(bytes(auto_cfg), ENERGY)
+    assert auto_status.mode == 3
+    assert auto_status.mode_name == "Auto"
+
+    # Unused temp limit (0x7FFF) decodes as None, not 3276.7 C.
+    unused_limit = bytearray(CONFIG)
+    unused_limit[43:45] = b"\x7f\xff"  # zone1_heat_max
+    unused_status = decode_kjrh120l2_status(bytes(unused_limit), ENERGY)
+    assert unused_status.kjrh120l2 is not None
+    assert unused_status.kjrh120l2.zone1_heat_max is None
+
+    # U8 invalid sentinel (0xFF) decodes as None for power, dhw_capable, and comp_frq.
+    inv_cfg = bytearray(CONFIG)
+    inv_cfg[10] = 0xFF  # zone1_power
+    inv_cfg[30] = 0xFF  # dhw_capable
+    inv_status = decode_kjrh120l2_status(bytes(inv_cfg), ENERGY)
+    assert inv_status.kjrh120l2 is not None
+    assert inv_status.kjrh120l2.zone1_power is None
+    assert inv_status.kjrh120l2.dhw_capable is None
+
+    inv_telem = bytearray(TELEMETRY)
+    inv_telem[10] = 0xFF  # comp_frq
+    sensors = decode_kjrh120l2_sensors(bytes(inv_telem))
+    overlaid = apply_kjrh120l2_telemetry(inv_status, sensors)
+    assert overlaid.comp_frq is None
+    assert overlaid.comp_running is None
