@@ -102,8 +102,12 @@ KJRH120L2_ROOM_MIN_INDEX = 61
 KJRH120L2_DHW_MAX_INDEX = 63
 KJRH120L2_DHW_MIN_INDEX = 65
 
+# Page 0x2010 fault code (offset 69 + 10-byte header = body[79], u8; Lua L497).
+KJRH120L2_ERROR_CODE_INDEX = 79
+
 # Page 0x2F10 (telemetry), reply body offsets.
 KJRH120L2_COMP_FRQ_INDEX = 10  # u8 Hz
+KJRH120L2_FAN_SPEED_INDEX = 11  # u16 RPM (Lua L1054)
 KJRH120L2_T3_INDEX = 13  # i16 x10
 KJRH120L2_T4_INDEX = 15  # i16 x10
 KJRH120L2_WATER_INLET_INDEX = 19  # i16 x10
@@ -111,7 +115,10 @@ KJRH120L2_WATER_OUTLET_INDEX = 21  # i16 x10
 KJRH120L2_ODU_CURRENT_INDEX = 23  # u16 A
 KJRH120L2_ODU_VOLTAGE_INDEX = 25  # u16 V
 KJRH120L2_PRESSURE_H_INDEX = 39  # u16 x10 = kPa
+KJRH120L2_PRESSURE_L_INDEX = 41  # u16 x10 = kPa (Lua L1095)
+KJRH120L2_COMP_TARGET_FRQ_INDEX = 45  # u8 Hz (Lua L1106)
 KJRH120L2_WATER_FLOW_INDEX = 52  # u16, /100 = m3/h
+KJRH120L2_UNIT_CAPACITY_INDEX = 54  # u16, /100 = kW (Lua L1120)
 KJRH120L2_COMP_HOURS_INDEX = 88  # u32 h
 KJRH120L2_EXV_INDEX = 127  # u16 steps
 KJRH120L2_DC_VOLTAGE_INDEX = 141  # u16 V
@@ -346,8 +353,8 @@ def decode_kjrh120l2_status(
         energy = b""
     status = ITSStatus()
     status.raw_body = bytes(config)
-    # No page field is mapped to a fault code: unknown, not 0 (#319).
-    status.error_code = None
+    # Fault code at page 0x2010 body[79] (u8, 0xFF -> None; Lua L497).
+    status.error_code = _u8(config, KJRH120L2_ERROR_CODE_INDEX)
     # Page 0x2010 has no compressor or backup-heater signal: unknown, not off.
     # The 0x2F10 overlay sets the compressor state (``apply_overlays``).
     status.comp_running = None
@@ -433,11 +440,17 @@ def apply_kjrh120l2_telemetry(
     body = sensors.raw_body
     comp_frq = _u8(body, KJRH120L2_COMP_FRQ_INDEX)
     pressure = _u16(body, KJRH120L2_PRESSURE_H_INDEX)
+    pressure_l = _u16(body, KJRH120L2_PRESSURE_L_INDEX)
+    capacity = _u16(body, KJRH120L2_UNIT_CAPACITY_INDEX)
     return dataclasses.replace(
         status,
         comp_frq=comp_frq,
         comp_running=None if comp_frq is None else comp_frq > 0,
+        fan_speed_rpm=_u16(body, KJRH120L2_FAN_SPEED_INDEX),
         pressure_h=None if pressure is None else pressure * 10,
+        pressure_l=None if pressure_l is None else pressure_l * 10,
+        comp_target_frq=_u8(body, KJRH120L2_COMP_TARGET_FRQ_INDEX),
+        unit_capacity_kw=None if capacity is None else capacity / 100,
         comp_total_run_hours=_counter(body, KJRH120L2_COMP_HOURS_INDEX),
         exv_drg=_u16(body, KJRH120L2_EXV_INDEX),
     )
