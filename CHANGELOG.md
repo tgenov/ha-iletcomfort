@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.50.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.49.0...v0.50.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* enable the energy history import ([#280](https://github.com/tgenov/ha-iletcomfort/issues/280)) (#296)
+
+### Features
+
+* enable the energy history import ([#280](https://github.com/tgenov/ha-iletcomfort/issues/280)) ([#296](https://github.com/tgenov/ha-iletcomfort/issues/296)) ([b97274d](https://github.com/tgenov/ha-iletcomfort/commit/b97274db997b8f72726c55a5458ec0894bbdb5a4))
+
 ## [0.49.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.48.0...v0.49.0) (2026-12-02)
 
 
