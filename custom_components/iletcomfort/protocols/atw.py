@@ -457,11 +457,14 @@ def apply_atw_unit_params(
         return status, sensors
 
     comp_frq = body[1]
+    raw_pressure_l = (body[45] << 8) | body[46]
     status_updates: dict[str, Any] = {
         "comp_frq": comp_frq,
         "comp_running": comp_frq > 0,
+        "pump_outdoor": bool(body[33] & 0x40),  # fgPumpOOn (Lua L4664)
         "exv_drg": (body[20] << 8) | body[21],
         "pressure_h": (body[43] << 8) | body[44],
+        "pressure_l": None if raw_pressure_l == 0xFFFF else raw_pressure_l,
         # Matched to the wired controller in two paired captures (#341, #366)
         # and, for [3], [17] and [49], to a Sinum RS-485 reference (#118).
         # midea-local reads the fan at [4] and the capacity as one byte at
@@ -661,14 +664,25 @@ def apply_atw_energy_notify(
     )
 
     outdoor = _atw_unit_s8(body[10])
-    if apply_outdoor and sensors is not None and outdoor is not None:
-        sensors = dataclasses.replace(sensors, t4_temp=outdoor)
+    sensor_updates: dict[str, Any] = {}
+    if apply_outdoor and sensors is not None:
+        if outdoor is not None:
+            sensor_updates["t4_temp"] = outdoor
+        # body[156] = voltage0 (T_0000_C3_171H120F_2023062601.lua L4363;
+        # observed 232-240 V on #129 Hyundai HPSI-Split).
+        if len(body) > _ENERGY_VOLTAGE_INDEX:
+            voltage = body[_ENERGY_VOLTAGE_INDEX]
+            if 0 < voltage < 0xFF:
+                sensor_updates["odu_voltage"] = voltage
+    if sensor_updates and sensors is not None:
+        sensors = dataclasses.replace(sensors, **sensor_updates)
 
     return status, sensors
 
 
 _ENERGY_COUNTER_SLICES = (slice(2, 6), slice(6, 10))
 _ENERGY_OUTDOOR_INDEX = 10
+_ENERGY_VOLTAGE_INDEX = 156
 
 
 def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
@@ -699,6 +713,12 @@ def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
             merged[counter] = previous[counter]
     if _atw_unit_s8(new[_ENERGY_OUTDOOR_INDEX]) is None:
         merged[_ENERGY_OUTDOOR_INDEX] = previous[_ENERGY_OUTDOOR_INDEX]
+    if (
+        len(new) > _ENERGY_VOLTAGE_INDEX
+        and len(previous) > _ENERGY_VOLTAGE_INDEX
+        and new[_ENERGY_VOLTAGE_INDEX] in (0, 0xFF)
+    ):
+        merged[_ENERGY_VOLTAGE_INDEX] = previous[_ENERGY_VOLTAGE_INDEX]
     return bytes(merged)
 
 
@@ -799,6 +819,7 @@ _ATW_UNIT_LIVE_STATUS_FIELDS = (
     "comp_running",
     "exv_drg",
     "pressure_h",
+    "pressure_l",
     "fan_speed_rpm",
     "comp_current",
     "comp_target_frq",

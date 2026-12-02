@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.48.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.47.1...v0.48.0) (2026-12-02)
+
+
+### Features
+
+* **aquapura:** decode outdoor fan speed and compressor run time from 0x01 body[32..35] ([#397](https://github.com/tgenov/ha-iletcomfort/issues/397)) ([aed10f3](https://github.com/tgenov/ha-iletcomfort/commit/aed10f3d302a8ab0dffac0feec8e3b1d7f19ec44))
+* **atw:** decode 0x0A fan and heater lifetime run hours ([#392](https://github.com/tgenov/ha-iletcomfort/issues/392)) ([c8507cf](https://github.com/tgenov/ha-iletcomfort/commit/c8507cfdb100b153bf0d63a15a6a12d544626d36))
+* **kjrh120l:** decode DHW tank temperature from 0x01 body[49] gated on dhw_enable ([#131](https://github.com/tgenov/ha-iletcomfort/issues/131)) ([#394](https://github.com/tgenov/ha-iletcomfort/issues/394)) ([dd80aa6](https://github.com/tgenov/ha-iletcomfort/commit/dd80aa63278adcd9aae697117352826b7e7b04ff))
+* **kjrh120l:** decode live DHW setpoint bounds from 0x01 body[47..48] ([#396](https://github.com/tgenov/ha-iletcomfort/issues/396)) ([340696e](https://github.com/tgenov/ha-iletcomfort/commit/340696eac9c3c8bed44676e10a1d33f9c209ee17))
+
+
+### Bug Fixes
+
+* **kjrh120l2:** align Auto mode, 0xFF sentinel, and 0x2010 limits with Lua spec ([#395](https://github.com/tgenov/ha-iletcomfort/issues/395)) ([daa99a1](https://github.com/tgenov/ha-iletcomfort/commit/daa99a185f18eb7b449f0555e35ae83c3782b353))
+* **standard:** apply 51-byte 0x01/0x02 Lua layout offsets to STANDARD dialect ([#398](https://github.com/tgenov/ha-iletcomfort/issues/398)) ([248557e](https://github.com/tgenov/ha-iletcomfort/commit/248557e24327b759c8748133b90b103bf6c7fef6))
+
 ## [0.47.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.47.0...v0.47.1) (2026-12-02)
 
 

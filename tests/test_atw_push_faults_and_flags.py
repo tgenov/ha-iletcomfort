@@ -140,6 +140,21 @@ def test_0x04_heating_with_ibh_sets_ibh_running() -> None:
     assert state.status.atw.tbh_running is False
 
 
+def test_0x04_voltage0_decodes_body_156_and_skips_sentinels() -> None:
+    """0x04 body[156] = voltage0 (T_0000_C3_171H120F.lua L4363; 232-240 V on #129)."""
+    frame = bytearray(160)
+    frame[: len(ENERGY_HEAT_IBH)] = ENERGY_HEAT_IBH
+    frame[156] = 236
+    state = _atw_state(energy=bytes(frame))
+    assert state.odu_voltage == 236
+
+    for sentinel in (0, 0xFF):
+        bad = bytearray(frame)
+        bad[156] = sentinel
+        bad_state = _atw_state(energy=bytes(bad))
+        assert bad_state.odu_voltage is None
+
+
 def test_0x04_dhw_and_dhw_with_ibh() -> None:
     dhw = _atw_state(energy=ENERGY_DHW)
     assert dhw.dhw_active is True
