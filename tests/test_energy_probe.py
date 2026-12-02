@@ -331,7 +331,7 @@ def test_headers_match_the_integration_v1_static_values(monkeypatch) -> None:
     monkeypatch.setattr(requests.Session, "post", fake_post)
     client = energy_probe.DollinCloudClient(api_base="https://x.invalid", access_token="TOK")
     client._v1_request("/p", {}, include_access_token=True)
-    request = energy_probe.EndpointRequest("x", "/p", {})
+    request = energy_probe.EndpointRequest(energy_probe._energy.EnergyQuery.energy_latest("SN"))
     with requests.Session() as http:
         energy_probe.post_endpoint(http, "https://x.invalid", request, "TOK", timeout=5)
 
@@ -341,6 +341,80 @@ def test_headers_match_the_integration_v1_static_values(monkeypatch) -> None:
     for name in set(ours) - dynamic:
         assert ours[name] == theirs[name], name
     assert ours["user-agent"] == energy_probe._cloud.APP_USER_AGENT
+
+
+def test_probe_loads_energy_cloud_with_the_shared_cloud_module() -> None:
+    energy = energy_probe._energy
+
+    assert energy is sys.modules[f"{energy_probe._SHIM}.energy_cloud"]
+    assert energy.cloud is energy_probe._cloud
+    assert energy_probe.ENERGY_HOSTS is energy.ENERGY_HOSTS
+    assert energy_probe.build_headers is energy.build_headers
+
+
+def test_requests_and_headers_come_from_energy_cloud(tmp_path, cloud, monkeypatch) -> None:
+    energy = energy_probe._energy
+    built: list[tuple[str, str]] = []
+    signed: list[tuple[str, str, dict[str, str]]] = []
+    real_build_request = energy.build_request
+    real_build_headers = energy.build_headers
+
+    def spy_request(query):
+        path, body_text = real_build_request(query)
+        built.append((path, body_text))
+        return path, body_text
+
+    def spy_headers(body_text, token, **kwargs):
+        headers = real_build_headers(body_text, token, **kwargs)
+        signed.append((body_text, token, headers))
+        return headers
+
+    monkeypatch.setattr(energy, "build_request", spy_request)
+    monkeypatch.setattr(energy, "build_headers", spy_headers)
+
+    assert _run(tmp_path) == 0
+
+    calls = _energy_calls(cloud)
+    assert len(calls) == len(built) == len(signed) == 12
+    for (url, kwargs), (path, body_text), (signed_body, token, headers) in zip(
+        calls, built, signed, strict=True,
+    ):
+        assert url.endswith(path)
+        assert kwargs["data"] == body_text.encode("utf-8")
+        assert signed_body == body_text
+        assert token == TOKEN
+        assert kwargs["headers"] is headers
+    paths = [path for path, _body in built[:6]]
+    assert paths == [
+        energy.EnergyEndpoint.ENERGY_LATEST.path,
+        energy.EnergyEndpoint.TOTAL_DETAIL.path,
+        energy.EnergyEndpoint.SUMMARY_DETAIL.path,
+        energy.EnergyEndpoint.HOUR_INFO_LIST.path,
+        energy.EnergyEndpoint.ALL_INFO_LIST.path,
+        energy.EnergyEndpoint.START_DATE_FOR_SN.path,
+    ]
+
+
+def test_region_hosts_come_from_energy_cloud() -> None:
+    energy = energy_probe._energy
+    for region in energy.ENERGY_HOSTS:
+        args = energy_probe.build_parser().parse_args(["--region", region])
+        assert energy_probe.energy_hosts(args) == list(energy.energy_hosts(region))
+
+
+def test_blank_serial_is_skipped_and_the_run_goes_on(tmp_path, cloud, capsys) -> None:
+    """energy_cloud.EnergyQuery refuses a blank serial; the probe skips it first."""
+    cloud["appliances"] = [
+        _appliance("   ", APPLIANCE_CODE_2),
+        _appliance(SERIAL_1, APPLIANCE_CODE_1),
+    ]
+
+    assert _run(tmp_path) == 0
+
+    out = capsys.readouterr().out
+    assert "skipped: the appliance has no serial" in out
+    serials = {json.loads(k["data"])["sn"] for _, k in _energy_calls(cloud)}
+    assert serials == {SERIAL_1}
 
 
 def test_sent_body_is_the_signed_bytes_with_the_app_key(tmp_path, cloud) -> None:
@@ -2083,3 +2157,64 @@ def test_a_crash_in_one_type_does_not_stop_the_other_types(monkeypatch) -> None:
 
     assert "electricity dhw: unknown (check failed: OverflowError)" in lines
     assert "electricity heat: equal: yes" in lines
+
+
+def test_extract_hourly_temperatures_reads_only_temperature_unit_series() -> None:
+    day = date(2026, 7, 15)
+    data = _hour_data(day)
+    # Replace the hidden outdoor temp series with a realistic diurnal curve.
+    data[HIDDEN_KEY] = [
+        {"statisticalTime": _stamp(day, h), "value": f"{14.0 + (h if h <= 15 else 30 - h):.1f}", "unit": "℃"}
+        for h in range(24)
+    ]
+    temps = energy_probe.extract_hourly_temperatures(data)
+    assert len(temps) == 24
+    assert temps[0] == 14.0
+    assert temps[15] == 29.0
+    # Ignores non-temperature series (e.g. kWh) and out-of-range values.
+    no_temp = {k: v for k, v in data.items() if k != HIDDEN_KEY}
+    assert energy_probe.extract_hourly_temperatures(no_temp) == {}
+    data[HIDDEN_KEY][0]["value"] = "999.0"
+    assert 0 not in energy_probe.extract_hourly_temperatures(data)
+
+
+def test_summarize_temp_profile_formats_days_and_mean_curve() -> None:
+    d1, d2 = date(2026, 7, 15), date(2026, 7, 16)
+    h1 = {
+        "t4DTOS": [
+            {"statisticalTime": _stamp(d1, 4), "value": "12.0", "unit": "℃"},
+            {"statisticalTime": _stamp(d1, 15), "value": "26.0", "unit": "℃"},
+        ]
+    }
+    h2 = {
+        "t4DTOS": [
+            {"statisticalTime": _stamp(d2, 4), "value": "14.0", "unit": "℃"},
+            {"statisticalTime": _stamp(d2, 15), "value": "28.0", "unit": "℃"},
+        ]
+    }
+    lines = energy_probe.summarize_temp_profile([(d1, h1), (d2, h2), (date(2026, 7, 17), None)])
+    assert lines[0] == "2026-07-15 (2 pts, min 12.0@04:00, max 26.0@15:00): 04=12.0 15=26.0"
+    assert lines[1] == "2026-07-16 (2 pts, min 14.0@04:00, max 28.0@15:00): 04=14.0 15=28.0"
+    assert lines[2] == "2026-07-17: no temperature series"
+    assert lines[3] == "mean by hour (trough 13.0@04:00, peak 27.0@15:00): 04=13.0 15=27.0"
+
+
+def test_temp_days_cli_validation_and_run(tmp_path, cloud, capsys) -> None:
+    with pytest.raises(SystemExit):
+        energy_probe._parse_args(["--temp-days", "15"], TODAY)
+    with pytest.raises(SystemExit):
+        energy_probe._parse_args(["--temp-days", "-1"], TODAY)
+
+    token_file = tmp_path / "tok.json"
+    rc = energy_probe.main(
+        ["--host", "https://eu.ibuildinghvac.com", "--day", "2026-07-15", "--temp-days", "2", "--token-file", str(token_file)],
+        env=_env(),
+        today=TODAY,
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "temperature profile (2 days from 2026-07-15):" in out
+    assert "2026-07-15" in out
+    assert "2026-07-16" in out
+    assert PLANTED_USER not in out
+    assert SERIAL_1 not in out

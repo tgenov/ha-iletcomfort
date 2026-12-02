@@ -27,8 +27,9 @@ For write group `00`, field N lands at `body[8+N]`. The frames are in `KJRH120L_
 | 14 | 48 | 48 | room setpoint | byte / 2 gives degrees C, 24 in both. Field `0x06`, not exercised |
 | 15 | 40 | 35 | DHW setpoint, degrees C | write field `0x07` |
 | 30 | 1 | 0 | `time_set_state` | weekly timer master |
-| 37 | 75 | 75 | `zone1_heat_max_set_temp` | limit |
-| 38 | 35 | 35 | `zone1_heat_min_set_temp` | limit |
+| 34 | 1 | 1 | `zone1_terminal_type` | 1 radiator, 2 floor heating. See "Zone 1 terminal type" below |
+| 37 | 75 | 75 | `zone1_heat_max_set_temp` | limit. The unit changes it when the terminal type changes |
+| 38 | 35 | 35 | `zone1_heat_min_set_temp` | limit. The unit changes it when the terminal type changes |
 | 39 | 25 | 25 | `zone1_cool_max_set_temp` | limit |
 | 40 | 5 | 5 | `zone1_cool_min_set_temp` | limit |
 | 41 | 55 | 55 | `zone2_heat_max_set_temp` | limit |
@@ -97,10 +98,44 @@ bytes, not from `fullQuery`.
 Bytes that differ between A and B: `body[8]`, `body[9]`, `body[12]`, `body[15]`, `body[30]`,
 `body[49]`, `body[57]` and the clock bytes `body[86]` to `body[88]`.
 
-Other boolean state flags sit around `body[21]`, `body[31]`, `body[34]` and `body[35]`. They did not
-change between A and B. In #142 (Inventor MX290-10S), enabling Silent Level 2 flipped both `body[21]`
-and `body[31]` from `0x00` to `0x01` (with `body[53]` changing `0x06 → 0x09`), making them candidates
-for silent/super-silent state; they are not decoded yet.
+`body[21]` is `silence_set_state` and `body[31]` is `silence_on_state`, confirmed by the 2026-12-01
+capture (see `KJRH120L_CONTROL_PROTOCOL.md`). `body[53]` is the Zone 1 weather curve type, confirmed
+in the same capture. In #142 (Inventor MX290-10S), enabling Silent Level 2 flipped both `body[21]` and
+`body[31]` from `0x00` to `0x01`, which agrees. `body[53]` changed `0x06 → 0x09` in that report too.
+That was most likely a curve type change, not part of Silent.
+
+### Zone 1 terminal type
+
+`body[34]` is `zone1_terminal_type`: 1 is `radiatior` (the vendor's spelling), 2 is `floor_heat`. On
+2026-12-01 the owner of the unit above changed the Zone 1 terminal from radiator to floor heating
+(FLH) in the unit's settings. Two subtype 0x01 reads on that day, one before and one after, differ in
+these bytes, clock bytes left out:
+
+| byte | before | after | `fullQuery` after |
+|---|---|---|---|
+| `body[34]` | 1 | 2 | `zone1_terminal_type` floor_heat (was radiatior in snapshot A) |
+| `body[37]` | 75 | 55 | `zone1_heat_max_set_temp` 55 |
+| `body[38]` | 35 | 25 | `zone1_heat_min_set_temp` 25 |
+| `body[12]` | 35 | 30 | `zone1_temp_set` 30 |
+| `body[53]` | 6 | 2 | `zone1_curve_type` 2 |
+| `body[8]`, `body[9]`, `body[10]` | 1 | 0 | `zone1_power_state` off. Zone 2 and DHW power are not in the report |
+| `body[49]`, `body[57]` | 244, 191 | 243, 193 | temperatures |
+
+The unit moved the Zone 1 heat limits, the setpoint and the curve type by itself. Nobody wrote them.
+The new setpoint is not a clamp: the old setpoint, 35, is in the new 25 to 55 range, but the unit
+set 30.
+The three power bytes also read 0 after the change. Whether the terminal change switched them off or
+the owner did is not established.
+
+Body after the change, 2026-12-01 11:39 pump time:
+
+```
+01,fe,00,00,00,41,00,55,00,00,00,03,1e,1e,30,23,00,00,00,00,00,00,01,01,01,00,00,00,00,00,00,00,00,00,02,02,02,37,19,19,05,37,19,19,05,3c,22,46,14,f3,00,01,01,02,03,01,01,c1,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,01,0b,27,00,00,00,00,ff
+```
+
+`body[35]` and `body[36]` are 2 in every snapshot of this unit, and `fullQuery` reports
+`zone2_terminal_type` floor_heat in all of them. `body[35]` is a candidate for the Zone 2 terminal
+type by position. It never changed, so it is not decoded. The value for `fan_coil` is not captured.
 
 ## Other subtypes
 

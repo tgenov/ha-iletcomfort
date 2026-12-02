@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 import requests
 
 from .api import (
@@ -29,17 +30,22 @@ from .api import (
     mask_identifier,
 )
 from .c3_basic import C3BasicStatus
-from .capabilities import DeviceCapabilities, ProbeState
+from .capabilities import DeviceCapabilities
+from .cloud import call_with_stale_retry
 from .commands import HeatPumpCommand
+from . import const
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_C3_BASIC_CONTROL,
+    CONF_COUNTER_SOURCE,
     CONF_ENABLE_MQTT_PUSH,
+    CONF_HA_PRIMARY_PUSH,
     CONF_KJRH120L_ZONE1_CAPABLE,
     CONF_OPERATION_MODE,
     CONF_REGION,
     DEFAULT_C3_BASIC_CONTROL,
     DEFAULT_ENABLE_MQTT_PUSH,
+    DEFAULT_HA_PRIMARY_PUSH,
     DEFAULT_OPERATION_MODE,
     DEFAULT_REGION,
     DEFAULT_SCAN_INTERVAL,
@@ -54,17 +60,18 @@ from .health import (
     AcquisitionHealthStateMachine,
     AcquisitionTransition,
     HealthSnapshot,
+    MergeSnapshot,
 )
-from .mqtt import ILetComfortPushClient
-from .protocols.atw import (
-    ATW_ECO_SUBTYPE,
-    ATW_HMI_PARAMS_SUBTYPE,
-    ATW_SILENT_SUBTYPE,
-    ATW_UNIT_PARAMS_SUBTYPE,
+from .counter_source import counter_source_record, stored_counter_source
+from .probe_runner import OptionalProbeRunner
+from .push_supervisor import (
+    PRIMARY_PUSH_RETRY_SECONDS as PRIMARY_PUSH_RETRY_SECONDS,
+    PUSH_OUTAGE_GRACE_SECONDS as PUSH_OUTAGE_GRACE_SECONDS,
+    PUSH_START_REPAIR_ID as PUSH_START_REPAIR_ID,
+    PrimaryPushSupervisor,
 )
 from .protocols import (
     ClimateView,
-    OptionalProbe,
     EntityCapabilities,
     HeatPumpState,
     ViewContext,
@@ -139,8 +146,17 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # reloads only when these change, so a data-only update (the KJRH-120L
         # Zone 1 latch) does not reload the entry.
         self.options_snapshot: dict[str, Any] = dict(entry.options)
-        self._push_enabled = operation_mode == OPERATION_MODE_PHONE_APP
-        self._push_client: ILetComfortPushClient | None = None
+        self._phone_app = operation_mode == OPERATION_MODE_PHONE_APP
+        # HA-primary mode can also listen for MQTT push next to polling
+        # (#312). It starts only on a dialect that allows it (see
+        # ``PrimaryPushSupervisor.wanted``); phone app mode always listens.
+        # ``const.PRIMARY_PUSH_AVAILABLE`` is a kill switch: when False, a
+        # stored True counts as off.
+        self._primary_push_requested = (
+            const.PRIMARY_PUSH_AVAILABLE
+            and not self._phone_app
+            and bool(entry.options.get(CONF_HA_PRIMARY_PUSH, DEFAULT_HA_PRIMARY_PUSH))
+        )
         # Cloud metadata for this appliance (applianceType, modelNumber, sn8, …),
         # cached for model selection and diagnostics. Failed/incomplete lookups
         # are retried until the model code is available. See
@@ -161,8 +177,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             reauth_hook=lambda: self._async_login(),
         )
         # Framework-independent acquisition & health state machine (#112).
+        # The 0x04 merge rules run only with push requested (#347).
         self.health_machine = AcquisitionHealthStateMachine(
             operation_mode=operation_mode,
+            primary_push=self._primary_push_requested,
         )
         # Serialises writes for this appliance: a C3 basic SET is built from a
         # fresh status read, so overlapping read/modify/write transactions
@@ -172,14 +190,38 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             entry.options.get(CONF_C3_BASIC_CONTROL, DEFAULT_C3_BASIC_CONTROL)
         )
         self._push_status_watchdog: Callable[[], None] | None = None
-        # Centralized runtime probe / capability state (#171).
+        # The MQTT push client, its retry, Repair, outage grace and link
+        # token (#348). The frame handlers stay here. The supervisor sees this
+        # coordinator only as a ``PushSupervisorHost`` (#358).
+        self.push_supervisor = PrimaryPushSupervisor(
+            self,
+            hass=hass,
+            entry=entry,
+            health_machine=self.health_machine,
+            phone_app=self._phone_app,
+            primary_push_requested=self._primary_push_requested,
+            region=region,
+            apply_transition=self._apply_transition,
+            on_status=self._on_push_status,
+            on_energy=self._on_push_energy,
+            get_certificate=self._async_get_push_certificate,
+        )
+        # entity_capabilities cache: (data, sn8, view context, result).
+        self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
+        # In-memory redacted diagnostic probe captures (#377); cleared on reload.
+        self.probe_captures: dict[str, Any] = {}
+        # Centralized runtime probe / capability state (#171), and the runner
+        # of the dialect's optional subtype probes (#348).
         self.capabilities = DeviceCapabilities()
-        # Last valid optional ATW subtype bodies (0x10, 0x0A, 0x05, 0x07),
-        # retained as transient-error fallback so a single cloud blip never
-        # drops telemetry to unknown or resets TOTAL_INCREASING energy (#118).
-        self._last_atw_subtypes: dict[int, bytes] = {}
+        self.probe_runner = OptionalProbeRunner(
+            self.capabilities, run_blocking=hass.async_add_executor_job
+        )
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
+        if not self._stores_counter_source and CONF_COUNTER_SOURCE in entry.data:
+            # The operation mode or the push option changed (each change
+            # reloads the entry): a stored source no longer applies (#347).
+            self._clear_stored_counter_source()
 
     @property
     def health_snapshot(self) -> HealthSnapshot:
@@ -187,17 +229,29 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         return self.health_machine.health
 
     @property
+    def merge_snapshot(self) -> MergeSnapshot:
+        """Public immutable poll/push merge projection for diagnostics (#345)."""
+        return self.health_machine.merge_snapshot
+
+    @property
+    def push_live(self) -> bool:
+        """False while requested HA-primary push data cannot arrive (#315, #345)."""
+        return self.push_supervisor.push_live
+
+    @property
+    def push_outage_exceeded(self) -> bool:
+        """An HA-primary MQTT outage outlasted the grace period (#315, #345).
+
+        It goes back to False when the link is up again; the 0x04 flags then
+        stay unknown (``MergeSnapshot.energy_flags_stale``) until the next
+        live 0x04 frame. The health machine owns it (#347).
+        """
+        return self.health_machine.push_outage_exceeded
+
+    @property
     def atw_energy_notify(self) -> bytes | None:
         """Public accessor for the merged sentinel-filtered ATW 0x04 energy state."""
         return self.health_machine.atw_energy_notify
-
-    @property
-    def _atw_energy_notify(self) -> bytes | None:
-        return self.health_machine.atw_energy_notify
-
-    @_atw_energy_notify.setter
-    def _atw_energy_notify(self, value: bytes | None) -> None:
-        self.health_machine.atw_energy_notify = value
 
     @property
     def _last_on_state(self) -> tuple[int, int] | None:
@@ -231,22 +285,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
     def _operation_mode(self, value: str) -> None:
         self.session.set_operation_mode(value)
         self.health_machine.set_operation_mode(value)
-
-    @property
-    def _atw_unit_params_supported(self) -> bool | None:
-        return self.capabilities.atw_unit_params.supported
-
-    @_atw_unit_params_supported.setter
-    def _atw_unit_params_supported(self, value: bool | None) -> None:
-        self.capabilities.atw_unit_params.supported = value
-
-    @property
-    def _atw_hmi_params_supported(self) -> bool | None:
-        return self.capabilities.atw_hmi_params.supported
-
-    @_atw_hmi_params_supported.setter
-    def _atw_hmi_params_supported(self, value: bool | None) -> None:
-        self.capabilities.atw_hmi_params.supported = value
 
     @property
     def last_on_state(self) -> tuple[int, int] | None:
@@ -319,12 +357,34 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             kjrh120l_zone1_latched=self.kjrh120l_zone1_capable,
             # Phone app coexistence mode refuses every write (#266).
             writes_allowed=self.session.policy.allows_writes,
+            # The session listens for MQTT push frames (0x04, #129): always in
+            # phone app mode, and in HA-primary mode when the owner enabled
+            # it (#312). "Requested", not "running": while sn8 is unknown the
+            # push-only entities must stay possible (see ViewContext).
+            receives_push=self._push_requested,
+            push_live=self.push_supervisor.push_live,
         )
 
     @property
     def entity_capabilities(self) -> EntityCapabilities:
-        """Which optional entities the selected dialect exposes now (#192)."""
-        return project_entity_capabilities(self.sn8, self.data, self.view_context)
+        """Which optional entities the selected dialect exposes now (#192).
+
+        Cached per data snapshot, ``sn8`` and view context (#315): every
+        entity's ``available`` reads it, and those change only on a data
+        update, a profile change or a push link change.
+        """
+        ctx = self.view_context
+        cached = self._caps_cache
+        if (
+            cached is not None
+            and cached[0] is self.data
+            and cached[1] == self.sn8
+            and cached[2] == ctx
+        ):
+            return cached[3]
+        caps = project_entity_capabilities(self.sn8, self.data, ctx)
+        self._caps_cache = (self.data, self.sn8, ctx, caps)
+        return caps
 
     @property
     def climate_view(self) -> ClimateView:
@@ -358,6 +418,66 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             data={**self.entry.data, CONF_KJRH120L_ZONE1_CAPABLE: True},
         )
 
+    @property
+    def _stores_counter_source(self) -> bool:
+        """The latched counter source is kept in entry.data (#347).
+
+        Only in HA-primary mode with push requested (combined mode, #314):
+        phone app mode and plain HA-primary mode never store it.
+        """
+        return not self._phone_app and self._primary_push_requested
+
+    def _clear_stored_counter_source(self) -> None:
+        data = {**self.entry.data}
+        data.pop(CONF_COUNTER_SOURCE, None)
+        self.hass.config_entries.async_update_entry(self.entry, data=data)
+
+    def _restore_counter_source(self) -> None:
+        """Restore a stored counter source once the dialect is known (#347).
+
+        While ``sn8`` is unknown (the STANDARD default) nothing changes: that
+        is no proof of a dialect change. A known ``sn8`` of another dialect,
+        or a record that is not valid, clears the stored source.
+        """
+        stored = self.entry.data.get(CONF_COUNTER_SOURCE)
+        if stored is None or not self._stores_counter_source:
+            return
+        sn8 = self.sn8
+        if sn8 is None:
+            return
+        restored = stored_counter_source(stored, dialect_label(sn8))
+        if restored is None:
+            _LOGGER.debug("Clearing the stored energy counter source (dialect changed)")
+            self._clear_stored_counter_source()
+            return
+        source, final = restored
+        self._apply_transition(
+            self.health_machine.on_counter_source_restored(source, final=final),
+            publish=False,
+        )
+
+    def _store_counter_source(self) -> None:
+        """Keep a newly latched counter source in entry.data (#347).
+
+        Written only on a change; the entry update listener does not reload
+        for a data-only change (as for the KJRH-120L Zone 1 latch).
+        """
+        if not self._stores_counter_source:
+            return
+        sn8 = self.sn8
+        if sn8 is None:
+            return
+        record = counter_source_record(
+            self.health_machine.counter_source_state, dialect_label(sn8)
+        )
+        if record is None:
+            return
+        if self.entry.data.get(CONF_COUNTER_SOURCE) == record:
+            return
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, CONF_COUNTER_SOURCE: record}
+        )
+
     async def _async_update_data(self) -> HeatPumpState:
         """Fetch status and sensors from the heat pump."""
         try:
@@ -386,11 +506,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         if transition.reset_capabilities:
             self.data = None  # type: ignore[assignment]
-            self._last_atw_subtypes.clear()
-            self.capabilities.reset_probes()
+            self.probe_runner.reset()
 
         if transition.disable_polling:
-            self.update_interval = None
+            self.disable_polling()
 
         if transition.repair_action == "create":
             ir.async_create_issue(
@@ -420,7 +539,28 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             if transition.update_error is not None:
                 self.async_set_update_error(UpdateFailed(transition.update_error))
             elif transition.publish_state and transition.state is not None:
-                self.async_set_updated_data(transition.state)
+                if self._phone_app:
+                    # Push is the only source: a push restores availability.
+                    self.async_set_updated_data(transition.state)
+                else:
+                    self._publish_without_poll_success(transition.state)
+
+    def disable_polling(self) -> None:
+        """Stop account polling (phone app mode; ``PushSupervisorHost``)."""
+        self.update_interval = None
+
+    def _publish_without_poll_success(self, state: HeatPumpState) -> None:
+        """Publish push data in HA-primary mode (#315).
+
+        ``async_set_updated_data`` would set ``last_update_success`` to True,
+        which hides a failed poll, and reschedule the next poll, so pushes
+        less than one interval apart would stop polling. Here only the data
+        and the entities change: availability and the poll schedule stay
+        with polling. After a failed poll the entities stay unavailable, and
+        the pushed data is kept for when the poll recovers.
+        """
+        self.data = state
+        self.async_update_listeners()
 
     async def _poll(self) -> HeatPumpState:
         """Run the actual polling calls in the executor."""
@@ -433,13 +573,19 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             ),
             publish=False,
         )
+        self._restore_counter_source()
         cached: HeatPumpState | None = self.data
         sn8 = self.sn8
 
+        # The poll start on the monotonic clock (#314 decision, #347): a 0x01
+        # push that arrives from now on wins over this poll's status reply,
+        # which can show the state from before the push.
+        poll_started_at = time.monotonic()
         try:
             status: ITSStatus = await self.hass.async_add_executor_job(
                 self.client.query_status, self.appliance_code, sn8,
             )
+            status_received_at = dt_util.utcnow()
             self._apply_transition(
                 self.health_machine.record_query_result("status", succeeded=True),
                 publish=False,
@@ -450,6 +596,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             if cached is None:
                 raise
             status = cached.status
+            status_received_at = None
             self._apply_transition(
                 self.health_machine.record_query_result(
                     "status", succeeded=False, error=err
@@ -531,13 +678,17 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         # The dialect decides which optional subtypes to probe (e.g. ATW 0x10
         # then 0x0A on a 0x02 schedule template, #120; 0x05/0x07 on a C3 basic
-        # status, #139/#188). Units that reject a subtype on the initial probe
-        # (e.g. code=1214 on Rotenso) latch unsupported; transient errors after
-        # a subtype is confirmed retry on the next poll and reuse its last frame.
-        for spec in adapter.optional_probes(status, raw_frames):
-            if spec.requires is not None and spec.requires not in raw_frames:
-                continue
-            await self._async_probe_optional_subtype(spec, raw_frames)
+        # status, #139/#188) and which confirmed ones a poll may reuse (#314);
+        # the runner keeps the session probe state (#348).
+        probes = await self.probe_runner.async_run(
+            adapter,
+            status,
+            raw_frames,
+            client=self.client,
+            appliance_code=self.appliance_code,
+            regular_polling=self.health_machine.policy.allows_background_polling,
+            zone1_latched=self.kjrh120l_zone1_capable,
+        )
 
         self._observe_kjrh120l_zone1(status)
 
@@ -545,90 +696,21 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             sn8=sn8,
             status=status,
             sensors=sensors,
-            raw_frames=raw_frames,
+            raw_frames=probes.raw_frames,
+            status_received_at=status_received_at,
+            probe_outcomes=probes.outcomes,
+            reused_subtypes=probes.reused,
+            poll_started_at=poll_started_at,
         )
         self._apply_transition(transition, publish=False)
+        self._store_counter_source()
         assert transition.state is not None
+        # The dialect can settle or change on any poll: start or stop
+        # HA-primary push to match (#313). No-op unless the owner enabled it.
+        self.schedule_push_sync()
+        # A push that is requested but not up starts the outage grace (#315).
+        self.push_supervisor.track_link()
         return transition.state
-
-    def _probe_target(
-        self, subtype: int
-    ) -> tuple[ProbeState, Callable[[str], bytes]]:
-        """Return the session probe state and client fetcher for ``subtype``."""
-        targets: dict[int, tuple[ProbeState, Callable[[str], bytes]]] = {
-            ATW_UNIT_PARAMS_SUBTYPE: (
-                self.capabilities.atw_unit_params,
-                self.client.query_atw_unit_params,
-            ),
-            ATW_HMI_PARAMS_SUBTYPE: (
-                self.capabilities.atw_hmi_params,
-                self.client.query_atw_hmi_params,
-            ),
-            ATW_SILENT_SUBTYPE: (
-                self.capabilities.atw_silent,
-                self.client.query_atw_silent,
-            ),
-            ATW_ECO_SUBTYPE: (
-                self.capabilities.atw_eco,
-                self.client.query_atw_eco,
-            ),
-        }
-        return targets[subtype]
-
-    async def _async_probe_optional_subtype(
-        self, spec: OptionalProbe, raw_frames: dict[int, bytes]
-    ) -> bytes | None:
-        """Probe one optional C3 subtype, disabling for the session on ApiError."""
-        subtype, label, min_len = spec.subtype, spec.label, spec.min_len
-        probe, fetcher = self._probe_target(subtype)
-        if not probe.should_probe:
-            return None
-        try:
-            body = await self.hass.async_add_executor_job(
-                fetcher, self.appliance_code,
-            )
-        except AuthError:
-            raise
-        except ApiError as err:
-            if probe.supported is None:
-                probe.mark_unsupported(str(err))
-                _LOGGER.info(
-                    "ATW subtype 0x%02X %s not supported (%s); "
-                    "disabling 0x%02X polling for this session",
-                    subtype,
-                    label,
-                    err,
-                    subtype,
-                )
-            else:
-                _LOGGER.debug(
-                    "Transient ATW subtype 0x%02X %s ApiError (retrying next poll): %s",
-                    subtype,
-                    label,
-                    err,
-                )
-        except Exception as err:  # noqa: BLE001 — transient error, retry later
-            _LOGGER.debug(
-                "ATW subtype 0x%02X %s query failed: %s", subtype, label, err
-            )
-        else:
-            if isinstance(body, (bytes, bytearray)) and len(body) >= min_len:
-                probe.mark_supported()
-                raw = bytes(body)
-                self._last_atw_subtypes[subtype] = raw
-                raw_frames[subtype] = raw
-                return raw
-            _LOGGER.debug(
-                "ATW subtype 0x%02X %s returned short/invalid reply (%d bytes)",
-                subtype,
-                label,
-                len(body) if isinstance(body, (bytes, bytearray)) else 0,
-            )
-        if probe.supported is True and subtype in self._last_atw_subtypes:
-            cached = self._last_atw_subtypes[subtype]
-            raw_frames[subtype] = cached
-            return cached
-        return None
 
     async def _async_login(self) -> None:
         """Authenticate and store the token."""
@@ -704,7 +786,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
         await self.async_config_entry_first_refresh()
 
-        await self.async_start_push()
+        await self.async_sync_push()
 
     async def async_execute_command(self, action: Callable[[], Any]) -> Any:
         """Run a blocking write command with uniform safety, re-auth, and refresh.
@@ -774,89 +856,90 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         def _send(command_hex: str) -> str:
             return self.client.send_hex_command(appliance_code, command_hex)
 
+        def _read(command_hex: str) -> str:
+            # The fresh read is a query: repeat it once after a stale keep-alive
+            # connection (#306). The SET in ``_send`` is never repeated.
+            return call_with_stale_retry(lambda: _send(command_hex))
+
+        # A static plan has no fresh read, so its SET would be the first request
+        # after up to one poll interval idle and could hit a stale keep-alive
+        # connection (#306). A harmless status read through the retrying read
+        # path opens a fresh connection first; the SET is never repeated. When
+        # the warm-up read still fails, the write fails before any SET is sent.
+        warm_up = (
+            get_adapter(self.sn8).plan_status_read().commands[0]
+            if plan.fresh_read is None
+            else None
+        )
+
         def _run() -> dict[str, Any]:
-            result = run_write_plan(plan, _send)
+            if warm_up is not None:
+                _read(warm_up)
+            result = run_write_plan(plan, _send, read=_read)
             _LOGGER.debug("write %s -> %s", plan.description, result["sent"])
             return result
 
         result: dict[str, Any] = await self.async_execute_command(_run)
         return result
 
-    # -- MQTT real-time push (issue #55, phone-app coexistence mode) --
+    # -- MQTT real-time push (issue #55 phone-app mode; #312 HA-primary option) --
 
-    async def async_start_push(self) -> None:
-        """Start the MQTT push listener if the option is enabled.
+    @property
+    def _push_requested(self) -> bool:
+        """Return whether the owner's options ask for MQTT push (any dialect)."""
+        return self.push_supervisor.requested
 
-        No-op in HA-primary mode. Phone-app coexistence disables account polling
-        before connecting; if push cannot start, entities are marked unavailable
-        rather than silently restarting the login war.
-        """
-        if not self._push_enabled or self._push_client is not None:
-            return
-        self.update_interval = None
-        self._push_client = ILetComfortPushClient(
-            self.hass,
-            self.client,
-            region=self._region,
-            appliance_code=self.appliance_code,
-            on_status=self._push_status_threadsafe,
-            on_energy=self._push_energy_threadsafe,
-            on_connected_change=self._push_connected_threadsafe,
-            get_certificate=self._async_get_push_certificate,
-        )
-        try:
-            await self._push_client.async_start()
-        except Exception as err:  # noqa: BLE001 — push is best-effort
-            _LOGGER.warning(
-                "MQTT push failed to start; phone app mode remains read-only "
-                "and unavailable: %s",
-                err,
-            )
-            self._push_client = None
-            self._apply_transition(self.health_machine.on_push_start_failed())
+    def push_diagnostics(self) -> dict[str, Any]:
+        """MQTT push health for diagnostics (#316). No token, key or serial."""
+        return self.push_supervisor.diagnostics()
+
+    async def async_sync_push(self) -> None:
+        """Start or stop the MQTT push listener to match the mode and dialect."""
+        await self.push_supervisor.async_sync()
+
+    @callback
+    def schedule_push_sync(self) -> None:
+        """Start or stop HA-primary push in the background after a poll (#313)."""
+        self.push_supervisor.schedule_sync()
 
     async def _async_get_push_certificate(self) -> AppCert:
         """Mint a push certificate, re-authenticating only when required."""
         return await self.session.async_mint_mqtt_certificate()
 
     async def async_stop_push(self) -> None:
-        """Stop the MQTT push listener, if running."""
-        self._apply_transition(self.health_machine.on_push_stopped(), publish=False)
-        if self._push_client is None:
-            return
-        try:
-            await self._push_client.async_stop()
-        finally:
-            self._push_client = None
+        """Stop push for good on unload: no later poll can start it again."""
+        await self.push_supervisor.async_stop()
 
-    def _push_status_threadsafe(self, status: ITSStatus) -> None:
-        """Marshal a status push from paho's thread onto the event loop."""
-        self.hass.loop.call_soon_threadsafe(self._apply_push_status, status)
+    def _on_push_energy(self, energy_body: bytes, retain: bool) -> None:
+        """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).
 
-    def _push_energy_threadsafe(self, energy_body: bytes) -> None:
-        """Marshal a subtype-0x04 energy push from paho's thread onto the event loop."""
-        self.hass.loop.call_soon_threadsafe(self._apply_push_energy, energy_body)
-
-    def _push_connected_threadsafe(self, connected: bool) -> None:
-        self.hass.loop.call_soon_threadsafe(self._apply_push_connected, connected)
-
-    def _apply_push_energy(self, energy_body: bytes) -> None:
-        """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129)."""
+        A retained frame is a broker replay, not a new frame from the unit:
+        its values are applied, but it does not set the receive time. The
+        push supervisor drops a frame from a stopped client first (#346).
+        """
         transition = self.health_machine.on_push_energy(
             energy_body,
             sn8=self.sn8,
             now=time.monotonic(),
             cached_state=self.data,
+            received_at=None if retain else dt_util.utcnow(),
+            retained=retain,
+            observed_at=dt_util.utcnow(),
         )
         self._apply_transition(transition)
+        self._store_counter_source()
 
-    def _apply_push_status(self, status: ITSStatus) -> None:
-        """Publish a pushed status to entities, reusing the last polled sensors."""
+    def _on_push_status(self, status: ITSStatus) -> None:
+        """Publish a pushed status to entities, reusing the last polled sensors.
+
+        The push supervisor drops a frame from a stopped client first (#346).
+        """
         transition, decoded_status = self.health_machine.on_push_status(
             status,
             sn8=self.sn8,
             now=time.monotonic(),
             cached_state=self.data,
+            received_at=dt_util.utcnow(),
         )
         if transition.publish_state:
             self._observe_kjrh120l_zone1(decoded_status)
@@ -897,16 +980,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         transition = self.health_machine.on_freshness_check(
             sn8=self.sn8,
             now=time.monotonic(),
-            push_enabled=self._push_enabled,
-        )
-        self._apply_transition(transition)
-
-    def _apply_push_connected(self, connected: bool) -> None:
-        """Expose transport and device-status freshness without account polling."""
-        transition = self.health_machine.on_push_connected(
-            connected,
-            sn8=self.sn8,
-            cached_state=self.data,
-            last_update_success=self.last_update_success,
+            push_enabled=self._push_requested,
         )
         self._apply_transition(transition)

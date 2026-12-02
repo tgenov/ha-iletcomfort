@@ -30,14 +30,16 @@ def test_probe_state_lifecycle() -> None:
 
 def test_device_capabilities_reset_and_diagnostics() -> None:
     caps = DeviceCapabilities()
-    caps.atw_unit_params.mark_supported()
-    caps.atw_hmi_params.mark_unsupported("code=1214")
+    caps.probe("atw_unit_params").mark_supported()
+    caps.probe("atw_hmi_params").mark_unsupported("code=1214")
+    caps.probe("kjrh120l_silent").mark_supported()
 
     assert caps.probes_as_dict() == {
         "0x10_unit_params": {"supported": True, "error": None},
         "0x0a_hmi_params": {"supported": False, "error": "code=1214"},
         "0x05_silent": {"supported": None, "error": None},
         "0x07_eco": {"supported": None, "error": None},
+        "0x05_kjrh120l_silent": {"supported": True, "error": None},
     }
 
     caps.reset_probes()
@@ -46,7 +48,73 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
         "0x0a_hmi_params": {"supported": None, "error": None},
         "0x05_silent": {"supported": None, "error": None},
         "0x07_eco": {"supported": None, "error": None},
+        "0x05_kjrh120l_silent": {"supported": None, "error": None},
     }
+
+
+def test_probe_diagnostics_keys_and_order_are_a_contract() -> None:
+    """The diagnostics ``probes`` keys and their order do not change (#360).
+
+    ``DeviceCapabilities`` builds them from the ``probe_catalogue`` of every
+    dialect, so every dialect shows the same five keys.
+    """
+    assert list(DeviceCapabilities().probes_as_dict()) == [
+        "0x10_unit_params",
+        "0x0a_hmi_params",
+        "0x05_silent",
+        "0x07_eco",
+        "0x05_kjrh120l_silent",
+    ]
+
+
+def test_probe_capabilities_and_diagnostics_keys_are_unique() -> None:
+    """One ``ProbeState`` per capability and one diagnostics key per state (#360)."""
+    from custom_components.iletcomfort.protocols import all_probe_specs
+
+    specs = all_probe_specs()
+    assert len({spec.capability for spec in specs}) == len(specs)
+    assert len({spec.diagnostics_key for spec in specs}) == len(specs)
+
+
+def test_all_probe_specs_refuses_two_diagnostics_keys_for_one_capability() -> None:
+    """Two dialects that share a capability must agree on its diagnostics key (#360)."""
+    import dataclasses
+    from unittest.mock import patch
+
+    import pytest
+
+    from custom_components.iletcomfort import protocols
+
+    atw = protocols._ADAPTERS[protocols.ModelProfile.ATW]
+    spec = atw.probe_catalogue[0]
+    other = MagicMock()
+    other.probe_catalogue = (dataclasses.replace(spec, diagnostics_key="other"),)
+    with (
+        patch.dict(protocols._ADAPTERS, {protocols.ModelProfile.STANDARD: other}),
+        pytest.raises(ValueError, match=spec.capability),
+    ):
+        protocols.all_probe_specs()
+
+
+def test_device_capabilities_from_explicit_specs() -> None:
+    """The probe map follows the given specs; an unknown key raises KeyError (#360)."""
+    import pytest
+
+    from custom_components.iletcomfort.protocols import OptionalProbe
+
+    spec = OptionalProbe(
+        subtype=0x42,
+        label="test",
+        min_len=1,
+        fetcher="query_test",
+        capability="test_probe",
+        diagnostics_key="0x42_test",
+    )
+    caps = DeviceCapabilities([spec])
+    caps.probe("test_probe").mark_unsupported("code=1214")
+    assert caps.probes_as_dict() == {"0x42_test": {"supported": False, "error": "code=1214"}}
+    with pytest.raises(KeyError):
+        caps.probe("atw_unit_params")
 
 
 def test_async_add_when_capable_skips_listener_when_cannot_become_capable() -> None:

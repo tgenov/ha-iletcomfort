@@ -246,12 +246,7 @@ def test_query_sensors_scales_odu_current_to_amps():
 
 
 def test_query_status_marks_compressor_running_from_frequency():
-    """Compressor Running must follow a non-zero frequency even if the flag is 0.
-
-    In the real MSC-70D2N8-A frame (issue #11) the status-flag byte is 0x00, so
-    the old bit-0 check reported "not running", but the compressor frequency is
-    51 Hz and the unit is clearly running.
-    """
+    """Real 51-byte MSC-70D2N8-A frame (issue #11) decodes body[16] compSta and 51 Hz."""
     client = _make_client()
     with patch.object(
         client, "send_hex_command",
@@ -260,8 +255,10 @@ def test_query_status_marks_compressor_running_from_frequency():
         status = client.query_status("APPL1")
 
     assert status.comp_frq == 51
-    assert status.status_flags_raw == 0
+    assert status.status_flags_raw == 0x80
     assert status.comp_running is True
+    assert status.fan_speed_rpm == 450
+    assert status.comp_run_minutes == 0
 
 
 KJRH120L_SN8 = "17100003"
@@ -650,7 +647,7 @@ def test_kjrh120l_refuses_invalid_zone1_requests_without_sending(command, ctx):
     mock_send.assert_not_called()
 
 
-@pytest.mark.parametrize("sn8", [None, "171000AU", "17100007", "UNKNOWN8"])
+@pytest.mark.parametrize("sn8", [None, "171000AU", "UNKNOWN8"])
 @pytest.mark.parametrize(
     "command",
     [
@@ -668,7 +665,7 @@ def test_non_kjrh_refuses_zone1_writes_without_sending(sn8, command):
     mock_send.assert_not_called()
 
 
-@pytest.mark.parametrize("sn8", [None, "171H120F", "171000AU", "17100007", "UNKNOWN8"])
+@pytest.mark.parametrize("sn8", [None, "171H120F", "171000AU", "UNKNOWN8"])
 def test_non_kjrh_refuses_run_mode_without_sending(sn8):
     client = _make_client()
     with patch.object(client, "send_hex_command") as mock_send:

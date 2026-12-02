@@ -64,10 +64,18 @@ uv run ruff check .
 uv run mypy custom_components/iletcomfort/
 ```
 
+The suite runs in parallel with `pytest-xdist` (installed with
+`pytest-homeassistant-custom-component`): `uv run pytest tests/ -n 6` takes about 10 s
+instead of about 30 s. Choose a worker count of about the number of performance cores;
+on an Apple Silicon Mac `-n auto` also uses the efficiency cores and is slower. A test
+that uses `hass` gets the custom integration enabled automatically (`tests/conftest.py`);
+other tests do not start Home Assistant. Regenerate the diagnostics golden file
+(`ILET_UPDATE_DIAGNOSTICS_GOLDEN=1`) without `-n`: every worker rewrites the same file.
+
 To upgrade locked dev dependencies intentionally, run `uv lock --upgrade` and
 commit the updated `uv.lock`.
 
-CI runs the same suite on every PR via `.github/workflows/tests.yml`, plus `ruff`, `mypy`, `hassfest`, and `HACS` validation via `.github/workflows/validate.yml`.
+CI runs the same suite on every PR via `.github/workflows/tests.yml`, plus `ruff`, `mypy`, `hassfest`, and `HACS` validation via `.github/workflows/validate.yml`. On a push to `main`, `.github/workflows/release-please.yml` runs both workflows first. release-please opens the release PR and creates a release only after they pass on that commit, and the HACS zip is built after the release.
 
 ## Changing UI text
 
@@ -201,14 +209,14 @@ export ILETCOMFORT_PASSWORD='...'
 python3 scripts/energy_probe.py
 ```
 
-The script needs Python 3.9 or later. Run the command from the root of a clone of this repository. The default region is `eu`. For a US account, add `--region us`.
+The script needs Python 3.11 or later. Find your version with `python3 --version`. The built-in `python3` of macOS is 3.9, which is too old: install a newer Python, for example with Homebrew (`brew install python@3.12`, then use `python3.12` in the commands above), or from <https://www.python.org/downloads/>. On Windows, install Python from python.org or the Microsoft Store. Run the command from the root of a clone of this repository. The default region is `eu`. For a US account, add `--region us`.
 
 The energy host depends on the region of your account:
 
 - `us`: the script asks `us.ibuildinghvac.com`.
 - `eu`: the script asks `eu.ibuildinghvac.com` and then `hbtapp-prod.mideaibp.com`. Both hosts have the energy routes, but we do not know which host an EU account must use. The summary has one block for each host, so one run gives the result for the two hosts.
 
-The script signs each request like the app: v1 signing with the app key (from `cloud.py`), and the access token in an `accessToken` header. If the service rejects the signature, the summary shows `errorCode=3014`. If the token's region does not match the host, the summary shows `errorCode=3114016`. With the two EU hosts, this code on one host can tell that it is the wrong host.
+The script signs each request like the app: v1 signing with the app key, and the access token in an `accessToken` header. The request bodies, the signed headers and the hosts come from the integration module `energy_cloud.py` (the signing code is in `cloud.py`), so the script and the integration send the same requests. The script does not use the host fallback of `EnergyCloudClient`: it asks every host of the region. If the service rejects the signature, the summary shows `errorCode=3014`. If the token's region does not match the host, the summary shows `errorCode=3114016`. With the two EU hosts, this code on one host can tell that it is the wrong host.
 
 Options:
 

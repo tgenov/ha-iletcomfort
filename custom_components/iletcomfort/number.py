@@ -66,8 +66,6 @@ class ILetComfortKjrh120lDhwSetpoint(
     _attr_name = "DHW Setpoint"
     _attr_icon = "mdi:water-thermometer"
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_native_min_value = float(KJRH120L_DHW_TEMP_MIN)
-    _attr_native_max_value = float(KJRH120L_DHW_TEMP_MAX)
     _attr_native_step = 1.0
     _attr_mode = NumberMode.BOX
 
@@ -75,6 +73,18 @@ class ILetComfortKjrh120lDhwSetpoint(
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_dhw_setpoint"
         self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def native_min_value(self) -> float:
+        state = self.coordinator.data
+        limits = state.dhw_target_range if state is not None else None
+        return float(limits[0]) if limits is not None else float(KJRH120L_DHW_TEMP_MIN)
+
+    @property
+    def native_max_value(self) -> float:
+        state = self.coordinator.data
+        limits = state.dhw_target_range if state is not None else None
+        return float(limits[1]) if limits is not None else float(KJRH120L_DHW_TEMP_MAX)
 
     @property
     def native_value(self) -> float | None:
@@ -94,8 +104,12 @@ class ILetComfortKjrh120lZone1Setpoint(
 
     Value is status body[12]. Min and max are the range the device reports
     for its current run mode (body[37]/[38] heat, body[39]/[40] cool). Without
-    a valid range the entity is unavailable and refuses writes. Whole-degree
-    and range validation is the dialect's (``kjrh120l_zone1_target``).
+    a valid range (Auto) the entity is unavailable and refuses writes. It is
+    unavailable too while the Zone 1 weather curve is on or unknown
+    (``EntityCapabilities.kjrh120l_zone1_target``): the unit then sets the
+    target from the curve, and the Heat Pump climate still shows it.
+    Whole-degree and range validation and the curve refusal are the dialect's
+    (``plan_kjrh120l_write``).
     """
 
     _attr_has_entity_name = True
@@ -119,6 +133,7 @@ class ILetComfortKjrh120lZone1Setpoint(
     def available(self) -> bool:
         return (
             super().available
+            and self.coordinator.entity_capabilities.kjrh120l_zone1_target.available
             and self._range is not None
             and self.native_value is not None
         )

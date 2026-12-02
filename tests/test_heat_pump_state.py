@@ -94,14 +94,15 @@ def test_short_standard_status_reports_unknown_not_zero() -> None:
 def test_long_standard_status_keeps_decoded_zero() -> None:
     """A frame that carries the fields still reports a genuine 0.
 
-    The exception is cumulative energy: raw 0 means "not reported" and stays
-    unknown, because the sensor is TOTAL_INCREASING.
+    The exceptions are the cumulative counters (energy and compressor run
+    hours): raw 0 means "not reported" and stays unknown, because both sensors
+    are TOTAL_INCREASING (#234).
     """
     state = make_state(decode_its_status(bytearray([0x01] + [0] * 49)), ITSSensors())
 
     assert state.compressor_frequency == 0
     assert state.total_energy_kwh is None
-    assert state.compressor_run_hours == 0
+    assert state.compressor_run_hours is None
     assert state.high_pressure == 0
     assert state.low_pressure == 0
 
@@ -183,7 +184,7 @@ def test_atw_0x10_telemetry_routes_to_domain_properties() -> None:
 
     assert state.exv_opening == 480
     assert state.high_pressure == 1220
-    assert state.low_pressure is None  # 0x10 does not carry it
+    assert state.low_pressure == 2100
     assert state.water_flow_m3h == 0.61
     assert state.dc_bus_voltage == 320
     assert state.dc_current == 0

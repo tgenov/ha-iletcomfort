@@ -6,6 +6,8 @@ certificate minted via :meth:`ILetComfortClient.create_app_cert` authenticates
 app holds the single active account login (the "login war"). This is opt-in and
 disabled by default. In phone-app coexistence mode, a push outage marks entities
 unavailable rather than falling back to account polling and evicting the app.
+In HA-primary mode the owner can also run push next to polling (#312), on
+dialects with ``supports_primary_push``; polling and writes then continue.
 
 Internal seams (#108):
 * :mod:`mqtt_credentials` owns X.509 expiry calculation, renewal scheduling,
@@ -26,7 +28,8 @@ import ssl
 import tempfile
 from asyncio import TimerHandle
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
 
 import paho.mqtt.client as mqtt
 
@@ -38,7 +41,8 @@ from .api import (
     mask_identifier,
     parse_hex_response,
 )
-from .protocols.atw import ATW_ENERGY_NOTIFY_MIN_LEN, ATW_ENERGY_NOTIFY_SUBTYPE
+from .protocols import is_push_energy_frame
+from .protocols.redact import redact_frame_for_log, redact_frame_hex_for_log
 from .mqtt_credentials import (
     CERT_RENEW_BEFORE,
     CERT_RENEW_RETRY,
@@ -56,7 +60,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 StatusCallback = Callable[[ITSStatus], None]
-EnergyCallback = Callable[[bytes], None]
+# (0x04 body, MQTT retain flag). A retained frame is a broker replay (#129).
+EnergyCallback = Callable[[bytes, bool], None]
 ConnectedCallback = Callable[[bool], None]
 
 _HEX_FRAME = re.compile(r"(?:[0-9a-fA-F]{2}){1,512}")
@@ -94,6 +99,22 @@ def _extract_push_frame(payload: str) -> tuple[int, bytearray] | None:
         return None
 
 
+def _message_retain(msg: object) -> bool | None:
+    """Return the MQTT retain flag of ``msg``, or None when it is not known."""
+    # paho 2.x gives a bool, paho 1.6 an int (0/1); return True/False for both.
+    raw_retain = getattr(msg, "retain", None)
+    return bool(raw_retain) if isinstance(raw_retain, (bool, int)) else None
+
+
+def _log_frame_hex(command_hex: str) -> str:
+    """Return ``command_hex`` for a debug log, with unit serials masked.
+
+    A KJR-86T3 table 1000 reply (#130) and an ATW 0x10 reply hold the unit
+    serial. A frame that does not parse is logged as received (lower case).
+    """
+    return redact_frame_hex_for_log(command_hex)
+
+
 def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
     """Debug-log a push frame that the integration decodes and applies.
 
@@ -105,18 +126,16 @@ def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
     """
     if not _LOGGER.isEnabledFor(logging.DEBUG):
         return
-    # paho 2.x gives a bool, paho 1.6 an int (0/1); log True/False for both.
-    raw_retain = getattr(msg, "retain", None)
-    retain = bool(raw_retain) if isinstance(raw_retain, (bool, int)) else None
+    retain = _message_retain(msg)
     try:
         message = json.loads(payload)
         data = message.get("data") if isinstance(message, dict) else None
         command_hex = data.get("commandHex") if isinstance(data, dict) else None
         # The frame was already decoded, so parse_hex_response accepts it. Log
         # it in one normal form (also for comma-separated or long frames).
-        frame_hex = parse_hex_response(command_hex).hex() if isinstance(
-            command_hex, str
-        ) else None
+        frame_hex = redact_frame_for_log(
+            bytes(parse_hex_response(command_hex))
+        ).hex() if isinstance(command_hex, str) else None
     except (TypeError, ValueError):
         return
     if frame_hex is None:
@@ -144,12 +163,17 @@ def decode_push_payload(payload: str) -> ITSStatus | None:
 
 
 def decode_push_energy_payload(payload: str) -> bytes | None:
-    """Extract a C3 subtype-0x04 (C3EnergyBody) push body, or None (#129)."""
+    """Extract a push energy frame body, or None (#129).
+
+    Which subtype is an energy frame is dialect knowledge
+    (``ProtocolAdapter.push_energy``; ATW: 0x04 ``C3EnergyBody``), asked
+    through ``protocols.is_push_energy_frame`` (#358).
+    """
     extracted = _extract_push_frame(payload)
     if extracted is None:
         return None
     subtype, body = extracted
-    if subtype != ATW_ENERGY_NOTIFY_SUBTYPE or len(body) < ATW_ENERGY_NOTIFY_MIN_LEN:
+    if not is_push_energy_frame(subtype, body):
         return None
     return bytes(body)
 
@@ -283,7 +307,7 @@ class MqttBrokerTransport:
             energy_body = decode_push_energy_payload(payload)
             if energy_body is not None and self._on_energy is not None:
                 _log_handled_push_frame("energy", msg, payload)
-                self._on_energy(energy_body)
+                self._on_energy(energy_body, _message_retain(msg) is True)
                 return
             try:
                 message = json.loads(payload)
@@ -296,7 +320,7 @@ class MqttBrokerTransport:
                 _LOGGER.debug(
                     "MQTT unhandled scoped frame message_type=%r command_hex=%s",
                     message.get("messageType"),
-                    command_hex.lower(),
+                    _log_frame_hex(command_hex),
                 )
             return
         _log_handled_push_frame("status", msg, payload)
@@ -317,6 +341,7 @@ class ILetComfortPushClient:
         on_connected_change: ConnectedCallback,
         on_energy: EnergyCallback | None = None,
         get_certificate: CertificateProvider | None = None,
+        on_renewal_failed: Callable[[], None] | None = None,
     ) -> None:
         self._hass = hass
         self._client = client
@@ -336,11 +361,26 @@ class ILetComfortPushClient:
             schedule_later=self._hass.loop.call_later,
             trigger_renewal=self._schedule_renewal_task,
             expiry_fn=lambda pem: certificate_expiry(pem),
+            on_renewal_failed=on_renewal_failed,
         )
 
     @property
     def connected(self) -> bool:
         return self._connected
+
+    @property
+    def certificate_expires_at(self) -> datetime | None:
+        """UTC expiry of the live MQTT certificate, for diagnostics (#316)."""
+        return self._rotator.certificate_expires_at
+
+    @property
+    def last_renewal_error(self) -> dict[str, Any] | None:
+        """Class and vendor code of the last failed renewal (#316)."""
+        return self._rotator.last_renewal_error
+
+    @property
+    def last_renewal_failed_at(self) -> datetime | None:
+        return self._rotator.last_renewal_failed_at
 
     @property
     def _mqtt(self) -> mqtt.Client | None:

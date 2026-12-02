@@ -30,6 +30,15 @@ DEFAULT_SCAN_INTERVAL = 60
 # instead of being re-read from the current frame.
 CONF_KJRH120L_ZONE1_CAPABLE = "kjrh120l_zone1_capable"
 
+# HA-primary mode with MQTT push (#314, #347): the latched session energy
+# counter source, kept across restarts (a stored "push" is kept; a stored
+# "poll" falls back to "push" once when 0x10 cannot deliver, see
+# health.on_counter_source_restored) so a restart does not switch the source
+# and lower a TOTAL_INCREASING counter. A dict {"source": "poll" | "push",
+# "final": bool, "dialect": <dialect label>}. Cleared on a dialect change and
+# when the operation mode or the HA-primary push option changes.
+CONF_COUNTER_SOURCE = "counter_source"
+
 # --- Operation modes / MQTT real-time push (issue #55) ---------------------
 # Legacy v0.9-v0.11 option. True migrates at runtime to phone-app mode and is
 # removed the next time the options form is saved.
@@ -43,6 +52,17 @@ CONF_OPERATION_MODE = "operation_mode"
 OPERATION_MODE_HA_PRIMARY = "ha_primary"
 OPERATION_MODE_PHONE_APP = "phone_app"
 DEFAULT_OPERATION_MODE = OPERATION_MODE_HA_PRIMARY
+
+# HA-primary mode can also listen for MQTT push frames (#312, #313). Off by
+# default. Push starts only when the selected dialect allows it
+# (``ProtocolAdapter.supports_primary_push``); polling and writes continue.
+CONF_HA_PRIMARY_PUSH = "ha_primary_push"
+DEFAULT_HA_PRIMARY_PUSH = False
+# Kill switch for HA-primary push (epic #312, available since #317). Set it to
+# False to hide the option again and treat a stored True as off, for example
+# if the vendor closes the MQTT path. Read it as ``const.PRIMARY_PUSH_AVAILABLE``
+# (module attribute) so tests can patch it.
+PRIMARY_PUSH_AVAILABLE = True
 
 # Opt-in standard Midea C3 control for sn8 171H120F units whose status frame
 # matches the C3 basic layout. Hardware-validated on a Rotenso Aquami only, so
@@ -71,3 +91,9 @@ MQTT_KEEPALIVE = 60
 # 15 minutes. Captures also show occasional missed cycles, so require three
 # missed cycles before treating an otherwise-connected push channel as stale.
 MQTT_STATUS_STALE_AFTER = 45 * 60
+# How long the MQTT link may be down before the push-only data counts as
+# missed (#315, #368). HA-primary mode with push: the push-only entities go
+# unavailable after it. Both push modes: after a longer outage the 0x04
+# status flags read unknown until the next live 0x04 frame. Reconnects of
+# about 2 s (rc=7, seen on #129) must not flap them.
+PUSH_OUTAGE_GRACE_SECONDS = 60

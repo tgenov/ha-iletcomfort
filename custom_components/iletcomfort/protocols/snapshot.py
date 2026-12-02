@@ -18,18 +18,15 @@ import dataclasses
 from typing import Any
 
 from ..api import ITSSensors, ITSStatus
+# The ATW 0x04 merge and guard live in the dialect (#348); re-exported here.
 from .atw import (
-    ATW_ENERGY_NOTIFY_MIN_LEN,
-    ATW_ENERGY_NOTIFY_SUBTYPE,
     AtwFeatureStatus,
-    _atw_unit_s8,
-    valid_energy_counter,
+    guard_retained_energy_counters as guard_retained_energy_counters,
+    merge_atw_energy_notify as merge_atw_energy_notify,
 )
 from .base import HeatPumpState, ProtocolAdapter
 from .kjrh120l import Kjrh120lStatus
-
-_ENERGY_COUNTER_SLICES = (slice(2, 6), slice(6, 10))
-_ENERGY_OUTDOOR_INDEX = 10
+from .probes import OverlayContext
 
 # ITSStatus per-dialect sub-structs flattened to ``<member>_<field>`` keys.
 _FLATTENED_STATUS_MEMBERS: dict[str, type[Any]] = {
@@ -67,6 +64,7 @@ def build_snapshot(
     *,
     retained_subtypes: bool = False,
     energy_notify: bytes | None = None,
+    context: OverlayContext | None = None,
 ) -> HeatPumpState:
     """Apply the profile sensors decode and every retained subtype overlay.
 
@@ -100,6 +98,11 @@ def build_snapshot(
     - 0x05 reconciled against the current 0x01 Silent bit
       (``atw._reconcile_retained_silent``).
 
+    ``context`` (HA-primary mode, #314; None in phone app mode) carries the
+    session facts the dialect needs: regular polling, the latched energy
+    counter source, and the frames a poll reused without asking again. See
+    ``probes.OverlayContext`` and ``atw.apply_atw_overlays``.
+
     Whether an optional subtype is *queried* (e.g. 0x0A only after 0x10
     succeeded) is decided by the dialect's ``optional_probes`` and run by the
     coordinator's probing; a frame present in ``raw_frames`` is a reply that
@@ -114,6 +117,7 @@ def build_snapshot(
         raw_frames,
         retained_subtypes=retained_subtypes,
         energy_notify=energy_notify,
+        context=context,
     )
 
     return HeatPumpState(
@@ -123,31 +127,3 @@ def build_snapshot(
         sensors=sensors,
         raw_frames=dict(raw_frames),
     )
-
-
-def merge_atw_energy_notify(previous: bytes | None, new: bytes) -> bytes:
-    """Return ``new`` with invalid fields carried over from ``previous`` (#129, #225).
-
-    A 0x04 push can carry sentinels (0xFFFFFFFF / 0 counters, 0x7F outdoor)
-    for individual fields. ``apply_atw_energy_notify`` skips those, so keeping
-    only the latest literal frame would lose the last valid value once the
-    snapshot is re-derived. The coordinator keeps this merged frame (the
-    latest valid value of each field) separately and passes it to
-    ``build_snapshot(energy_notify=...)``; ``raw_frames[0x04]`` stays the
-    literal last frame for diagnostics.
-    """
-    if (
-        previous is None
-        or len(previous) < ATW_ENERGY_NOTIFY_MIN_LEN
-        or previous[0] != ATW_ENERGY_NOTIFY_SUBTYPE
-        or len(new) < ATW_ENERGY_NOTIFY_MIN_LEN
-        or new[0] != ATW_ENERGY_NOTIFY_SUBTYPE
-    ):
-        return bytes(new)
-    merged = bytearray(new)
-    for counter in _ENERGY_COUNTER_SLICES:
-        if not valid_energy_counter(int.from_bytes(new[counter], "big")):
-            merged[counter] = previous[counter]
-    if _atw_unit_s8(new[_ENERGY_OUTDOOR_INDEX]) is None:
-        merged[_ENERGY_OUTDOOR_INDEX] = previous[_ENERGY_OUTDOOR_INDEX]
-    return bytes(merged)

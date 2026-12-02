@@ -16,10 +16,13 @@ These tests pin:
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from custom_components.iletcomfort.api import (
     ILetComfortClient,
+    ITSSensors,
     build_c3_query,
     decode_its_sensors,
     decode_its_status,
@@ -47,6 +50,7 @@ from custom_components.iletcomfort.protocols.profile import (
     resolve_profile,
 )
 from tests.snapshot_helpers import make_state
+from tests.test_atw_active_schedule import NORDIS_75_BYTE_SCHEDULE
 
 
 def _make_client() -> ILetComfortClient:
@@ -199,10 +203,10 @@ def test_resolve_profile_kjrh120l_sn8():
     assert resolve_profile(KJRH120L_SN8) is ModelProfile.KJRH120L
 
 
-def test_known_unconfirmed_kjrh120l2_sn8_falls_back_to_standard():
-    """The known 120L2 model remains on the safe default until hardware data exists."""
+def test_kjrh120l2_sn8_selects_the_read_only_page_dialect():
+    """The 120L2 answers page queries, not the C3 0x01 query (#272)."""
     assert KJRH120L2_SN8 == "17100007"
-    assert resolve_profile(KJRH120L2_SN8) is ModelProfile.STANDARD
+    assert resolve_profile(KJRH120L2_SN8) is ModelProfile.KJRH120L2
 
 
 # ---------------------------------------------------------------------------
@@ -521,6 +525,45 @@ def test_atw_placeholder_keeps_raw_evidence_but_suppresses_all_sensor_entities()
     assert out.t1_temp is None
 
 
+# Kanion S10kW-1N (#341): 75-byte 0x02 template with two schedule-like slots.
+KANION_ATW_PLACEHOLDER_SENSORS_BODY = _bytes(
+    "02,00,03,1e,0d,00,0f,00,03,1e,07,00,16,00,03,1e,00,00,00,00,03,1e,00,00,"
+    "00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,00,03,1e,00,00,00,00,03,1e,00,"
+    "00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,"
+    "00,00,00"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        ATW_PLACEHOLDER_SENSORS_BODY,
+        KANION_ATW_PLACEHOLDER_SENSORS_BODY,
+        NORDIS_75_BYTE_SCHEDULE,
+        *ATW_TEMPLATE_SENSOR_VARIANTS.values(),
+    ],
+)
+def test_atw_placeholder_decodes_no_field_from_the_template(body):
+    """No ITSSensors field comes from a 0x02 template (#341).
+
+    Before #341 the template set the firmware versions (device ``sw_version``
+    "2000-00-00 v0") and diagnostics-only fields (water flow, DC values, online
+    unit count); it could also set the legacy Silent/Boost flags.
+    """
+    assert atw_sensors_are_placeholder(body) is True
+    status = decode_atw_status(ATW_FRAMES["state1"])
+    out = get_adapter(ModelProfile.ATW).decode_sensors(
+        decode_its_sensors(body), status
+    )
+
+    expected = dataclasses.replace(
+        ITSSensors(), raw_body=body, th_temp=status.box_bottom_temp
+    )
+    assert out == expected
+    state = make_state(status, out, sn8=ATW_SN8)
+    assert state.odu_firmware_version is None
+
+
 @pytest.mark.parametrize("name", list(ATW_FRAMES))
 def test_atw_dhw_tank_sensor_value_fn_returns_tank_temp(name):
     """The ``dhw_tank`` sensor ``value_fn`` (th_temp) returns the tank temp."""
@@ -591,6 +634,126 @@ def test_aquapura_ambient_unchanged():
     assert out.t4_temp == 19.0
 
 
+def test_aquapura_51byte_lua_layout_fixes():
+    """Verify AQUAPURA 51-byte status & sensor fixes (T_0000_C3_171000AU.lua)."""
+    adapter = get_adapter(ModelProfile.AQUAPURA)
+
+    # Real #12 standby frame: body[42]=0x02 (standby), body[43]=0x00 (0 Hz),
+    # body[2]=0x02 (DHW), body[50]=0x00 (pumps off), 0x02 body[4..5]=0x0002 (2h IBH1).
+    s01 = bytes.fromhex(
+        "010102506e375a371426372528000000004b283a37002637003a00000000000000000000"
+        "01e000000000020000000352000000"
+    )
+    s02 = bytes.fromhex(
+        "02010000000200000000000001000000121200000035362323232323000000002cc11d2c"
+        "c11d2f331e00000000000000000000"
+    )
+    status = adapter.decode_status(decode_its_status(s01))
+    sensors = adapter.decode_sensors(decode_its_sensors(s02), status)
+    assert status.comp_frq == 0  # not 512 Hz
+    assert status.fan_speed_rpm == 0
+    assert status.comp_run_minutes == 0
+    assert status.comp_running is False
+    assert status.pump_outdoor is False
+    assert status.mode_name == "DHW"
+    assert status.error_code == 0
+    assert sensors.ibh1_total_run_hours == 2
+    assert sensors.suction_temp == 18.0
+
+    # Real running frame: body[16]=0x80 (compSta), body[43]=0x27 (39 Hz),
+    # body[50]=0x01 (pumpOSta), 0x02 body[28]=0x00 (0 A), body[29..30]=0x00dd (221 V).
+    r01 = bytes.fromhex(
+        "010100454b2d3f370f23372528c0000080232d3f37002337003f000000000000012c0000"
+        "00680a9604060027000000a8000001"
+    )
+    r02 = bytes.fromhex(
+        "0201000000000000000000000102001b411000010033383f624344ef0000dd0031370c31"
+        "370c31370700000172000000000000"
+    )
+    rstatus = adapter.decode_status(decode_its_status(r01))
+    rsensors = adapter.decode_sensors(decode_its_sensors(r02), rstatus)
+    assert rstatus.comp_frq == 39
+    assert rstatus.fan_speed_rpm == 300
+    assert rstatus.comp_run_minutes == 0
+    assert rstatus.comp_running is True
+    assert rstatus.pump_outdoor is True
+    assert rstatus.force_heat_valid is True
+    assert rstatus.mute_valid is True
+    assert rsensors.odu_current == 0.0
+    assert rsensors.odu_voltage == 221
+    assert rsensors.suction_temp == 16.0
+
+    # Error code is body[15], enable flags are body[24] (never report enable as fault).
+    # 0xFFFF in body[32..33] / body[34..35] stays unknown (None).
+    fault_body = bytearray(s01)
+    fault_body[15] = 0x12
+    fault_body[24] = 0x80
+    fault_body[32:36] = b"\xff\xff\xff\xff"
+    fstatus = adapter.decode_status(decode_its_status(fault_body))
+    assert fstatus.error_code == 0x12
+    assert fstatus.enable_flags_1 == 0x80
+    assert fstatus.fan_speed_rpm is None
+    assert fstatus.comp_run_minutes is None
+
+    # Live non-zero compRunTim in body[34..35] (u16 BE).
+    run_body = bytearray(r01)
+    run_body[34:36] = (45).to_bytes(2, "big")
+    run_status = adapter.decode_status(decode_its_status(run_body))
+    assert run_status.comp_run_minutes == 45
+
+
+def test_aquapura_51byte_write_preserves_dhw_mode_bounds_and_echo_bytes():
+    """Verify AQUAPURA SET frame echoes true offsets, enable flags, and DHW mode (Lua L7539)."""
+    from custom_components.iletcomfort.api import ApiError
+    from custom_components.iletcomfort.commands import SetTargetTemperatureCommand
+    from custom_components.iletcomfort.protocols.aquapura import encode_aquapura_set
+    from custom_components.iletcomfort.protocols.write import WriteContext
+
+    # Real #12 frame: body[2]=0x02 (DHW), body[4]=0x6e (max 75C), body[5]=0x37 (min 20C),
+    # body[18]=0x28 (ptcTemp), body[19]=0x3a (trValue), body[20]=0x37 (sterilizeHour),
+    # body[21]=0x00, body[22]=0x26, body[23]=0x37, body[25]=0x3a (workTempLimit).
+    body = bytearray.fromhex(
+        "010102506e375a371426372528000000004b283a37002637003a00000000000000000000"
+        "01e000000000020000000352000000"
+    )
+    body[24] = 0x90  # sterilizeEn (0x80) | openPTC (0x10)
+    body[26:31] = bytes([0x34, 0x25, 0x34, 0x2a, 0x01])  # vacation start/end/mode
+
+    adapter = get_adapter(ModelProfile.AQUAPURA)
+    status = adapter.decode_status(decode_its_status(bytes(body)))
+    assert adapter.climate_temp_bounds(status, None) == (20.0, 75.0)
+
+    plan = adapter.plan_write(
+        SetTargetTemperatureCommand(50),
+        WriteContext(status=status),
+    )
+    frame_hex = plan.resolve(bytes(body))
+    frame = bytes.fromhex(frame_hex)
+    assert len(frame) == 62
+    assert frame[12] == 0x02  # DHW preserved, NOT corrupted to Cool (0x03)
+    assert frame[13] == 50 + 35  # 50 °C accepted within live 20–75 °C bounds
+    assert frame[14] == 0x28  # ptcTemp from body[18], NOT t5sMin (0x37)
+    assert frame[15] == 0x3A  # trValue from body[19], NOT t5sDef (0x5a)
+    assert frame[16] == 0x37  # sterilizeHour from body[20]
+    assert frame[17] == 0x00  # sterilizeMinute from body[21]
+    assert frame[18] == 0x26  # sterilizeTs from body[22]
+    assert frame[19] == 0x37  # sterilizeCycle from body[23]
+    assert frame[20:25] == bytes([0x34, 0x25, 0x34, 0x2a, 0x01])  # vacation dates/mode
+    assert frame[27] == 0x90  # enable flags from body[24] preserved, NOT zeroed
+    assert frame[28] == 0x3A  # heatPumpWorkTempLimit from body[25]
+    assert frame[61] == (~sum(frame[1:61]) + 1) & 0xFF
+
+    # Out-of-range temperature rejected against live bounds (20-75 °C).
+    with pytest.raises(ValueError, match="20-75C"):
+        encode_aquapura_set(bytes(body), temperature=80)
+
+    # Auto mode (5) refused when no explicit mode is requested.
+    auto_body = bytearray(body)
+    auto_body[2] = 5
+    with pytest.raises(ApiError, match="Auto mode"):
+        encode_aquapura_set(bytes(auto_body), temperature=50)
+
+
 # ---------------------------------------------------------------------------
 # KJRH-120L decode (sn8 17100003, issues #21 / #5)
 # ---------------------------------------------------------------------------
@@ -604,7 +767,8 @@ def test_aquapura_ambient_unchanged():
 #     0x00 even when the unit is on, so it is NOT the power byte (issue #35).
 #   - DHW setpoint from body[15] (direct °C; 0x3c → 60), surfaced via t5s_def so
 #     the climate target_temperature reads it.
-#   - error_code = 0, comp_running = False; everything else left at defaults.
+#   - error_code = None, comp_running = None (unknown, #319/#231); everything
+#     else left at defaults.
 #
 # This is the OFF capture: body[10] = 0x00, setpoint body[15] = 0x3c (60 °C).
 KJRH120L_STATUS_BODY = _bytes(
@@ -646,8 +810,7 @@ def test_kjrh120l_status_surfaces_confirmed_setpoint_only():
     # climate target_temperature (t5s_def if not None) shows 60.0.
     assert status.t5s_def == 60.0
     assert status.set_temperature == 60
-    # No fault (STANDARD's error_code=1 is a misread). No compressor-running
-    # signal is confirmed in this frame, so it is unknown, not False.
+    # STANDARD's error_code=1 is a misread; body[50] is the real fault code (0).
     assert status.error_code == 0
     assert status.comp_running is None
     # raw_body preserved.
@@ -655,7 +818,8 @@ def test_kjrh120l_status_surfaces_confirmed_setpoint_only():
     # The bogus fields the STANDARD decode produced must NOT be populated.
     assert status.total_kwh is None
     assert status.comp_frq is None
-    assert status.box_bottom_temp is None
+    # body[24] == 1 (dhw_enable) and body[49] == 0x13 -> (19 + 60) = 79.0 °C (#131).
+    assert status.box_bottom_temp == 79.0
     assert status.tr_temperature is None
     assert status.ptc_temperature is None
     assert status.exv_drg is None
@@ -726,7 +890,7 @@ def test_kjrh120l_status_power_byte_is_body10_not_body2():
 def test_kjrh120l_status_short_frame_is_safe():
     """A frame too short to carry body[15]/body[10] decodes safe, no crash."""
     status = decode_kjrh120l_status(bytes([0x01, 0x00]))
-    assert status.error_code == 0
+    assert status.error_code is None
     assert status.t5s_def is None
     # Defaults to Off when the power byte is absent.
     assert status.mode == 0
@@ -755,9 +919,10 @@ def test_kjrh120l_profile_applied_to_status_object():
     assert kjrh.set_temperature == 60
     assert kjrh.error_code == 0
     assert kjrh.comp_running is None
+    assert kjrh.ibh_running is None
     assert kjrh.total_kwh is None
     assert kjrh.comp_frq is None
-    assert kjrh.box_bottom_temp is None
+    assert kjrh.box_bottom_temp == 79.0
 
 
 def test_kjrh120l_climate_target_temperature_shows_setpoint():
@@ -844,22 +1009,35 @@ ISSUE_11_SENSORS_BODY = _bytes(
 )
 
 
-def test_standard_profile_status_is_byte_identical_to_legacy():
-    """STANDARD profile leaves decode_its_status output unchanged (regression)."""
+def test_standard_profile_status_applies_51byte_lua_layout():
+    """STANDARD profile applies 51-byte Lua offsets and leaves shorter frames unchanged."""
     legacy = decode_its_status(ISSUE_11_STATUS_BODY)
     out = get_adapter(ModelProfile.STANDARD).decode_status(legacy)
-    assert out is legacy  # no copy, no mutation for the default path
+    assert out.mode == 1
+    assert out.mode_name == "Heat"
+    assert out.status_flags_raw == 0x80
+    assert out.comp_running is True
+    assert out.comp_frq == 51
+    assert out.fan_speed_rpm == 450
+    assert out.comp_run_minutes == 0
+    assert out.pump_outdoor is True
+    assert out.error_code == 0
+
+    short_legacy = decode_its_status(ISSUE_11_STATUS_BODY[:20])
+    assert get_adapter(ModelProfile.STANDARD).decode_status(short_legacy) is short_legacy
 
 
 @pytest.mark.parametrize("sn8", [None, "", "UNKNOWN8", "00000000"])
-def test_standard_profile_sensors_unchanged_for_unknown_sn8(sn8):
-    """An unknown/None sn8 resolves to STANDARD and does not touch the sensors."""
+def test_standard_profile_sensors_apply_51byte_lua_layout_for_unknown_sn8(sn8):
+    """An unknown/None sn8 resolves to STANDARD and applies 51-byte sensor offsets."""
     profile = resolve_profile(sn8)
     status = decode_its_status(ISSUE_11_STATUS_BODY)
     sensors = decode_its_sensors(ISSUE_11_SENSORS_BODY)
     out = get_adapter(profile).decode_sensors(sensors, status)
-    assert out is sensors
     assert out.twin_temp == sensors.twin_temp
+    assert out.odu_current == 4.0
+    assert out.odu_voltage == 235
+    assert out.suction_temp == 18.0
 
 
 def test_query_status_standard_path_unchanged_with_unknown_sn8():

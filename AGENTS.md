@@ -6,6 +6,55 @@ made** so they aren't repeated.
 
 ---
 
+## Principles: what we publish to the user
+
+The integration does what the iLetComfort app does, for users who build automations and long-term
+statistics on its entities. Use these rules when you decide whether to publish a decoded value, how
+to name it and where to use it. The detailed rules in §3–§4 apply them.
+
+**P1. An entity makes a claim, and it claims no more than the evidence shows.** Name an entity for
+what the evidence supports, not for what the value probably means. If a bit is set at the same time
+as power draw, the evidence supports "heating active", not "compressor running". `comp_running` is
+`None` on every ATW `0x01` layout for this reason.
+
+**P2. Unknown shows as unknown.** Never publish a default, a placeholder or a guess as a reading.
+A telemetry field is `None` until a decoder that carries it sets it. In HA statistics an unknown
+energy counter that reads 0 is a meter reset. Template frames are suppressed, not decoded. A dialect
+with no mapped fault field reports `error_code = None`, not `0`.
+
+**P3. Do not hide what the evidence supports.** If a value has good evidence, publish it; at a
+minimum, publish it as a diagnostic entity. If HA hides a value that the vendor layout names and
+hardware confirms, the user knows less than the app shows them.
+
+**P4. The evidence bar: a candidate meaning plus a Dollin hardware observation.** A candidate
+comes from `midea-local`, the vendor bundle or an app capture. The observation is a paired capture or
+log that matches the app, the controller, or an independent meter (for example a power meter).
+A candidate alone is not enough, and a correlation in one log with no candidate meaning is not enough.
+Record the limit of the evidence (units, cycles, conditions) next to the decode. A model with no
+evidence keeps the default behaviour; it is never given a guessed decode.
+
+**P5. Names and unique IDs are permanent.** A unique ID cannot change without breaking user
+automations and history (`tests/test_hardware_corpus.py`). When the meaning is still uncertain,
+choose the name that stays true if a stronger meaning is confirmed later. "Heating active" stays
+true if the bit turns out to be the compressor, because the compressor runs during heating.
+"Compressor running" would be false if the bit turns out to be the heating mode.
+
+**P6. A weak signal stays out of primary state.** A value that rests on one unit or on an
+inference is published as its own diagnostic entity. It does not feed derived or primary state:
+`comp_running`, the climate `hvac_action` or mode, availability, or another entity's value. It
+goes there only after it is confirmed on more than one unit or by a direct signal. In the same way,
+a push-only value does not make a polled entity depend on MQTT health.
+
+**Example (#129, `0x04` `body[1] & 0x01`):** `midea-local` names the bit "heating" (P4 candidate).
+On one Hyundai HPSI-Split, over four cycles on 2026-12-01, the bit came on 2.7–5.3 min after Zone-1
+power, at the same time as the power meter rise. It went off together with Zone-1 power (P4
+observation). This shows that the bit is not Zone-1 power and not the thermostat demand. It does not
+separate compressor operation from the heating mode. The result (2026-12-01): a diagnostic "Heating Active"
+binary sensor (P1, P3, P5). It is push-only and gated like "DHW Active". It is unknown until a `0x04`
+frame arrives (P2). It never sets `comp_running` or `hvac_action` (P6).
+
+---
+
 ## 1. What this integration is (scope)
 
 A Home Assistant integration for **iLetComfort (ITS / BTRI) heat pumps** via the **Midea Dollin cloud**.
@@ -70,6 +119,28 @@ user to do hard work — re-read the whole thread and check the new signal again
 - **Truncated C3 frame** (e.g. `aa,0b,c3,…,01,2e`): the cloud relays the command but the device returns
   a near-empty stub instead of a full status frame. Same family of "this model doesn't answer our
   standard query" as `1214` (see #5 vs #21).
+- **Stale keep-alive connection (#306):** the cloud closes an idle keep-alive connection after about
+  60 s, and the HA-primary poll interval is also about 60 s. The first query of a cycle then sometimes
+  goes out on a closed socket and fails with `RemoteDisconnected` / `ConnectionResetError`
+  (`requests.ConnectionError`). In the #129 log this was 13 of 40 status polls; #12 and #41 show the
+  same line. Reads therefore go through `DollinCloudClient.query_hex_command` /
+  `cloud.call_with_stale_retry`, which repeat the query **once** on `requests.ConnectionError`:
+  status, sensors, the extended subtypes and `list_appliances`. A DNS failure is also a
+  `ConnectionError`, so it is repeated once too (harmless for a read). A timeout
+  (`requests.Timeout`, also `ConnectTimeout`) is not repeated. A SET (`send_hex_command`) is
+  **never** repeated. Writes get a fresh connection from a read first, in
+  `coordinator.async_execute_plan`: a read-modify-write plan sends its fresh read through the
+  retrying `read` of `run_write_plan`, and a static plan (e.g. the KJRH-120L short writes) first
+  sends one warm-up status read (the dialect's `plan_status_read().commands[0]`, reply ignored).
+  When that read still fails, the write fails with "Heat pump command failed" and no SET is sent.
+  The re-auth INFO line includes the vendor code (`AuthError.code`), e.g.
+  `Auth error during poll (code=14005), re-authenticating`.
+  Result on #129 (v0.43.0, 2026-12-01): 448 of 449 polls got a fresh status (before: about 76 %),
+  with 113 retries. The retry line logs only `ConnectionError`, not the inner `RemoteDisconnected`.
+- **`code=9999` ("System error") on a status query:** seen once on #129 (2026-12-01) between good
+  polls. `send_hex_command` raises a plain `ApiError` (not repeated, no re-auth). The poll uses
+  the cached status, logged at DEBUG, and the next poll works. It counts toward the offline Repair
+  only like any other failed query. No handling is needed for a single event.
 - **`code=14005`**: token rejected / **single active session**. The cloud allows **one active login per
   account** — logging in from the app invalidates HA's token and vice versa (the "login war"). The
   integration auto-re-auths on `14005`/`12001`. Workaround for users: give HA its own account and share
@@ -87,13 +158,92 @@ user to do hard work — re-read the whole thread and check the new signal again
   so the 45-minute watchdog expired on a healthy link in every test. The heartbeat is therefore gated
   per dialect (`ProtocolAdapter.periodic_status_push`, `False` for ATW). ATW availability follows MQTT
   connect/disconnect only. Unknown `sn8` → STANDARD keeps the heartbeat.
+  After an MQTT outage longer than `PUSH_OUTAGE_GRACE_SECONDS` (60 s, `const.py`), the `0x04`
+  flags (IBH Running, DHW Active, Heating Active, TBH) read unknown until the next **live** `0x04`
+  frame, in phone app mode too (#368; combined mode since #315). The outage is measured from the
+  first disconnect in `health.on_push_connected`; a shorter outage republishes the cached snapshot.
   On ATW units, phone-app mode only sees the optional subtypes from the setup poll; pushes carry 0x01
   and/or 0x04 only, if anything (#225). Cumulative counters (0x10 energy, 0x0A run hours) are kept on
-  push, but live 0x10 telemetry (compressor frequency/running, pressures, EXV) is only available from the
-  setup poll and goes unknown after the first push. ECO state reflects the setup poll until restart,
+  push, but live 0x10 telemetry (compressor frequency/running, pressures, EXV, temperatures, flow,
+  voltages, DC current, capacity, fan speed) is only available from the setup poll and goes unknown
+  after the first `0x01` or `0x04` push (#372; fresh `0x04` `t4` still applies). ECO state reflects
+  the setup poll until restart,
   because no push frame carries it (0x01 `body[3]` does not change with ECO, #139). Silent on/off
   follows the pushed 0x01 bit; the level comes from the setup 0x05 only while both agree.
+  The ATW `0x04` push `body[1]` is the midea-local `C3EnergyBody` status byte: `0x01` heating,
+  `0x02` cooling, `0x04` DHW, `0x08` TBH, `0x10` IBH. A #129 debug log (Hyundai HPSI-Split,
+  29–30 Nov 2026, 55 frames) has `0x00`, `0x01`, `0x11` (at −6 to −15 °C outdoor, with 3 kW steps
+  on the reporter's power meter), `0x04` and `0x14` (in the DHW disinfection window). A frame
+  arrives when this byte changes, and also without a change: in a 7 h 51 min #129 log
+  (2026-12-01, combined mode, 16 frames, all `retain=False`) five frames had the same `body[1]`
+  as the frame before. All five arrived between xx:00 and xx:02, but not every hour (no frame at
+  09:00, 12:00 or 15:00). A counter increase or a t4 change did not cause a frame. The longest gap
+  between frames was 62.5 min. Two frames 3 s apart (14:01:05 and 14:01:08) had the same counters,
+  t4 and flags, but are not duplicates: they differ at `body[156]`. `T_0000_C3_171H120F_2023062601.lua`
+  (L4363) confirms `body[156]` is `voltage0` (232–240 V mains voltage on #129), decoded onto
+  `sensors.odu_voltage` (skipping `0`/`0xFF` sentinels and keeping live `0x10` voltage when fresher).
+  `0x04` change notifications are **best-effort**: in a 5.5 h #129 log (2026-12-02, v0.46.0, zero
+  MQTT disconnects or errors), the unit/cloud dropped both `0x11 → 0x01` (IBH off) and `0x01 → 0x00`
+  (heating off) for 55 min (15m 22s after polled Zone-1 power went off and house power fell to
+  267 W) until the periodic `12:00:25` push resynced flags to `0x00` (tracked in #385). In the same
+  log, no byte in `0x01` or `0x04` changed during a 6-minute power dip (09:53–09:59, suspected
+  defrost), so neither frame carries a defrost flag on `171H120F`.
+  `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
+  `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
+  `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
+  (never seen set). `0x01` is published as the diagnostic "Heating Active" binary sensor
+  (`HeatPumpState.heating_active`, `atw.atw_heating_active`, from `operation_flags`, so it is
+  unknown until a `0x04` frame and after stale flags); `0x02` is not decoded. Evidence for `0x01` (#129,
+  one unit, four cycles on 2026-12-01): at each heating start the bit came on 2.7–5.3 min after
+  the polled Zone-1 power bit (`0x01` status `body[1] & 0x01`), at the same time as the rise on the
+  reporter's power meter; at each stop both went off within one poll. So it is neither Zone-1
+  power nor thermostat demand, but nothing separates compressor operation from the heating mode.
+  Never map it to `comp_running` or the climate `hvac_action` (see "Principles", P1 and P6). On ATW,
+  `ibh_running` is `None` until a `0x04` frame arrives (only the push carries it), so it stays
+  unknown in HA primary mode without push. "DHW Active", "Heating Active" and "Last Energy Update" exist only where
+  `0x04` can arrive: the ATW `push_operation` capability, gated on `ViewContext.receives_push`
+  (phone app mode, or HA-primary mode with "Also receive MQTT push"; see the next bullet).
+  In the same log the only two `0x01` pushes in about 30 hours were the fault set (`body[23]=0x45`,
+  69 = E8) and the fault clear 5 minutes later. That suggests the unit pushes `0x01` on a fault
+  change; one event only, and the app was also opened near that time.
+  The acquisition state machine stamps every snapshot with the receive times of the last `0x01`
+  (`status_received_at`, `status_source` `poll`/`push`; a poll with a cache fallback keeps the old
+  time) and the last accepted `0x04` (`energy_received_at`). The "Last Status Update" (all models)
+  and "Last Energy Update" diagnostic sensors and the diagnostics `coordinator` block show them.
+  **Retained `0x04` counter guard (#334):** on #129 both counters went back from 14154 / 32267 to
+  14151 / 32260 kWh. A **retained** `0x04` frame (MQTT `retain=True`, a broker replay) whose
+  `total_kwh` or `total_thermal_kwh` is lower than the counter in use keeps the counter in use,
+  each counter on its own (`atw.guard_retained_energy_counters`, through `atw.AtwPushEnergy` and
+  `push_energy.EnergyLedger.record`, from `health.on_push_energy(retained=True)`). Its flags and t4 still apply, and a retained higher value
+  applies. The guarded counter is written as the invalid sentinel into the merged `0x04` state, so
+  `merge_atw_energy_notify` keeps the previous value and no later poll or push rebuild brings the
+  lower value back. This covers phone app mode and HA-primary mode with the latched `push` source.
+  The counter in use is the higher of the published counter and the merged `0x04` counter (#344):
+  before the source latches the `0x04` counters are not published, but a replay must not lower the
+  latest live value that the latch then publishes.
+  A **live** frame is never guarded, so a real meter reset (a replaced or reset controller) still
+  shows on its first live frame. Edge case: if an MQTT reconnect after a real reset replays the
+  retained (lower, post-reset) frame before any live frame, the sensor keeps the old higher value
+  until the next live `0x04` frame, which then applies. On the latched `poll` source the `0x04`
+  counters never apply, so the guard and its log are skipped there. The ignored values are logged at
+  DEBUG with `retain=True` as the cause evidence, and diagnostics show the last guard
+  (`coordinator.energy_counter_guarded`: field names and time). `atw_energy_notify_merged` can then
+  hold `ffffffff` for a guarded counter that had no earlier merged value. Do **not** extend this to a general monotonic
+  guard: one source per unit and session (#314) already removes the `0x10`/`0x04` alternation, and a
+  general guard would freeze a sensor after a real reset and hide the evidence. A live late duplicate
+  from the cloud is not confirmed and is not covered; add a rule only after a log shows it.
   This is documented in `README.md` / `docs/TROUBLESHOOTING.md`. `14xxx` codes are the auth range.
+- **HA-primary mode with MQTT push ("combined mode", epic #312, #313–#317, #334):** the
+  options-flow toggle `CONF_HA_PRIMARY_PUSH` ("Also receive MQTT push") runs the MQTT push
+  client next to polling, only on a dialect with `ProtocolAdapter.supports_primary_push` (ATW).
+  Polling continues. The health machine merges poll and push data: a pushed `0x01` that arrives
+  after the poll start wins over the poll's status, and one energy counter source (`poll` = `0x10`,
+  `push` = `0x04`) is latched per unit and session and kept across restarts
+  (`entry.data[CONF_COUNTER_SOURCE]`). Only a latched source reaches the overlay (#344). The
+  gate, the merge rules, the counter-source table, the persisted source and the reused frames
+  are in [`docs/COMBINED_MODE.md`](docs/COMBINED_MODE.md). Read it before you change
+  `health.py`, `counter_source.py`, `push_supervisor.py`, `probe_runner.py` or
+  `protocols/push_energy.py`.
 - **Energy-statistics service (#275, #277):** the app reads its energy history from a separate
   vendor service, `POST /api/apps-oem/...` on `https://us.ibuildinghvac.com` (`us`) or
   `https://eu.ibuildinghvac.com`, then `https://hbtapp-prod.mideaibp.com` (`eu`). It uses the Dollin
@@ -151,20 +301,37 @@ diagnostics file exists. Never log the serial itself.
   profile yet. Caveat: `sn8` is assumed model-level (shared across units of a model); only ever confirmed
   on one unit per model so far. Do not select or extend a profile from `sn8` alone without corroborating
   frame evidence.
-- `17100007` (`KJRH-120L2`) is a known C3 catalogue model code with no hardware reports or validated
-  decode profile yet. It is intentionally absent from `_SN8_PROFILES` and defaults to STANDARD.
+- `17100007` (`KJRH-120L2`) selects the KJRH-120L2 **page** dialect (#272; see the
+  "KJRH-120L2 page dialect" section below). It answers no C3 subtype query; Zone 1 power (`0x0000`)
+  and Zone 1 target temperature (`0x0004`) writes on page `0x2010` are validated on hardware (#378),
+  while run-mode switching and all other fields remain refused.
 - **Callers never branch on `ModelProfile` (#110).** Outside `protocols/`, code asks the adapter: reads
   (`decode_status`/`decode_sensors`, `build_snapshot` → `apply_overlays`), writes (`plan_write`),
   entity projections (`entity_capabilities`, `climate_view`), which optional subtypes to query
-  (`optional_probes` → `OptionalProbe` specs; the coordinator keeps `ProbeState`, session-disable and
-  transient fallback), and capability flags (`accepts_energy_notify`, `offers_c3_basic_control`,
-  `latches_zone1_capability` + `observed_zone1`, `periodic_status_push`, `sensors_placeholder`).
+  (`optional_probes` → `OptionalProbe` specs that name their client `fetcher`, their
+  `capability` (the key of the session `ProbeState` in `DeviceCapabilities`, a map filled from
+  `protocols.all_probe_specs()`, #360) and their `diagnostics_key` (the key in the diagnostics
+  `probes` block, a contract: every dialect shows the same keys); `probe_catalogue` lists every
+  probe for the probe outcomes;
+  `reusable_subtypes` names what a poll may reuse; `OptionalProbeRunner` keeps `ProbeState`,
+  session-disable and transient fallback, #348), the push energy frame (`push_energy` rules, None
+  on a dialect that does not overlay a push energy frame; #358 removed the separate
+  `accepts_energy_notify` flag; `mqtt.py` routes a frame with `protocols.is_push_energy_frame`,
+  which asks the rules of every dialect: the union, because the push client has no `sn8`; the
+  health machine applies a frame only when its subtype is the selected dialect's
+  `rules.subtype`, else it only counts as push activity, #360), and capability flags (`offers_c3_basic_control`,
+  `latches_zone1_capability` + `observed_zone1`, `periodic_status_push`, `accepts_status_push`,
+  `polls_extended_telemetry`, `sensors_placeholder`).
   Only `diagnostics.py` and `protocols.dialect_label` (for the INFO model log) read `adapter.profile.value`, as an output label. Need a new model-specific
   decision? Add an adapter method or flag (named for the behaviour, not the model) to
   `ProtocolAdapter` (`protocols/base.py`) and implement it in every dialect.
 - **Adding a dialect:** create `protocols/<dialect>.py` with an adapter class implementing every
   `ProtocolAdapter` member, add a `ModelProfile` member and its sn8 code to `protocols/profile.py`,
   register the adapter in `protocols/__init__.py::_ADAPTERS`, and add its captures to `tests/corpus/`.
+  A new optional probe needs a unique `capability` and `diagnostics_key`; its key then shows in
+  the diagnostics `probes` block of every dialect (the golden file changes). Code outside
+  `protocols/` must not use a dialect symbol: `tests/test_architecture.py` checks every import and
+  `protocols.<dialect>.X` access by name against `DIALECT_IMPORT_ALLOWLIST` (#360).
 
 Key decode constants (`api.py`): base offset `d=1` (body[0] is the subtype byte);
 `_temp_offset(raw) = raw - TEMP_OFFSET` with `TEMP_OFFSET=35`, returning `None` for
@@ -184,9 +351,12 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   `tests/test_dialect_profiles.py`; it is not in the corpus). `decode_c3_basic` decodes them into `C3BasicStatus.tbh_control` / `hmi_energy_analysis` /
   `sys_energy_analysis` (`None` on a 24-byte frame) for **diagnostics only**. The bit names are a
   `midea-local` candidate and are not confirmed on Dollin hardware.
-  **Open hypothesis, not a gate:** `body[24] & 0x20` is set on the units where the `0x10` query works
-  (NØRDIS #120, Galmet #118, Airwell #139) and clear on Rotenso, where `0x10` gives `1214`. The
-  evidence has these limits:
+  **Disproved hypothesis, do not use as a gate:** it was thought that `body[24] & 0x20` is set on
+  the units where the `0x10` query works (NØRDIS #120, Galmet #118, Airwell #139) and clear on
+  Rotenso, where `0x10` gives `1214`. The EcoSpar #141 diagnostics (v0.35.3) disprove it: that unit
+  answers `0x10` (and `0x0A`, `0x05`, `0x07`) with `body[24]=0x00`, so both `0x20` and `0x40` are
+  clear. No byte of the `0x01` frame is known to predict `0x10` support, so the probe-and-disable
+  logic stays the only test. The earlier evidence and its limits:
   - In the corpus, `0x20` and `0x40` are set together on all 27-byte frames and on no 25-byte frame.
     The corpus cannot separate the two bits, and inside the corpus the frame length is an equal
     predictor.
@@ -200,17 +370,30 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
     (`body[25]` was `0x91`, and `0x90` in one frame). Both bits are clear on a 27-byte frame, so
     this unit can separate the frame length from the bits. It cannot separate `0x20` from `0x40`.
     v0.33.4 did not recognise the `0x02` frame of this unit as a placeholder, so it did not send
-    the `0x10` probe, and the `0x10` result is not known. Record the result when a diagnostics
-    file from v0.33.5 or later arrives.
-  Do not gate the `0x10` probe on this bit until more diagnostics files confirm it.
-- ATW sets `error_code=0` and `comp_running=None` (no confirmed running signal in any 0x01 layout; only 0x10 sets it).
+    the `0x10` probe. The v0.35.3 diagnostics (attached to #141 on 2026-11-27) show
+    `0x10_unit_params.supported = True` with a full `0x10` frame, so `0x10` works with both bits
+    clear.
+- ATW reads `error_code` from `body[23]` only when the frame matches the C3 basic layout, else 0.
+  It is 0 in every corpus capture. #129 (Hyundai HPSI-Split) pushed `0x45` (69 = panel E8, water flow
+  fault) and then `0x00` five minutes later (corpus cases `atw_hyundai_25byte_e8_*_push_issue129`).
+  Before #129 the ATW dialect forced it to 0, so the fault never showed. Known limit:
+  `decode_c3_basic` returns None in Auto mode (`[4]` not 2/3), so `error_code` stays 0 in Auto mode,
+  also when the unit has a fault. Do not decode `[23]` without a C3 basic match until a capture
+  confirms the layout in Auto mode.
+- ATW sets `comp_running=None` (no confirmed running signal in any 0x01 layout; only 0x10 sets it).
+  On #129 (`171H120F`, v0.47.0 `iletcomfort.capture_probe` `mode: pages`, 2026-12-02), all four
+  KJRH-120L2 page queries (`0x2010`, `0x2F10`, `0x2F12`, `0x2F17`) were also rejected with
+  `code=1214`, like `0x10`.
 - `decode_atw_status(body)` implements this. Uncertain HVAC mode/action is left conservative — validate
   on hardware before adding.
 - **Sensor-template variant (#38, Galmet Prima 8GT):** a 75-byte `0x02` response containing only the
   subtype, 50 zeroes, and twelve `03,1e` pairs is a cloud placeholder, not live telemetry. The app can
   show live Zone-1 water/outdoor values that do not occur in that frame. Suppress template-derived
   temperatures and ODU current/voltage as unavailable, while retaining the status-derived Zone-1/DHW
-  setpoints and DHW tank temperature. Gate on the frame structure as well as the ATW profile;
+  setpoints and DHW tank temperature. Since #341 `AtwAdapter.decode_sensors` keeps no field from a template:
+  it returns a fresh `ITSSensors` with only `raw_body`. Before, the device `sw_version` showed
+  `2000-00-00 v0` from the template, and the diagnostics showed template values for water flow,
+  DC current/voltage and the online unit count. Gate on the frame structure as well as the ATW profile;
   never suppress or remap all `171H120F` sensor frames from `sn8` alone. The template also appears as
   38 bytes with constant `0x28` and no separator (Rotenso #124, Kaisai #123) and, on NØRDIS (#132),
   in Galmet's 75-byte shape with non-zero group payloads that read like `hh,00,hh,00` time slots — the
@@ -288,6 +471,34 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   counters (`total_kwh`, `total_thermal_kwh`) use the same sentinel filter as `0x04`
   (`atw.valid_energy_counter`: `0`/`0xFFFFFFFF` are never applied; the field keeps the base status
   value, i.e. unknown after a fresh poll/push decode, never `0`; #232).
+- **`0x10` / `0x0A` values matched to the wired controller (#341, #366):** a Kanion S10kW-1N sent
+  two diagnostics files, each within one minute of photos of the nine `OPERATION PARAMETER #00`
+  pages (2026-12-01). Exact in both: Heat Pump Capacity `0x10[58..59]` u16 /100 kW (3.02, 2.20;
+  midea-local reads one byte at `[58]`), compressor suction Th `[47]` s8 (−3, −2; new field
+  `suction_temp`, **not** `th_temp`, which is the DHW tank), target frequency `[49]` (32, 38; also
+  #118), and compressor run time in minutes `0x0A[2..3]` u16 (3620, 3694). Fan speed `[3]`×10 and
+  compressor current `[17]` also match (#118 has four varying Sinum pairs for `[17]`). All six are
+  diagnostic sensors, disabled by default, gated on a live `0x10` frame like EXV. They are live
+  values: a reused or retained `0x10`/`0x0A` gives only its counters and **clears** these six
+  values (`_ATW_UNIT_LIVE_STATUS_FIELDS`, `sensors.suction_temp`, `live=False`), because a phone-app
+  push rebuild starts from the cached snapshot and would otherwise republish the setup-poll value
+  (P2). A transient probe failure reuses the last good frame for one poll, as for `comp_frq`. The run time is a timer of unknown reset behaviour, so it is `MEASUREMENT`, not
+  `TOTAL_INCREASING`. The same captures confirm water flow (0.72/1.48 m³/h) and `total_kwh`
+  (= controller POWER CONSUM 729/730 kWh). Not decodable yet: SV1–3, pumps, backup heaters and gas
+  boiler (identical in both sets; `0x10[28..33]` constant). Without a T1 sensor, `[34]` copies TW_O,
+  so never publish T1 from it. `0x19` (25) is not a "not connected" marker: the controller shows
+  Tw2 `[35]` and Ta `[39]` as `--` but T5 `[38]` as 25 °C with the same byte.
+- **The `0x10` reply holds the unit serial:** the full reply is about 200 bytes. From `body[96]` it
+  has string blocks: `-` padding at 96..159 on #118, and the unit serial in ASCII at 160..191 (the
+  `sn8` at 169..176). No decoded field is at or after `body[96]` (the last one is the thermal counter
+  at 71..74). `mask_atw_unit_params_serial` sets `body[96:]` to zero and keeps the length. It runs
+  in `query_atw_unit_params`, in the coordinator before the body goes into `raw_frames` or the
+  transient cache (`OptionalProbe.sanitize`), and in `apply_atw_unit_params` before `raw_body`
+  is set. So diagnostics (`raw_frames`, `sensors.raw_body`) never show the serial. The debug log
+  lines use `protocols.redact.redact_frame_hex_for_log`, which masks any C3 body that starts with
+  `0x10`, and the fresh-read and short-sensors `ApiError`s give only the body length and the first
+  3 bytes. Before this fix the diagnostics file and the debug log published the serial. If a new
+  field is decoded from `body[96]` or later, move the mask start and pin the change with a test.
 - **Airwell Wellea Split (`sn8 171H120F`, #139) controlled Silent/ECO test:** 27-byte status with
   `body[2]=0x73`, `body[3]=0x90`, tail `e0,05,00` (does not match the `body[3:6] == a0,03,03`
   Galmet/NØRDIS signature). Both Silent Level 1 and Super Silent (Level 2) set `body[3] & 0x02`
@@ -297,15 +508,21 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   ON/OFF, `bit 1` timer 1, `bit 3` Super Silent retained even when OFF, `body[2..9]` timer slots)
   and **`0x07`** 7-byte ECO (`bit 0` ON/OFF, `bit 1` timer, `body[2..6]` timer slots). We also
   retain the `0x05 <= 6B` ECO fallback (`midea-local` #300) in `apply_atw_silent` / `apply_atw_eco`.
-- **Cross-checking `midea-local` before reverse-engineering `0xC3`:** Do **not** add `midea-local`
-  as a runtime dependency (it couples to local LAN/MSmartHome and risks HA Core dependency clashes),
-  but **do** cross-check [`midea-lan/midea-local`](https://github.com/midea-lan/midea-local)
-  (`midealocal/devices/c3/message.py`) before reverse-engineering any `171H120F` subtype (`0x01`,
-  `0x04`, `0x05`, `0x0A`, `0x10`) or `0xC3` SET command (`MessageSet`, `MessageSetECO`,
-  `MessageSetSilent`). Treat `midea-local` as the candidate byte map and still verify against at
-  least one real Dollin hardware capture before shipping.
+- **Cross-checking `wuwentao/midea-lua` and `midea-local` before reverse-engineering `0xC3`:**
+  Before guessing any `0xC3` byte offset, bitmask, scaling rule, or SET frame format, check the
+  official vendor-authored Lua 5.1 protocol scripts archived in
+  [`wuwentao/midea-lua`](https://github.com/wuwentao/midea-lua/tree/main/lua/0xC3) (`lua/0xC3/`):
+  `T_0000_C3_171H120F_2023062601.lua` (ATW), `T_0000_C3_17100003_2024011601.lua` (KJRH-120L),
+  `T_0000_C3_171000AU_2024010201.lua` (AQUAPURA), and `T_0000_C3_10004830_2025112601.lua`
+  (KJRH-120L2 `17100007`). Also cross-check
+  [`midea-lan/midea-local`](https://github.com/midea-lan/midea-local)
+  (`midealocal/devices/c3/message.py`), without adding `midea-local` as a runtime dependency (it
+  couples to local LAN/MSmartHome and risks HA Core dependency clashes). Treat both Lua scripts and
+  `midea-local` as **P4 candidate byte maps** — still verify against at least one real Dollin
+  hardware capture before publishing.
   Known divergence: `midea-local` reads the `0x10` fan speed at `body[4] * 10`, while Galmet #118
-  hardware shows `body[3]` (`0x35` → 530 RPM, matched to Sinum). Do not copy that offset.
+  hardware (and `T_0000_C3_171H120F_2023062601.lua`) show `body[3]` (`0x35` → 530 RPM, matched to
+  Sinum). Do not copy that offset.
 
 ### `171H120F` control: standard Midea C3 SET — hardware-validated on Rotenso Aquami (water) & Heiwa (#42, room), opt-in
 - **Writes work with the standard Midea C3 SET**, not the 62-byte ITS frame (`build_c3_set`, `1214`):
@@ -365,12 +582,80 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   hardware lacks a zone is not known. See `docs/KJRH120L_SYSTEM_DECODE.md`.
 - DHW uses a separate Number entity and the confirmed short field `0x07` write. Pure-DHW keeps its
   existing climate behavior.
+- **Controls from the 2026-12-01 app capture (#69)**, each confirmed by read-back on one dual unit
+  (docs PR #353). All are gated like the Zone-1 entities (`kjrh120l_zone1`, the latched flag). The
+  DHW Power switch uses that gate too: there is no wider KJRH-120L entity gate, and the evidence
+  comes from a dual unit only.
+  - Auto run mode: field `0x03` value 5, read at status `body[11]`. The Mode select offers
+    `heat`/`cool`/`auto`. Auto is paired with the current Zone-1 setpoint unchanged, as the app sent
+    it (`00030105ff00040123ff`); no Auto range is decoded, so Zone 1 Target is unavailable in Auto.
+  - Zone 1 Weather Curve switch: `00 36 01 <0/1> ff`. Its state is read from `body[16]` and
+    `body[80]`, which moved together in the capture; the vendor has separate heat and cool curve
+    states and which byte is which is unknown (`kjrh120l_zone1_curve_state`). On when either byte
+    is 1, off only when both are 0, otherwise unknown (also on a body of 80 bytes or less; the
+    captured `0x01` body is 94 bytes). With the curve on, `body[12]` is the curve's target and the
+    unit ignores field `0x04`. A mode change (heat, cool or auto) would store the curve's target as
+    the fixed setpoint through its paired `0x04` (52 against 35 on the test unit), and no app
+    capture shows a mode change with the curve on. The projection carries this:
+    `EntityCapabilities.kjrh120l_zone1_target` (`kjrh120l_zone1_target_support`) is available and
+    writable only while the curve is known to be off. While it is on or unknown, Zone 1 Target is
+    unavailable (as in Auto) and the Mode select keeps its state but raises the support's
+    `read_only_reason` (`KJRH120L_RUN_MODE_CURVE_ACTIVE` or `KJRH120L_ZONE1_CURVE_UNKNOWN`) before
+    anything is sent. The Heat Pump climate still shows the target. `plan_write` stays the last
+    guard: it refuses a Zone-1 target write (`KJRH120L_ZONE1_CURVE_ACTIVE`) and a mode change
+    (`KJRH120L_RUN_MODE_CURVE_ACTIVE`), and an unknown curve state with
+    `KJRH120L_ZONE1_CURVE_UNKNOWN`. The climate entity writes neither field on this model (dual:
+    read-only Zone-1 card; pure-DHW: the DHW field `0x07`). In phone app mode
+    `read_only_capabilities` replaces a `read_only_reason` with `PHONE_APP_READ_ONLY`, the same
+    text as the session refusal.
+  - Fast DHW (`00 0b 01 <0/1> ff`, `body[19]`) and TBH (`00 0a 01 <0/1> ff`, `body[18]`) switches.
+    The unit acks either with code 0 and drops it unless the tank is below the DHW setpoint, so the
+    state comes from the read-back only, never from the command.
+  - Silent Mode switch and Silent Level select (Silent / Super silent). The switch state is status
+    `body[21]` (`silence_set_state`; `body[31]` is `silence_on_state`, off outside a timer window).
+    Every Silent write is a read-modify-write plan: a fresh `ffff050505ff` read
+    (`build_kjrh120l_query(0x05)`, the one builder that `Kjrh120lAdapter.build_query` also uses),
+    then the whole group `02` block, fields `0x3a`..`0x45` in order (`02 <field> 01 <value> ff`),
+    copied from 0x05 `body[field - 0x32]` (`body[8..19]`) with only the target fields changed. The
+    unit's 0x05 reply of 2026-12-01 (pinned in `tests/test_kjrh120l_controls.py`) has a 21-byte
+    body: header `05 fe 02 3a 02 45 00 0c` (group `02`, fields `0x3a` to `0x45`, count 12), the
+    twelve values, then `ff`.
+    It holds no serial, so it is stored unmasked. `kjrh120l_silent_block` refuses a 0x05 reply
+    shorter than 20 bytes, one whose first 8 bytes are not that full header, one with enables or
+    level outside 0/1, or one with timer bytes outside 0-23 / 0-59: the write is refused before any
+    SET, and timer bytes are never invented. On changes only `0x3a` and the level only `0x3b`. Off
+    sends `0x3a` = 0 **and** clears both timer enables (`0x3c`, `0x41`), keeping the times, as the
+    app does: in the iOS capture of 2026-12-01 (third session, same unit), Silent off with timer 1
+    enabled (block `1,0,1,12,0,15,0,0,22,0,7,0`) sent `0x3a` = 0 together with `0x3c` = 0, and the
+    next reads showed `body[21]` 1 to 0 and every enable 0. Only timer 1 was armed there; `0x41` is
+    cleared too because the unit holds `0x3a` at 1 while either enable is 1 (script replay,
+    2026-12-01). This app capture replaces the earlier script-replay-only reason. The level is kept
+    while Silent is off and selecting it does not switch Silent on. A Silent write is refused
+    (`KJRH120L_SILENT_NEEDS_ZONE1`) unless the unit is dual (latched or Zone 1 in the status).
+  - Subtype 0x05 for the level comes from the KJRH `OptionalProbe` in `probe_catalogue`
+    (`fetcher="query_kjrh120l_silent"`, `capability="kjrh120l_silent"`). The dialect asks for it
+    only with the Silent entities' evidence: `optional_probes(..., zone1_latched=...)` (the
+    coordinator passes its latch through `OptionalProbeRunner.async_run`) or Zone 1 in this frame,
+    and only when the status carries `body[21]`. A pure-DHW unit never sends it.
+    `ILetComfortClient.query_kjrh120l_silent` sends the short query (the cloud rejects the long C3
+    query here) and raises `ApiError` when the reply fails `kjrh120l_silent_block`, so the first
+    rejection or invalid block disables the probe for the session and the level select goes
+    unavailable; Silent writes still try their own fresh read. Its `ProbeState` is its own
+    (diagnostics `0x05_kjrh120l_silent`), never the ATW `atw_silent` / `0x05_silent`. On a push
+    rebuild the retained 0x05 level applies only while its `0x3a` agrees with the pushed
+    `body[21]` (the ATW rule).
+  - Silent Mode state never falls back to the legacy `ctrl_flag`: the adapter flag
+    `legacy_silent_flag` is False for the KJRH-120L, so a body without `body[21]`, also one too
+    short to decode at all, reads unknown, not off.
+  - Not written: the curve type (`0x2d`, only values 1 and 6 captured, range unknown) and the Silent
+    timer times (never changed in the app).
 - Outdoor ambient temperature (`t4_temp`) is decoded from `body[57] - 196` (v0.20.0, #156), live-
   verified on v0.22.0 (#142 `@keramys`: `0xca` → 6.0 °C matching app 6 °C). In `@keramys`'s Normal vs
-  Silent Level 2 capture diff, `body[21]` and `body[31]` both flipped `0x00 → 0x01` (candidates
-  only; not decoded yet) while `body[49]` remained `0xdd` (tank temp remains unmapped). `@keramys`'s
-  working unit also reports `authStatus=0, activeStatus=0` in `appliance` metadata, so those zero
-  flags alone do not explain `code=1214` (relevant to #121).
+  Silent Level 2 capture diff, `body[21]` and `body[31]` both flipped `0x00 → 0x01` (#69
+  confirmed them as `silence_set_state` and `silence_on_state`; only `body[21]` is decoded)
+  while `body[49]` remained `0xdd` (tank temp remains unmapped). `@keramys`'s working unit also
+  reports `authStatus=0, activeStatus=0` in `appliance` metadata, so those zero flags alone do not
+  explain `code=1214` (relevant to #121).
 - **The KJRH-120L `0x02` frame is mostly zero and no field in it has ever matched the app, so nothing
   from it is published** (#119, #131, #136, #142). It is not byte-identical across captures: #119's two
   differ at `body[12]` (`0x1e`/`0x00`), and #142 v0.18.3 has `03,64,08` at `body[14..16]` (decoded as
@@ -383,6 +668,14 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   energy and compressor data is the 247-byte `0x10` (`docs/KJRH120L_SYSTEM_DECODE.md`, unmapped).
 - **`comp_running` is unknown (`None`) on KJRH-120L.** The status frame has no confirmed
   compressor-running signal, and DHW/Zone-1 power is not one. Never report it as `False`.
+- **`ibh_running` is unknown (`None`) on KJRH-120L and KJR-86T3 (#130).** No IBH signal is mapped
+  from their frames. `ITSStatus.ibh_running` defaults to `False`, so each of these decoders must set
+  it to `None`. Before this fix, "IBH Running" showed "Not running" on a KJR-86T3 unit.
+- **`error_code` is unknown (`None`) on KJRH-120L, KJR-86T3 and KJRH-120L2 (#319).** No fault field
+  is mapped in their frames, tables or pages. `ITSStatus.error_code` defaults to `0`, so each of these
+  decoders must set it to `None`. "Error Code" and "Error" then show unknown, not `0` and OK.
+  `HeatPumpState.has_error` is `None` when the code is `None`. No Repair issue reads the error code.
+  To map a fault field, get diagnostics while the app or the controller shows a fault (see #319).
 - The #148 corpus cases' `0x02` frame appears byte-identical to the #5 frame (50 bytes), while
   `docs/KJRH120L_SYSTEM_DECODE.md` says the #148 unit's `0x02` is 99 bytes, so it is likely filler,
   not a #148 capture.
@@ -397,15 +690,95 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   power, `[14]` mode (`0x40` Eco), `[15..16]` DHW setpoint, `[17]` silence, `[20]` SG-ready; table 900
   `[30]` tank temp (→ `th_temp`); table 1000 `[31]` voltage, `[43]` Tp, `[45]` Th, `[47]` T3, `[49]` T4,
   `[85..88]` energy u32 /100 kWh. Table 100 reports the 38–70 °C DHW range.
+- **Table 1000 holds the unit serial (#130):** from byte 125 the table is a zero-padded string area.
+  On the #130 unit, bytes 157..178 held a 22-character ASCII serial; the #126 unit had zeros. Only
+  the firmware string (`V8`/`V10`, bytes 205..212) is kept; `mask_kjr86t3_serial` sets every other
+  byte from 125 to the end to zero (no decoded field is there). It runs before the frame is stored,
+  so diagnostics (`raw_body`, `sensors_temperature_scan`) never show the serial.
+  `redact_kjr86t3_frame` masks the same bytes in the MQTT debug log lines, and the table-mismatch
+  `ApiError` gives only the body length and the first 3 bytes, never the reply. Before this fix the
+  diagnostics file published the serial.
+  **General rule:** never store, log or raise a raw table 1000 reply or a raw ATW `0x10` reply
+  (both hold the unit serial). Mask the body before it is stored. Send every frame hex that goes
+  into a log line through `protocols.redact.redact_frame_hex_for_log` (it applies both rules). An
+  error text gives only the body length and the first 3 body bytes, never the reply.
+  A second unit (#130) agrees with the app: setpoint 46 °C, tank 50.2 °C (app 50), T4 14.1 °C
+  (app 14), energy 210.49 kWh (exact).
 - **Reads are declarative (`ReadPlan`):** `ProtocolAdapter.plan_status_read` / `plan_sensors_read`
   (pure/sans-I/O, mirrored after `WritePlan`) return table 500+1000 and 1000+900 read plans for
-  KJR-86T3 and standard subtype 0x01/0x02 read plans for every other dialect.
+  KJR-86T3, page 0x2010+0x2F12 and 0x2F10 read plans for KJRH-120L2, and standard subtype 0x01/0x02
+  read plans for every other dialect.
 - **Writes:** message type `0x02`, body `00 <table> ff ff 83 ff 00` + data; a field read at reply
   body[k] is written at body[k−4], `0xff` leaves a byte unchanged, and the body keeps the table length
   (a 35-byte table-500 write is echoed). The device replies with the updated table; an **echo of the
   command means rejected** (`WritePlan.verify`). Validated: DHW setpoint and silence (table 500).
   Power at `[13]` is not applied through table 500, and SG-ready accepted 0 but refused 1, so power,
   mode, boost and SG are refused before sending. Silent Mode is single-level (Level 2 refused).
+- `accepts_status_push` is False (#308): a pushed `0x01` frame does not use the table layout, so the
+  acquisition state machine keeps the polled table status. No `0x01` push has been seen from this
+  controller.
+- No table field is mapped to a fault code, so `error_code` is `None` (unknown, #319). Tables 0, 400,
+  600 and 610 are not read; one of them can hold the fault code.
+
+### KJRH-120L2 page dialect (`sn8 17100007`, Kaisai KHC-12RY3-B, #272) — read-only, one unit
+- The controller echoes the C3 `0x01` query (1-byte body `aa,0b,c3,…,03,01,2e`), so STANDARD setup
+  failed. It answers **page** queries through the same `send_hex_command`: message type `0x03`,
+  body `00 <page u16 BE> ff 1c ff ff 00 ff ff` (`build_kjrh120l2_page_query`). Reply body
+  (frame[10:-1]): `00 <page u16 BE>`, then the page data. A reply shorter than 20 bytes or for another
+  page is an `ApiError`; its text gives only the body length and the first 3 body bytes, never the
+  reply (#320, same rule as KJR-86T3 #130). Values are big-endian: temperatures i16 ×10 (`7fff`/`8000` = unused), other
+  u16 `ffff` = unused, u32 counters `0`/`ffffffff` = unknown (`None`, never 0).
+- Reads: `plan_status_read` = pages `0x2010` + `0x2F12`, `plan_sensors_read` = page `0x2F10`.
+  Page `0x2F12` is optional: an echo or a reply for another page leaves both energy counters
+  `None` and the status is still decoded from `0x2010`. A cloud `ApiError` from
+  `send_hex_command` (for example `1214`) still stops the whole status read.
+  In phone app mode the values come from the setup read only (no usable push).
+  `apply_overlays` copies the `0x2F10` status fields (compressor, pressure, EXV, run hours) into the
+  status. When the sensors query fails, the cached `0x2F10` page gives those values.
+- `0x2010` (configuration): `[10]` Zone-1 power, `[13]` run mode (midea-local C3: 1 auto, 2 cool,
+  3 heat; only heat seen), `[14..15]` Zone-1 water target. Power off → status mode 0; on → heat 1,
+  cool 2, auto 3 (the legacy view shows auto as off); another run mode → 0 `Unknown(<n>)`.
+  For diagnostics only (`ITSStatus.kjrh120l2`, `Kjrh120l2Status`): `[16..17]` Zone-2, `[18..19]` room
+  and `[20..21]` DHW targets, `[30]` DHW capability, u16 ×10 limits `[43..50]` Zone-1 heat max/min and
+  cool max/min, `[59..62]` room max/min, `[63..66]` DHW max/min, and the raw `0x2F12` body as hex.
+- `0x2F10` (telemetry): `[10]` compressor Hz (`comp_running = comp_frq > 0`), `[13]` T3, `[15]` T4,
+  `[19]` water inlet, `[21]` water outlet, `[23]` ODU current A, `[25]` ODU voltage V, `[39]` high
+  pressure ×10 = kPa, `[52]` water flow (/100 m³/h), `[88..91]` compressor run hours, `[127]` EXV steps,
+  `[141]` DC bus V, `[143]` DC current /100 A.
+- `0x2F12` (energy): `[25..28]` produced thermal energy and `[37..40]` consumed electrical energy,
+  u32 /100 kWh.
+- Not mapped: `0x2F10` Tp (discharge, `[17]`), Th (suction, `[43]`), TF (`[46]`), buffer tank (`[137]`),
+  fans, pump hours and pump PWM. The integration's `tp_temp`/`tf_temp`/`th_temp` mean plate HX,
+  refrigerant and DHW tank, which are different sensors, so they stay `None`. The `0x2F12`
+  instantaneous power and capacity are not mapped. Page `0x2F17` is not read. `0x2010[104..108]`
+  is the controller clock (`YY MM DD HH MM`, local time; about 10 minutes fast on the #272 unit); not
+  published.
+- Evidence limit: one unit, captured 2026-11-30 with the compressor running (plus a 2026-11-29 `0x2010`
+  frame with Zone 1 off), compared with controller photos taken at a different time. **Paired** on
+  2026-12-01 (a log of 8 records, 18:05–18:11 UTC, with controller photos taken in the same
+  seconds; two records are pinned in `tests/test_kjrh120l2.py`): the Zone-1 target (`[14..15]`
+  followed a change 64 → 65 → 64 °C), water outlet (58.1 °C exact), T4 and run mode (Heating).
+  Zone-1 power `[10]` went 1 → 0 in the log, but no controller screen shows Zone-1 power, so it is
+  not paired: the controller's "Operating status" is another field (it read Off at 18:05 while `[10]`
+  was 1). No value was photographed while the compressor ran (frequency, pressure, EXV, currents,
+  `0x2F12` power/capacity), so those are still not paired with a controller reading. Who sent the 2026-12-01 target and Zone-1 changes (app,
+  controller or the reporter's prototype) is not known, so they are no write evidence.
+- `0x2F17[11]` is a candidate for the controller's "Operating status" (from the reporter's prototype
+  only; not mapped). It read 0 at both Off photos and 1 in the one frame with the compressor at
+  24 Hz (no photo). At 18:10:51 it read 0 with the compressor still at 11 Hz, so it is **not**
+  compressor running (P1). Not published until a paired On capture and a P4 candidate exist; reading
+  it would add a fourth page query to every poll. If published: a diagnostic entity that never sets
+  `comp_running` or `hvac_action` (P6).
+- Flags: `periodic_status_push = False`, `accepts_status_push = False` (a pushed `0x01` frame does not
+  change the polled state), `polls_extended_telemetry = True` (`HeatPumpState` then publishes EXV, water
+  flow, DC bus and thermal energy, which are otherwise ATW `0x10` only). No optional entities; the
+  climate is a read-only Zone-1 card (target from `[14..15]`, bounds from the decoded limits, fallback
+  35–65 °C; current temperature = water outlet, then inlet).
+- Writes: a sparse TLV on page `0x2010` (from midea-local #898) is **not validated**. `plan_write`
+  refuses every command (`KJRH120L2_WRITES_REFUSED`).
+- No page field is mapped to a fault code, so `error_code` is `None` (unknown, #319).
+- Not in `tests/corpus/`: the corpus decodes `0x01` frames, which cannot express page reads (same
+  choice as KJR-86T3). The real frames are pinned in `tests/test_kjrh120l2.py`.
 
 ### AQUAPURA profile (`sn8 171000AU`, AQS Energie split HPWH, #12; discriminator collision under audit)
 - The real water/tank temp is in `status.box_bottom_temp` (status byte[17], offset-decoded → e.g. 40 °C).
@@ -432,9 +805,15 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   exactly 0.0. `AquapuraAdapter.decode_sensors` then sets `th_temp` to `None`, so "DHW Tank
   Temperature" is unknown and not 0.0 °C. Do not use the raw `0x02` `body[17]` byte as the tank
   temperature: no app value confirms it (corpus case `aquapura_null_fill_tank_live_inlet_outlet`).
-- The 16-bit ITS energy counter (status `body[44..45]`, `decode_its_status`) is 0 on units that do
-  not report energy (this variant and the #11 frame). A raw 0 keeps `total_kwh` as `None`, because
-  the sensor is `TOTAL_INCREASING`. No other sentinel is filtered.
+- The 16-bit ITS counters in `decode_its_status` feed `TOTAL_INCREASING` sensors: energy (status
+  `body[44..45]`) and compressor run hours (`body[46..47]`). A raw `0` or `0xFFFF` keeps the field
+  `None` (`_valid_u16_counter`, #234, #252). Evidence (#234): the energy counter is 0 on all three
+  real STANDARD/AQUAPURA frames (#11, #12 v0.6.0, the null-fill variant), so no unit is known to
+  report energy here. Run hours are 22, 850 and 168. Fan run hours (`body[48..49]`, not exposed) are
+  0 on all three. No frame has shown `0xFFFF` or a wrap, and no app value confirms the energy unit.
+  Do not add wrap tracking without such a capture; HA's own reset handling covers a real wrap.
+  The same filter applies to the ATW `0x0A` run hours (`apply_atw_hmi_params`): a raw `0` or
+  `0xFFFF` keeps the previous value.
 
 ### Entity routing (important)
 - Entities read **only domain-named `HeatPumpState` properties** (`protocols/base.py`), never
@@ -460,8 +839,9 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   (`entity.target_command`).
 - **Which optional entities exist is dialect-owned (#192):** `ProtocolAdapter.entity_capabilities(status,
   ViewContext)` returns an `EntityCapabilities` (`protocols/views.py`): one `EntitySupport(exists,
-  possible, available, writable)` each for Boost, Silent Mode (mute), Zone-2 climate, DHW water heater,
-  the opt-in C3 switches, Zone-2 curve, Fast DHW and the KJRH-120L Zone-1 group. Read it as
+  possible, available, writable, read_only_reason)` each for Boost, Silent Mode (mute), Zone-2
+  climate, DHW water heater, the opt-in C3 switches, Zone-2 curve, Fast DHW, the KJRH-120L Zone-1
+  group and the KJRH-120L Zone 1 Target / Mode writes (`kjrh120l_zone1_target`, curve-gated). Read it as
   `coordinator.entity_capabilities` (`protocols.project_entity_capabilities(sn8, state, ctx)`); while
   `sn8` is unknown, `exists` comes from the STANDARD default and anything any dialect could expose stays
   `possible` (`profile_settled=False`). Platforms add entities with `entity.async_add_supported` and
@@ -476,20 +856,48 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   cannot show as read-only (Boost, Silent Mode, KJRH-120L Zone-1 group) keep their state and are refused
   by that guard. `REMOVABLE_CAPABILITIES` do not depend on the opt-in, so a mode change never
   removes registry entries.
-- **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no write was ever captured for them
-  (they sent DHW-OFF before #229 and refuse since). Because they used to be created for every model,
+- **Push-only entities (#129):** `ViewContext.receives_push` is True when push is requested and
+  allowed: always in phone app mode, and in HA-primary mode with "Also receive MQTT push" on (and
+  the kill switch on). It means "requested", not "running", so the entities stay possible while
+  `sn8` settles. The ATW dialect sets `EntityCapabilities.push_operation` from it
+  ("DHW Active" and "Heating Active" binary sensors, "Last Energy Update" sensor); other dialects leave it unsupported.
+  It depends on the operation mode and the push option, so it is not in `REMOVABLE_CAPABILITIES`:
+  after a change to a mode or option without push the entities are not created again and their
+  registry entries stay (unavailable).
+- **Availability, push health and merge state in combined mode (#315, #316, #345):** polling
+  alone drives overall availability. Only the push-only data (DHW Active, Heating Active, Last Energy Update,
+  ATW IBH Running) goes unavailable, after an MQTT outage longer than
+  `PUSH_OUTAGE_GRACE_SECONDS` (60). After such an outage the `0x04` flags read unknown until the
+  next live `0x04` frame. The energy counters and t4 keep their last value. The diagnostics
+  `coordinator.push` and `coordinator.merge` blocks show the push health and the merge state. The
+  details are in [`docs/COMBINED_MODE.md`](docs/COMBINED_MODE.md).
+- **Boost and Silent Mode are hidden on the KJRH-120L (#192):** no Boost write was ever captured,
+  and the legacy three-level Silent Mode select (`<code>_mute`) does not match the KJRH-120L Silent
+  block (they sent DHW-OFF before #229 and refuse since). Silent on that controller is the Silent
+  Mode switch and Silent Level select of the Zone-1 group (#69, see the KJRH-120L section). Because they used to be created for every model,
   `entity.async_remove_unsupported` removes exactly the `<code>_boost` / `<code>_mute` registry entries
   owned by the config entry when the dialect says they are not `possible`, at setup and, while `sn8`
   is unknown, on coordinator updates until the profile settles (so a late KJRH resolution also removes
   the live entities). Every other model keeps them with unchanged unique_ids. The helper only accepts
   names in `REMOVABLE_CAPABILITIES` (options-independent support); an option-dependent capability such
   as the C3 switches would delete entities and user customisations whenever the opt-in is turned off.
+- **Climate/water-heater temperature names (#219):** HA 2026.11 replaces `temperature_unit`,
+  `current_temperature`, `target_temperature` (and `_high`/`_low`, and the `_attr_` forms) with
+  `native_*` names; the old names stop working in 2027.11. HA before 2026.11 reads only the old
+  names, and the locked test HA is 2026.10.4. So each entity class defines the native name and an
+  old-name alias that returns it, **in the same class** (HA 2026.11 warns about a class that has
+  the old name without the native name). Add a new temperature property in the same way.
+  `tests/test_native_temperature_api.py` checks this rule. Remove the aliases when the minimum HA
+  is 2026.11 or later.
 - `sensor.py`: **"Water Inlet Temperature"** ← `water_inlet_temp` (`twin_temp`); **"DHW Tank
   Temperature"** ← `dhw_tank_temp` (`th_temp`).
 - **Unknown vs zero:** telemetry fields (`comp_frq`, `exv_drg`, `pressure_h/l`, `total_kwh`,
   `comp_total_run_hours`, sensor `tf/tp/th_temp`, `odu_*`, `water_flow`, `dc_*`) default to `None`
   and are set only by a decoder/overlay that actually carries them. Never default a telemetry field
   to `0`: TOTAL_INCREASING energy/run-hours reading 0 for unknown is a meter reset in HA statistics.
+  `error_code` keeps the default `0` for the dialects that decode a fault byte (STANDARD, AQUAPURA,
+  ATW). A dialect with no mapped fault field sets it to `None` (KJRH-120L, KJR-86T3, KJRH-120L2;
+  #319). The ATW Auto-mode case stays `0` (known limit, see the ATW section).
 - `climate.py` `current_temperature` (`climate_current_temperature`) is **profile-aware**: `th_temp`
   for AQUAPURA and validated ATW layouts, unavailable for the ATW sensor-template variant, and
   `twin_temp` for STANDARD.
@@ -609,8 +1017,10 @@ retain=<flag> command_hex=…`. Before v0.33.0 the `0x04` frames were logged onl
 after #217 they were applied and not logged, so a debug log had no energy frames. The retain flag is
 logged because on #129 both energy counters went back to a pair from about two hours earlier. The
 integration keeps only the newest pushed values, so the older frame came from MQTT. A retained message
-that the broker replays on subscribe is the likely cause, but it is not confirmed. Do not add a
-counter guard until a log line shows the cause.
+that the broker replays on subscribe, or a late duplicate from the cloud, is the cause; neither is
+confirmed. Since #334 a retained frame cannot lower a counter in use (§3, "Retained `0x04` counter
+guard"); that is the only counter guard. Do not add a guard for live frames until a log line shows a
+live late duplicate.
 
 ---
 
@@ -618,30 +1028,36 @@ counter guard until a log line shows the cause.
 
 | File | Responsibility |
 |------|----------------|
-| `api.py` | `ILetComfortClient` (login, `list_appliances`, `send_hex_command`, `query_status`/`query_sensors`); frame build/parse (`build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`); decoders `decode_its_status`/`decode_its_sensors` + dataclasses `ITSStatus`/`ITSSensors`; `_temp_offset`; `AuthError`/`ApiError`. Dialect-specific status lives in typed sub-structs (#236): `ITSStatus.kjrh120l` (`Kjrh120lStatus`), `ITSStatus.atw` (`AtwFeatureStatus`, Silent/ECO) and `ITSStatus.c3_basic`; diagnostics and the corpus flatten them back to `kjrh120l_*` / `atw_*` keys via `protocols.flatten_status`. |
+| `api.py` | `ILetComfortClient` (login, `list_appliances`, `send_hex_command`, `query_status`/`query_sensors`); frame build/parse (`build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`); decoders `decode_its_status`/`decode_its_sensors` + dataclasses `ITSStatus`/`ITSSensors`; `_temp_offset`; `AuthError`/`ApiError`. Dialect-specific status lives in typed sub-structs (#236): `ITSStatus.kjrh120l` (`Kjrh120lStatus`), `ITSStatus.atw` (`AtwFeatureStatus`, Silent/ECO), `ITSStatus.c3_basic` and `ITSStatus.kjrh120l2` (`Kjrh120l2Status`, KJRH-120L2 page fields, nested like `c3_basic`); diagnostics and the corpus flatten them back to `kjrh120l_*` / `atw_*` keys via `protocols.flatten_status`. |
 | `error_codes.py` | Vendor C3 numeric `error_code` → panel code + description table; `sensor.py` exposes known entries as attributes while preserving the numeric sensor state. |
 | `energy_cloud.py` | Signed client for the vendor energy-statistics service (#277). Imports no Home Assistant code (only stdlib, `requests`, `cloud`, `session`, `const`; `cloud` also needs `cryptography`), so dev scripts can load it. Pure core: `EnergyQuery` (the six calls, validated `datetime.date` / `EnergyPeriod` params), `build_request`, `build_headers` (v1 headers from `cloud.build_v1_headers`, signed with `cloud.sign_v1` and the app key, plus `accessToken`), `parse_envelope`. Blocking transport `EnergyCloudClient(session, region, token_provider)`: one pass over the region hosts, next host only on `3114016` or a connection error/timeout, keeps the host that worked; `allow_redirects=False`, streamed body capped at 5 MiB. Returns the raw `data`. `EnergyAuthError` is a `session.AuthError` (`14005`/`12001` or no token); other errors: `EnergySignatureError` (`3014`), `EnergyTokenMissingError` (`3010`), `EnergyRegionError`, `EnergyApiError`, `EnergyResponseError`, `EnergyTransportError`. Never logs the token, signature, serial or values. Used by `energy_sync.py` (#278). |
 | `scripts/fetch_plugin.py` | **Dev tool, not shipped** — fetches the vendor per-model plugin bundle (`0xC3` = Weex JS) via the `version:"0.0.0"` downgrade on `/v1/product/upgrade/plugin/get/latest`. Source of truth for the control **schema** (not bytes) — see §4. |
-| `scripts/energy_probe.py` | **Dev tool, not shipped, read-only** — asks the vendor energy-statistics service (`/api/apps-oem` on `us.ibuildinghvac.com` for `us`; for `eu` both `eu.ibuildinghvac.com` and `hbtapp-prod.mideaibp.com`, one summary block each, because the EU host is not known; `--host` asks one host only; v1 app-key signing + `accessToken` header, else `errorCode 3014`; `app=iLetComfort`) for each appliance on the account and prints a redacted shape-only summary for public issues (#265). `--checks` adds a `checks:` block (hour labels, time-zone offsets, hourly vs daily sums, thermal/category sums, daily range, other data keys; `--recheck-minutes N` ≤ 30 waits once and counts changed hourly points) that reads the values but prints only yes/no, counts, whole hours/minutes/percents, time-of-day labels and allowlisted units. Messages name the token and `--save-raw` files by file name only, never the folder. Loads `cloud.py` through a stub package, so it runs without Home Assistant. |
-| `scripts/c3_probe.py` | **Dev tool, not shipped, read-only** — sends C3 queries for `171H120F` units and decodes them (midea-local C3 layouts); reads only `ILET_EMAIL`/`ILET_PASSWORD`/`ILET_REGION` from `.env`. Cannot send SET frames. |
+| `scripts/energy_probe.py` | **Dev tool, not shipped, read-only** — asks the vendor energy-statistics service (`/api/apps-oem` on `us.ibuildinghvac.com` for `us`; for `eu` both `eu.ibuildinghvac.com` and `hbtapp-prod.mideaibp.com`, one summary block each, because the EU host is not known; `--host` asks one host only; v1 app-key signing + `accessToken` header, else `errorCode 3014`; `app=iLetComfort`) for each appliance on the account and prints a redacted shape-only summary for public issues (#265). `--checks` adds a `checks:` block (hour labels, time-zone offsets, hourly vs daily sums, thermal/category sums, daily range, other data keys; `--recheck-minutes N` ≤ 30 waits once and counts changed hourly points) that reads the values but prints only yes/no, counts, whole hours/minutes/percents, time-of-day labels and allowlisted units. Messages name the token and `--save-raw` files by file name only, never the folder. Request paths and bodies (`EnergyQuery`, `build_request`), signed headers (`build_headers`), region hosts (`ENERGY_HOSTS`/`energy_hosts`), `OK_ERROR_CODE`, the `CODE_*` constants and the 5 MiB cap come from `energy_cloud.py`; the probe keeps its own per-host loop (no `EnergyCloudClient` fallback) and its own raw response handling (not `parse_envelope`, which raises on non-2xx, non-envelope and error responses), because the summary shows HTTP status, byte counts, `errorMsg` and shapes. Loads `cloud.py` and `energy_cloud.py` through a stub package (so `energy_cloud` shares the probe's `cloud` module), so it runs without Home Assistant. Needs Python 3.11 (`StrEnum` in `energy_cloud.py`). |
+| `scripts/c3_probe.py` | **Dev tool, not shipped, read-only** — sends C3 queries for `171H120F` units and decodes them (midea-local C3 layouts); reads only `ILET_EMAIL`/`ILET_PASSWORD`/`ILET_REGION` from `.env`. Cannot send SET frames. Masks the `0x10` unit serial before it prints or stores a reply. `pages` sends the KJRH-120L2 page queries (message type `0x03`; default `0x2010`, `0x2F10`, `0x2F12`, `0x2F17`) to find out if a `171H120F` unit answers them (#129). Each page gets one outcome: `reply`, `echo`, `rejected` (cloud code), `auth` or `transport`; the query is sent again one time after a stale connection. Every page reply has each run of 6 or more printable ASCII bytes set to zero before it is printed or stored (`mask_ascii_runs`), because an unknown page can hold the serial. The decode uses the KJRH-120L2 offsets, which are not validated on `171H120F`. |
 | `protocols/__init__.py` / `protocols/profile.py` | Dialect selection: `ModelProfile` enum, `_SN8_PROFILES` table, `resolve_profile`, and the adapter registry `get_adapter(sn8)`. |
-| `protocols/{standard,aquapura,atw,kjrh120l}.py` | One `ProtocolAdapter` per dialect: query encoding, status/sensors decode, optional probes and overlays, write planning, entity projections and capability flags. **Add new model support here** (see §4 "Adding a dialect"). |
-| `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`): what a dialect asks the coordinator to probe. |
-| `protocols/snapshot.py` | `build_snapshot(adapter, status, sensors, raw_frames, *, retained_subtypes=False, energy_notify=None)` — the **one** pure step that applies the profile sensors decode and every ATW overlay (0x10 → 0x0A → 0x05/0x07 when C3 basic → 0x04 last). `_poll`, `_apply_push_status` and `_apply_push_energy` and the corpus contract all use it (#225); never re-implement the overlay chain elsewhere. Pushes pass `retained_subtypes=True` (0x10 counters only, 0x05 reconciled with the 0x01 Silent bit) and the coordinator's sentinel-filtered 0x04 state as `energy_notify`; `raw_frames[0x04]` stays literal. The overlay chain itself is the dialect's `apply_overlays` (ATW: `atw.apply_atw_overlays`; no-op elsewhere). What to probe is the dialect's `optional_probes`; running the probes stays in the coordinator. |
+| `protocols/{standard,aquapura,atw,kjrh120l,kjr86t3,kjrh120l2}.py` | One `ProtocolAdapter` per dialect (`kjr86t3`: table reads/writes, #126; `kjrh120l2`: page reads + validated Zone 1 power/target writes, #272/#378): query encoding, status/sensors decode, optional probes and overlays, write planning, entity projections and capability flags. **Add new model support here** (see §4 "Adding a dialect"). |
+| `probe_capture.py` | Remote HA-native read-only diagnostic probes (`iletcomfort.capture_probe` action + `probe_captures` diagnostics block, #377/#382): `snapshot` (slots `a`/`b`), `pages`, `subtypes`, and `energy_temp_profile` (outdoor temps only, via `energy_cloud.py`). Runs inside the coordinator's existing session and write lock; phone-app mode allows `snapshot` only; serial-redacted before storage. |
+| `protocols/probes.py` | `OptionalProbe` (subtype, label, min length, `requires`, `sanitize`, `fetcher`, `capability`, `diagnostics_key`): what a dialect asks the coordinator to probe. `sanitize` maps the reply body to the stored form (ATW `0x10`: serial masked). `fetcher` names the `ILetComfortClient` method (#348), `capability` the key of the session `ProbeState` in `DeviceCapabilities`, and `diagnostics_key` its key in the diagnostics `probes` block (#360). |
+| `protocols/push_energy.py` | **Pure** (#348): `PushEnergyRules` (what a dialect's push energy frame means: subtype, `min_len`, merge, retained guard; `ProtocolAdapter.push_energy`, ATW: `atw.AtwPushEnergy`) and `EnergyLedger` (the merged frame, the literal last frame and the retained guard record). The health machine owns one ledger. `protocols.is_push_energy_frame` asks the rules of every dialect, so `mqtt.py` routes an energy frame without naming a subtype (#358). See `docs/COMBINED_MODE.md`. |
+| `counter_source.py` | **Pure** (#358): the session energy counter-source policy of combined mode, outside `protocols/` because it is session policy, not dialect logic: `Undecided`/`Latched`, `resolve_counter_source` / `observe_live_energy`, `UNDECIDED_POLLS_BEFORE_PUSH`, `CounterSourceTracker` (owned by the health machine, reset on a dialect change, restore once per dialect) and the `entry.data` record helpers `counter_source_record` / `stored_counter_source`. `protocols/` must not import it (`tests/test_architecture.py`). See `docs/COMBINED_MODE.md`. |
+| `protocols/redact.py` | `redact_frame_for_log` / `redact_frame_hex_for_log`: mask the KJR-86T3 table 1000 serial and the ATW `0x10` serial in a frame for log text. Use it for every frame hex in a log line. |
+| `protocols/snapshot.py` | `build_snapshot(adapter, status, sensors, raw_frames, *, retained_subtypes=False, energy_notify=None)` — the **one** pure step that applies the profile sensors decode and every ATW overlay (0x10 → 0x0A → 0x05/0x07 when C3 basic → 0x04 last). `_poll`, the health machine's push handlers (`on_push_status`, `on_push_energy`) and the corpus contract all use it (#225); never re-implement the overlay chain elsewhere. Pushes pass `retained_subtypes=True` (0x10 counters only, 0x05 reconciled with the 0x01 Silent bit) and the coordinator's sentinel-filtered 0x04 state as `energy_notify`; `raw_frames[0x04]` stays literal. The overlay chain itself is the dialect's `apply_overlays` (ATW: `atw.apply_atw_overlays`; KJRH-120L: the 0x05 Silent level; no-op elsewhere). What to probe is the dialect's `optional_probes`; `OptionalProbeRunner` runs the probes. It also re-exports the ATW `merge_atw_energy_notify` / `guard_retained_energy_counters` (now in `atw.py`, #348). |
 | `c3_basic.py` | Standard Midea C3 basic status decode (`decode_c3_basic`, `C3BasicStatus`) and validated SET builders (`apply_basic_changes`, `build_basic_set`, `build_feature_set`) for `171H120F`; used by the ATW dialect's `plan_write`. |
 | `c3_frame.py` | Low-level C3 framing (`build_c3_frame`, `build_c3_query`, `build_c3_set`, `parse_hex_response`, `extract_c3_body`, `_temp_offset`). |
 | `energy_history.py` | **Pure, stdlib only** (#276): `parse_hourly(data, window, rule)` / `parse_daily(data, first_day, last_day, rule)` convert the `data` object of the vendor energy-statistics responses into sorted `EnergyPoint(start_utc, metric, category, kwh: Decimal)` plus typed `ParseIssue`s (never raises; no labels or values in issue text or `repr`). `RequestWindow` (the request day) is separate from `TimeRule` (the label zone/position); `TimeRule` has no default: `TimeRule.local_start/local_end(tz)`, `UTC_START`, `UTC_END` (`candidate_rules`) until #281 decides. `null`/`""` → no point; sentinels, non-kWh units and values above 100 kWh/h (2400 kWh/day) are dropped; unknown category types are dropped with an issue; the three thermal fields are three `Metric`s (only `allEnergyProduce`, the total, is imported). `merge_results` joins days. DST rules: `docs/ENERGY_HISTORY_DESIGN.md`. |
 | `energy_statistics.py` | **Pure planner** (#276): `statistic_id` (`iletcomfort:<code>_<metric token>_<category token>` from the permanent `METRIC_ID_TOKENS`/`CATEGORY_ID_TOKENS` tables, same pattern as HA `VALID_STATISTIC_ID`; the thermal total `allEnergyProduce` has the token `thermal`; its two parts `energyProduce`/`energyReProduce` are PROVISIONAL, not imported, and refused without `allow_provisional=True`), `plan_rows` (hourly `RowPlan` with a continuous Decimal `sum` from a `Baseline`), `plan_reimport` (every row to write for a mid-history re-import; stored hours without a new point keep their state; `delta`/`adjust_from` for `Recorder.async_adjust_statistics`), `build_metadata`. HA is imported only in `detect_metadata_form` / `_version_dependent_fields` (the one place for `has_mean` vs `mean_type`/`unit_class`) and under `TYPE_CHECKING`. |
-| `energy_sync.py` | **Energy-history import** (#278): orchestration of `energy_cloud` → `energy_history` → `energy_statistics` → recorder external statistics. `EnergyHistorySync` (one per entry, `coordinator.energy_sync`, None when the option `CONF_ENERGY_HISTORY` is off): backfill from `getStartDateForSn` (accepts a leading `YYYY-MM-DD` only), one `getHourInfoList` day per request, oldest first, at least `REQUEST_DELAY_SECONDS` (2 s) between two requests, progress in `entry.data[CONF_ENERGY_BACKFILL_DAY]` after the recorder commit; then each run (hourly in HA primary mode) reads today and the 2 days before (`LOOKBACK_DAYS = 3`) in date order and joins them with `merge_results`. Only `IMPORTED_STATISTICS` (electricity × 7 categories, thermal total `allEnergyProduce` × 4) and complete hours are written. Every write is `plan_reimport` over the range, then `Recorder.async_adjust_statistics` for the later rows when `adjust_from` is set (never also `rows_after`). `RecorderStatisticsStore` reads with `get_last_statistics` / `statistics_during_period` in the recorder executor (baseline = first stored row at or after the range start, `sum − state`) and waits for the commit. `LABEL_TIME_RULE` (no default, TODO #281) gates the option, the sync and the service `iletcomfort.import_energy_history` (`config_entry_id`, `start`, `end`; end before today, ≤ 366 days, not before the start date; refused in phone app mode; runs as an entry background task). Repair issues `energy_signature_rejected` / `energy_region_rejected`. The store reads the last written row back after the commit (and gives up after 300 s) before progress is saved. Only the first enabled entry of an appliance code imports (`is_import_owner`); turning the option off clears the progress keys. `async_stop` cancels and waits for the sync tasks before it closes the client, and `async_unload_entry` calls it before the coordinator leaves `hass.data`. `diagnostics_block` gives counts, codes, dates and the host only. Session rules: §3. |
+| `energy_sync.py` | **Energy-history import** (#278): orchestration of `energy_cloud` → `energy_history` → `energy_statistics` → recorder external statistics. `EnergyHistorySync` (one per entry, `coordinator.energy_sync`, None when the option `CONF_ENERGY_HISTORY` is off): backfill from `getStartDateForSn` (accepts a leading `YYYY-MM-DD` only), one `getHourInfoList` day per request, oldest first, at least `REQUEST_DELAY_SECONDS` (2 s) between two requests, progress in `entry.data[CONF_ENERGY_BACKFILL_DAY]` after the recorder commit; then each run (hourly in HA primary mode) reads today and the 2 days before (`LOOKBACK_DAYS = 3`) in date order and joins them with `merge_results`. Only `IMPORTED_STATISTICS` (electricity × 7 categories, thermal total `allEnergyProduce` × 4) and complete hours are written. Every write is `plan_reimport` over the range, then `Recorder.async_adjust_statistics` for the later rows when `adjust_from` is set (never also `rows_after`). `RecorderStatisticsStore` reads with `get_last_statistics` / `statistics_during_period` in the recorder executor (baseline = first stored row at or after the range start, `sum − state`) and waits for the commit. `LABEL_TIME_RULE` (no default, TODO #281) gates the option, the sync and the service `iletcomfort.import_energy_history` (`config_entry_id`, `start`, `end`; end before today, ≤ 366 days, not before the start date; refused in phone app mode; runs as an entry background task). Repair issues `energy_signature_rejected` / `energy_region_rejected`. The store reads the last written row back after the commit (and gives up after 300 s) before progress is saved. Only the first enabled entry of an appliance code imports (`is_import_owner`); turning the option off clears the progress keys. `async_stop` cancels and waits for the sync tasks before it closes the client, and `async_unload_entry` calls it before the coordinator leaves `hass.data`. `diagnostics_block` gives counts, codes, dates and the host only. Session rules: §3. `sync_state(status)` gives one of `SYNC_STATES` (`idle`, `running`, `backfilling`, `error`, `stopped`, `not_running`; in this order of precedence: stopped, backfilling/running, not_running for a reason that prevents a run, error, idle); `diagnostics_block["state"]` and the status sensor use it. Since #275 the diagnostics `state` values changed: a duplicate entry, `no_serial` and `recorder_not_loaded` give `not_running` (before: `idle`), a failed run gives `error` and a backfill gives `backfilling`. The sync pushes each status change to listeners (`async_add_listener`, removed on entity removal): run start and end, backfill start and end, a reason change, saved progress and a permanent stop. `async_build_entry_sync` builds the sync before the platforms (so `sensor.py` can add its sensors) and `__init__.async_setup_entry` starts it after them; if the platform setup fails or is cancelled, the sync is stopped and its client is closed. `EnergyHistorySync.started` is True only after `async_start` passed the recorder check; until then the service refuses with `energy_history_not_started`. |
 | `water_heater.py` | DHW entity for ATW units whose status matches the C3 basic layout. |
-| `coordinator.py` | `ILetComfortCoordinator` (`DataUpdateCoordinator[HeatPumpState]`): polling, re-auth, cache-fallback, offline Repair card. `coordinator.data` is the typed `HeatPumpState` returned by `build_snapshot` (`status`, `sensors`, `raw_frames`); there is no dict snapshot (#111). Caches `appliance_meta` (best-effort, never fatal) and exposes `sn8`; selects the adapter via `get_adapter(sn8)` (resetting caches and probes when the adapter changes after the metadata fetch) and runs its `optional_probes` with the session `ProbeState`s. |
-| `diagnostics.py` | Redacted snapshot: raw frames, decoded status/sensors, `sensors_temperature_scan` (per-byte `_temp_offset` map — use it to find a model's misplaced temp byte), and the `appliance` metadata block. `APPLIANCE_TO_REDACT = {owner, sn, name}` (keeps `applianceType`/`modelNumber`/`sn8`). The `energy_history` block (`energy_sync.diagnostics_block`) has no energy value, serial or token. |
-| `climate.py` / `number.py` / `sensor.py` / `binary_sensor.py` / `switch.py` / `select.py` / `water_heater.py` | HA entities; they read domain-named `HeatPumpState` properties and the dialect projections (`coordinator.entity_capabilities`, `coordinator.climate_view`) only. `climate.py` is a thin `ClimateView` mapping. See §4 entity routing. |
+| `coordinator.py` | `ILetComfortCoordinator` (`DataUpdateCoordinator[HeatPumpState]`): polling, re-auth, cache-fallback, offline Repair card. `coordinator.data` is the typed `HeatPumpState` returned by `build_snapshot` (`status`, `sensors`, `raw_frames`); there is no dict snapshot (#111). Caches `appliance_meta` (best-effort, never fatal) and exposes `sn8`; selects the adapter via `get_adapter(sn8)` (resetting caches and probes when the adapter changes after the metadata fetch) and runs its `optional_probes` through `probe_runner`. Handles push frames (`_on_push_status` / `_on_push_energy`, called by the push supervisor after its stopped-client check) and the phone-app status watchdog; the push client lifecycle is `push_supervisor` (#348). It implements `PushSupervisorHost` for the supervisor (#358). Never names a dialect subtype (`tests/test_architecture.py`). Tests drive push through `tests/push_helpers.py`, never through the frame handlers. |
+| `probe_runner.py` | `OptionalProbeRunner` (#348): runs the dialect's optional subtype probes for one poll (session `ProbeState` in `DeviceCapabilities`, keyed by `OptionalProbe.capability`, session disable on a first `ApiError` or invalid reply, transient fallback, the last valid reply per subtype, the reuse step from `reusable_subtypes`) and returns `ProbeRound(raw_frames, outcomes, reused)`. No Home Assistant import (`run_blocking`). |
+| `push_supervisor.py` | `PrimaryPushSupervisor` (#348): the MQTT push client in both operation modes: start/stop/sync, the hourly retry after a failed HA-primary start, the `push_start_failed` Repair, the outage grace timer, the link token (drops events and frames from a stopped client in `handle_status` / `handle_energy` / `on_link`), the renewal-failed hook and `diagnostics()` (`coordinator.push_diagnostics`). It sees its owner only as the typed `PushSupervisorHost` protocol and never imports the coordinator (#358, `tests/test_architecture.py`). See `docs/COMBINED_MODE.md`. |
+| `diagnostics.py` | Redacted snapshot: raw frames, decoded status/sensors, `sensors_temperature_scan` (per-byte `_temp_offset` map — use it to find a model's misplaced temp byte), and the `appliance` metadata block. `APPLIANCE_TO_REDACT = {owner, sn, name}` (keeps `applianceType`/`modelNumber`/`sn8`). The `coordinator` block also includes `push` (MQTT push health, #316), `merge` (counter source and push merge state, #345, `merge_diagnostics`) and `energy_counter_guarded` (#334). The `energy_history` block (`energy_sync.diagnostics_block`) has no energy value, serial or token. |
+| `climate.py` / `number.py` / `sensor.py` / `binary_sensor.py` / `switch.py` / `select.py` / `water_heater.py` | HA entities; they read domain-named `HeatPumpState` properties and the dialect projections (`coordinator.entity_capabilities`, `coordinator.climate_view`) only. `climate.py` is a thin `ClimateView` mapping. See §4 entity routing. `sensor.py` also has two diagnostic energy-history sensors (#275), created only when `coordinator.energy_sync` is not None and the entry is the import owner (label rule set, option on, region with energy hosts, `energy_sync.is_import_owner`; also in phone app mode). A duplicate-appliance entry gets no energy-history sensors: its unique IDs are the same as those of the owner, and Home Assistant sets up entries concurrently, so a duplicate could take the IDs and show "Not running" while the owner imports. The sensors: "Energy history status" (`<code>_energy_history_status`, ENUM of `energy_sync.SYNC_STATES`, attributes from `energy_sync.sensor_attributes`: `last_backfill_day`, `skipped_days`, `last_error_kind`, `last_error_code`, `reason`, `host`, `schedule` `hourly`/`setup_only`; never an energy value, the serial or the token; all these attributes are in `_unrecorded_attributes`, because the backfill saves progress once per day and each save updates them; the state is recorded) and "Energy history last success" (`<code>_energy_history_last_success`, TIMESTAMP, unknown until the first good run after each start, because the time is not stored). They are not `CoordinatorEntity`s: `should_poll` is False and the sync pushes the state. When the option is turned off, they are not created again and their registry entries stay (unavailable); do not remove them, because they are option-dependent (§4, `async_remove_unsupported`). Their unique IDs are pinned in `tests/test_hardware_corpus.py`. |
 | `protocols/base.py` | `HeatPumpState` (`coordinator.data`, domain-named read properties, unknown = `None`) and the `ProtocolAdapter` contract. |
 | `protocols/views.py` | Pure, dialect-owned entity projections (#192): `ViewContext` (C3 opt-in, latched KJRH Zone 1), `EntityCapabilities` / `EntitySupport` (which optional entities exist, may appear, are available and writable), and `ClimateView` (+ `legacy_climate_view`, `NO_ZONE2_VIEW`, the climate refusal messages). |
-| `entity.py` | `build_device_info`; `async_add_when_capable` / `async_add_supported` (add from the capability projection, keep listening while `possible`); `async_remove_unsupported` (remove stale registry entries the dialect never exposes); `target_command` (build a target command from an unclamped service value). |
+| `entity.py` | `build_device_info`; `CapabilityGatedEntity` (the `available` rule of sensors and binary sensors: coordinator and the description's `support_fn` capability, #348); `async_add_when_capable` / `async_add_supported` (add from the capability projection, keep listening while `possible`); `async_remove_unsupported` (remove stale registry entries the dialect never exposes); `target_command` (build a target command from an unclamped service value). |
 | `config_flow.py` / `__init__.py` / `const.py` | Setup, entry, constants. |
-| `strings.json` / `translations/en.json` | UI text for the config/options flows, selectors and Repair issues. Home Assistant loads only `translations/<language>.json` for a custom integration, never `strings.json`. Edit `strings.json`, then copy it to `translations/en.json`; `tests/test_translations.py` fails when they differ, or when the config flow uses an error, step, field, selector option, abort reason or placeholder (or the coordinator a Repair issue key) that has no text, or when `energy_sync.py` uses a Repair issue, a service refusal (`exceptions`) or `services.yaml` a service or field that has no text. The checks read the code with regular expressions, so keep keys as literals or `const.py` constants. Do not use `[%key:…%]` references (only HA core tooling resolves them). |
+| `strings.json` / `translations/en.json` | UI text for the config/options flows, selectors, entity names and states (`entity.sensor.*`) and Repair issues. Home Assistant loads only `translations/<language>.json` for a custom integration, never `strings.json`. Edit `strings.json`, then copy it to `translations/en.json`; `tests/test_translations.py` fails when they differ, or when the config flow uses an error, step, field, selector option, abort reason or placeholder (or the coordinator a Repair issue key) that has no text, or when `energy_sync.py` uses a Repair issue, a service refusal (`exceptions`) or `services.yaml` a service or field that has no text. The checks read the code with regular expressions, so keep keys as literals or `const.py` constants. Do not use `[%key:…%]` references (only HA core tooling resolves them). |
 | `tests/` | pytest suite; real captured frames are pinned as fixtures (e.g. issue-#11 frames for STANDARD regression). Build a test `coordinator.data` with `tests/snapshot_helpers.py::make_state(status, sensors, raw_frames, sn8=...)`, which runs the production `build_snapshot`. |
 
 ---
@@ -668,6 +1084,13 @@ counter guard until a log line shows the cause.
   `docs:` → patch/none). Its release PRs are **bot-authored, so CI does not fire** on them and
   `enforce_admins` blocks override → **close+reopen the release PR as a real user** to trigger checks,
   then merge. Repo **auto-merge is disabled**.
+- **Release gate:** pushes to `main` run `validate.yml` and `tests.yml` through `release-please.yml`
+  (`workflow_call`, read-only token). release-please runs only after they pass, and only if that
+  commit is still the head of `main` (a newer push hands the release to the newer run). So a
+  release is created after a successful HACS + hassfest run on its commit (the HACS default
+  submission asks for this). On `main` the checks show as `validate / HACS`, `tests / pytest`
+  and so on, under the release-please workflow.
+  `hacs-zip.yml` then uploads `iletcomfort.zip`; run it by hand with a tag if that job fails.
 - **Conventional Commits** required (PR title is checked). Squash-merge keeps the conventional message on
   `main`.
 - **TDD & local quality gates**: write failing tests first; run `pytest`, `ruff check .`, and
@@ -688,5 +1111,6 @@ counter guard until a log line shows the cause.
   mitmproxy).
 - Out-of-scope (Midea MSmartHome) devices: <https://github.com/georgezhao2010/midea_ac_lan>,
   <https://github.com/midea-lan/midea-local>.
+- `docs/COMBINED_MODE.md` (HA-primary mode with MQTT push: merge rules, counter source, availability, push health).
 - `docs/C3_PROTOCOL_MATRIX.md` (Hardware-Verified Dollin vs. `midea-local` candidate matrix across `0x01`/`0x02`/`0x05`/`0x0A`/`0x10` and write dialects).
 - `README.md` (scope, install, login-war note) and `docs/TROUBLESHOOTING.md`, `CONTRIBUTING.md`.

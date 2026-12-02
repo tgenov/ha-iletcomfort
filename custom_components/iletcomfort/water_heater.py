@@ -49,6 +49,11 @@ class ILetComfortDhw(CoordinatorEntity[ILetComfortCoordinator], WaterHeaterEntit
 
     _attr_has_entity_name = True
     _attr_name = "Hot Water"
+    # Native names for HA 2026.11+, old names for older HA (#219). Keep each
+    # pair in this class: HA 2026.11 warns about a class that has the old name
+    # without the native name. Remove the old names when the minimum HA
+    # version is 2026.11 or later.
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 1.0
     _attr_operation_list = [STATE_OFF, STATE_HEAT_PUMP]
@@ -91,14 +96,22 @@ class ILetComfortDhw(CoordinatorEntity[ILetComfortCoordinator], WaterHeaterEntit
         return STATE_HEAT_PUMP if state.dhw_power else STATE_OFF
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         state = self._state
         return state.dhw_tank_temp if state is not None else None
 
     @property
-    def target_temperature(self) -> float | None:
+    def current_temperature(self) -> float | None:
+        return self.native_current_temperature
+
+    @property
+    def native_target_temperature(self) -> float | None:
         state = self._state
         return state.dhw_target_temp if state is not None else None
+
+    @property
+    def target_temperature(self) -> float | None:
+        return self.native_target_temperature
 
     def _dhw_limits(self) -> tuple[float, float] | None:
         """The unit's DHW limits, ignoring zeroed or inverted values."""
