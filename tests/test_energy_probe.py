@@ -2083,3 +2083,64 @@ def test_a_crash_in_one_type_does_not_stop_the_other_types(monkeypatch) -> None:
 
     assert "electricity dhw: unknown (check failed: OverflowError)" in lines
     assert "electricity heat: equal: yes" in lines
+
+
+def test_extract_hourly_temperatures_reads_only_temperature_unit_series() -> None:
+    day = date(2026, 7, 15)
+    data = _hour_data(day)
+    # Replace the hidden outdoor temp series with a realistic diurnal curve.
+    data[HIDDEN_KEY] = [
+        {"statisticalTime": _stamp(day, h), "value": f"{14.0 + (h if h <= 15 else 30 - h):.1f}", "unit": "℃"}
+        for h in range(24)
+    ]
+    temps = energy_probe.extract_hourly_temperatures(data)
+    assert len(temps) == 24
+    assert temps[0] == 14.0
+    assert temps[15] == 29.0
+    # Ignores non-temperature series (e.g. kWh) and out-of-range values.
+    no_temp = {k: v for k, v in data.items() if k != HIDDEN_KEY}
+    assert energy_probe.extract_hourly_temperatures(no_temp) == {}
+    data[HIDDEN_KEY][0]["value"] = "999.0"
+    assert 0 not in energy_probe.extract_hourly_temperatures(data)
+
+
+def test_summarize_temp_profile_formats_days_and_mean_curve() -> None:
+    d1, d2 = date(2026, 7, 15), date(2026, 7, 16)
+    h1 = {
+        "t4DTOS": [
+            {"statisticalTime": _stamp(d1, 4), "value": "12.0", "unit": "℃"},
+            {"statisticalTime": _stamp(d1, 15), "value": "26.0", "unit": "℃"},
+        ]
+    }
+    h2 = {
+        "t4DTOS": [
+            {"statisticalTime": _stamp(d2, 4), "value": "14.0", "unit": "℃"},
+            {"statisticalTime": _stamp(d2, 15), "value": "28.0", "unit": "℃"},
+        ]
+    }
+    lines = energy_probe.summarize_temp_profile([(d1, h1), (d2, h2), (date(2026, 7, 17), None)])
+    assert lines[0] == "2026-07-15 (2 pts, min 12.0@04:00, max 26.0@15:00): 04=12.0 15=26.0"
+    assert lines[1] == "2026-07-16 (2 pts, min 14.0@04:00, max 28.0@15:00): 04=14.0 15=28.0"
+    assert lines[2] == "2026-07-17: no temperature series"
+    assert lines[3] == "mean by hour (trough 13.0@04:00, peak 27.0@15:00): 04=13.0 15=27.0"
+
+
+def test_temp_days_cli_validation_and_run(tmp_path, cloud, capsys) -> None:
+    with pytest.raises(SystemExit):
+        energy_probe._parse_args(["--temp-days", "15"], TODAY)
+    with pytest.raises(SystemExit):
+        energy_probe._parse_args(["--temp-days", "-1"], TODAY)
+
+    token_file = tmp_path / "tok.json"
+    rc = energy_probe.main(
+        ["--host", "https://eu.ibuildinghvac.com", "--day", "2026-07-15", "--temp-days", "2", "--token-file", str(token_file)],
+        env=_env(),
+        today=TODAY,
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "temperature profile (2 days from 2026-07-15):" in out
+    assert "2026-07-15" in out
+    assert "2026-07-16" in out
+    assert PLANTED_USER not in out
+    assert SERIAL_1 not in out
