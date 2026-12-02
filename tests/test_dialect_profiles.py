@@ -820,7 +820,8 @@ def test_kjrh120l_status_surfaces_confirmed_setpoint_only():
     # The bogus fields the STANDARD decode produced must NOT be populated.
     assert status.total_kwh is None
     assert status.comp_frq is None
-    assert status.box_bottom_temp is None
+    # body[24] == 1 (dhw_enable) and body[49] == 0x13 -> (19 + 60) = 79.0 °C (#131).
+    assert status.box_bottom_temp == 79.0
     assert status.tr_temperature is None
     assert status.ptc_temperature is None
     assert status.exv_drg is None
@@ -923,7 +924,7 @@ def test_kjrh120l_profile_applied_to_status_object():
     assert kjrh.ibh_running is None
     assert kjrh.total_kwh is None
     assert kjrh.comp_frq is None
-    assert kjrh.box_bottom_temp is None
+    assert kjrh.box_bottom_temp == 79.0
 
 
 def test_kjrh120l_climate_target_temperature_shows_setpoint():

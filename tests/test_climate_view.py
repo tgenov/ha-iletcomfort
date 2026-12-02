@@ -259,6 +259,17 @@ def test_kjrh120l_climate_target_is_clamped_to_20_70(requested, sent):
     assert plan.resolve() == sent
 
 
+def test_kjrh120l_climate_view_uses_live_dhw_bounds():
+    body = bytearray(KJRH120L_SNAPSHOT_B)
+    body[47] = 65  # dhw_max_set_temp
+    body[48] = 30  # dhw_min_set_temp
+    status = decode_kjrh120l_status(body)
+    view = get_adapter(KJRH_SN8).climate_view(status, ViewContext())
+    assert (view.min_temp, view.max_temp) == (30.0, 65.0)
+    assert view.clamp(70.0) == 65.0
+    assert view.clamp(20.0) == 30.0
+
+
 @pytest.mark.parametrize(("requested", "sent"), [(90, "0007013cff"), (5, "00070123ff")])
 def test_kjrh120l_dhw_target_is_clamped_to_35_60(requested, sent):
     plan = get_adapter(KJRH_SN8).plan_write(SetDhwTargetCommand(requested), WriteContext())

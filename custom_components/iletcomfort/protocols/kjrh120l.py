@@ -70,6 +70,10 @@ KJRH120L_ZONE1_HEAT_MAX_INDEX = 37
 KJRH120L_ZONE1_HEAT_MIN_INDEX = 38
 KJRH120L_ZONE1_COOL_MAX_INDEX = 39
 KJRH120L_ZONE1_COOL_MIN_INDEX = 40
+# Live DHW setpoint bounds (T_0000_C3_17100003.lua L988-1004, int8_t):
+# idx 39 -> body[47] (dhw_max_set_temp), idx 40 -> body[48] (dhw_min_set_temp).
+KJRH120L_DHW_MAX_INDEX = 47
+KJRH120L_DHW_MIN_INDEX = 48
 KJRH120L_TBH_INDEX = 18  # field 0x0a
 KJRH120L_FAST_DHW_INDEX = 19  # field 0x0b
 # Zone 1 weather curve (T_0000_C3_17100003.lua L693, L1116-1134):
@@ -130,11 +134,32 @@ KJRH120L_SILENT_NEEDS_ZONE1 = (
     "reported a Zone 1"
 )
 
-# Outdoor ambient temperature (T4) in status subtype 0x01: raw = T4 + 196.
+# Outdoor ambient temperature (T4, body[57]) and DHW tank temperature (T5,
+# body[49], gated on body[24] dhw_enable) use Lua ``temp`` encoding
+# (T_0000_C3_17100003_2024011601.lua L1006, L17097-17108): signed int8
+# ``(raw + 60) mod 256`` with ``0x7F`` as the disconnected/fault sentinel.
+KJRH120L_DHW_ENABLE_INDEX = 24
+KJRH120L_DHW_TANK_TEMP_INDEX = 49
 KJRH120L_OUTDOOR_TEMP_INDEX = 57
+KJRH120L_TEMP_SENTINEL = 0x7F
 KJRH120L_OUTDOOR_TEMP_OFFSET = 196
 KJRH120L_OUTDOOR_TEMP_MIN = -50
 KJRH120L_OUTDOOR_TEMP_MAX = 58
+KJRH120L_TANK_TEMP_MIN = -20
+KJRH120L_TANK_TEMP_MAX = 100
+
+
+def _decode_kjrh120l_temp(
+    raw: int, *, min_temp: int, max_temp: int
+) -> float | None:
+    """Decode KJRH-120L Lua ``temp`` byte: signed ``(raw + 60) mod 256``."""
+    if raw == KJRH120L_TEMP_SENTINEL:
+        return None
+    tmp = (raw + 60) & 0xFF
+    temp = tmp - 256 if tmp >= 0x80 else tmp
+    if min_temp <= temp <= max_temp:
+        return float(temp)
+    return None
 
 _KJRH120L_MODES = {0: "Off", 1: "Heat", 2: "Cool", 3: "Auto", 4: "Water Pump"}
 
@@ -177,6 +202,8 @@ class Kjrh120lStatus:
     zone1_heat_min: int | None = None  # body[38]
     zone1_cool_max: int | None = None  # body[39]
     zone1_cool_min: int | None = None  # body[40]
+    dhw_max: int | None = None  # body[47], int8_t (T_0000_C3_17100003.lua L993)
+    dhw_min: int | None = None  # body[48], int8_t (T_0000_C3_17100003.lua L1002)
     # Outdoor ambient temp (body[57] - 196; #148/#142/#136/#119).
     outdoor_temp: float | None = None
     zone1_curve: bool | None = None  # body[16] and body[80], field 0x36
@@ -243,6 +270,16 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
             status.t5s_def = float(dhw_setpoint)
             status.set_temperature = dhw_setpoint
 
+    if (
+        body_len > KJRH120L_DHW_TANK_TEMP_INDEX
+        and body[KJRH120L_DHW_ENABLE_INDEX] == 1
+    ):
+        status.box_bottom_temp = _decode_kjrh120l_temp(
+            body[KJRH120L_DHW_TANK_TEMP_INDEX],
+            min_temp=KJRH120L_TANK_TEMP_MIN,
+            max_temp=KJRH120L_TANK_TEMP_MAX,
+        )
+
     fields.update(_decode_kjrh120l_fields(body))
     decoded = Kjrh120lStatus(**fields)
     # None when nothing was decoded, so an empty sub-struct never differs
@@ -251,8 +288,15 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
     return status
 
 
+def _decode_i8(raw: int) -> int | None:
+    """Decode a signed 8-bit byte, treating 0xFF as unpopulated."""
+    if raw == 0xFF:
+        return None
+    return raw - 256 if raw >= 128 else raw
+
+
 def _decode_kjrh120l_fields(body: bytearray | bytes) -> dict[str, Any]:
-    """Return the Zone 1, TBH, Fast DHW, Silent and T4 ``Kjrh120lStatus`` fields."""
+    """Return the Zone 1, DHW bounds, TBH, Fast DHW, Silent and T4 ``Kjrh120lStatus`` fields."""
     fields: dict[str, Any] = {}
     body_len = len(body)
     if body_len > KJRH120L_ZONE1_POWER_INDEX:
@@ -268,6 +312,9 @@ def _decode_kjrh120l_fields(body: bytearray | bytes) -> dict[str, Any]:
         fields["zone1_heat_min"] = body[KJRH120L_ZONE1_HEAT_MIN_INDEX]
         fields["zone1_cool_max"] = body[KJRH120L_ZONE1_COOL_MAX_INDEX]
         fields["zone1_cool_min"] = body[KJRH120L_ZONE1_COOL_MIN_INDEX]
+    if body_len > KJRH120L_DHW_MIN_INDEX:
+        fields["dhw_max"] = _decode_i8(body[KJRH120L_DHW_MAX_INDEX])
+        fields["dhw_min"] = _decode_i8(body[KJRH120L_DHW_MIN_INDEX])
     fields["zone1_curve"] = kjrh120l_zone1_curve_state(body)
     for name, index in (
         ("tbh", KJRH120L_TBH_INDEX),
@@ -277,11 +324,13 @@ def _decode_kjrh120l_fields(body: bytearray | bytes) -> dict[str, Any]:
         if body_len > index:
             fields[name] = {0: False, 1: True}.get(body[index])
     if body_len > KJRH120L_OUTDOOR_TEMP_INDEX:
-        raw_t4 = body[KJRH120L_OUTDOOR_TEMP_INDEX]
-        if raw_t4 != 0xFF:
-            t4 = raw_t4 - KJRH120L_OUTDOOR_TEMP_OFFSET
-            if KJRH120L_OUTDOOR_TEMP_MIN <= t4 <= KJRH120L_OUTDOOR_TEMP_MAX:
-                fields["outdoor_temp"] = float(t4)
+        t4 = _decode_kjrh120l_temp(
+            body[KJRH120L_OUTDOOR_TEMP_INDEX],
+            min_temp=KJRH120L_OUTDOOR_TEMP_MIN,
+            max_temp=KJRH120L_OUTDOOR_TEMP_MAX,
+        )
+        if t4 is not None:
+            fields["outdoor_temp"] = t4
     return fields
 
 
@@ -528,6 +577,14 @@ def kjrh120l_zone1_range(
     return None
 
 
+def kjrh120l_dhw_range(status: ITSStatus | None) -> tuple[int, int] | None:
+    """Return the device-reported DHW ``(min, max)`` from body[47..48], if valid."""
+    if status is None:
+        return None
+    kjrh = kjrh120l_status(status)
+    return _kjrh120l_valid_range(kjrh.dhw_min, kjrh.dhw_max)
+
+
 def kjrh120l_mode_change_setpoint(status: ITSStatus, run_mode: int) -> int:
     """Return the Zone 1 setpoint to pair with a switch to ``run_mode``.
 
@@ -593,9 +650,15 @@ def kjrh120l_climate_view(status: ITSStatus | None, ctx: ViewContext) -> Climate
     """
     dual = kjrh120l_is_dual(status, ctx.kjrh120l_zone1_latched)
     zone1 = kjrh120l_status(status).zone1_setpoint if dual else None
+    dhw_range = kjrh120l_dhw_range(status)
+    temp_bounds = (
+        (float(dhw_range[0]), float(dhw_range[1]))
+        if dhw_range is not None
+        else (float(KJRH120L_TEMP_MIN), float(KJRH120L_TEMP_MAX))
+    )
     return legacy_climate_view(
         status,
-        lambda _set_mode: (float(KJRH120L_TEMP_MIN), float(KJRH120L_TEMP_MAX)),
+        lambda _set_mode: temp_bounds,
         read_only_reason=KJRH120L_ZONE1_READ_ONLY if dual else None,
         controls_hidden=dual,
         zone1_target=zone1,
@@ -689,10 +752,13 @@ def plan_kjrh120l_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePla
                 command.temperature
             )
         else:
-            clamped = max(
-                float(KJRH120L_DHW_TEMP_MIN),
-                min(command.temperature, float(KJRH120L_DHW_TEMP_MAX)),
+            dhw_range = kjrh120l_dhw_range(ctx.status)
+            low, high = (
+                (float(dhw_range[0]), float(dhw_range[1]))
+                if dhw_range is not None
+                else (float(KJRH120L_DHW_TEMP_MIN), float(KJRH120L_DHW_TEMP_MAX))
             )
+            clamped = max(low, min(command.temperature, high))
         temp = int(clamped)
         return WritePlan.static(
             build_kjrh120l_set_temperature(temp), f"kjrh120l dhw_target={temp}"
@@ -808,10 +874,11 @@ class Kjrh120lAdapter:
         self, sensors: ITSSensors, status: ITSStatus
     ) -> ITSSensors:
         # Allowlist: start from "nothing reported" and keep only the raw
-        # body plus the status-frame outdoor temperature (see module note).
+        # body plus status-frame temperatures (T4 outdoor + T5 DHW tank).
         return ITSSensors(
             raw_body=sensors.raw_body,
             t4_temp=kjrh120l_status(status).outdoor_temp,
+            th_temp=status.box_bottom_temp,
         )
 
     def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
