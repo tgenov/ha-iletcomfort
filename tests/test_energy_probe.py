@@ -331,7 +331,7 @@ def test_headers_match_the_integration_v1_static_values(monkeypatch) -> None:
     monkeypatch.setattr(requests.Session, "post", fake_post)
     client = energy_probe.DollinCloudClient(api_base="https://x.invalid", access_token="TOK")
     client._v1_request("/p", {}, include_access_token=True)
-    request = energy_probe.EndpointRequest("x", "/p", {})
+    request = energy_probe.EndpointRequest(energy_probe._energy.EnergyQuery.energy_latest("SN"))
     with requests.Session() as http:
         energy_probe.post_endpoint(http, "https://x.invalid", request, "TOK", timeout=5)
 
@@ -341,6 +341,80 @@ def test_headers_match_the_integration_v1_static_values(monkeypatch) -> None:
     for name in set(ours) - dynamic:
         assert ours[name] == theirs[name], name
     assert ours["user-agent"] == energy_probe._cloud.APP_USER_AGENT
+
+
+def test_probe_loads_energy_cloud_with_the_shared_cloud_module() -> None:
+    energy = energy_probe._energy
+
+    assert energy is sys.modules[f"{energy_probe._SHIM}.energy_cloud"]
+    assert energy.cloud is energy_probe._cloud
+    assert energy_probe.ENERGY_HOSTS is energy.ENERGY_HOSTS
+    assert energy_probe.build_headers is energy.build_headers
+
+
+def test_requests_and_headers_come_from_energy_cloud(tmp_path, cloud, monkeypatch) -> None:
+    energy = energy_probe._energy
+    built: list[tuple[str, str]] = []
+    signed: list[tuple[str, str, dict[str, str]]] = []
+    real_build_request = energy.build_request
+    real_build_headers = energy.build_headers
+
+    def spy_request(query):
+        path, body_text = real_build_request(query)
+        built.append((path, body_text))
+        return path, body_text
+
+    def spy_headers(body_text, token, **kwargs):
+        headers = real_build_headers(body_text, token, **kwargs)
+        signed.append((body_text, token, headers))
+        return headers
+
+    monkeypatch.setattr(energy, "build_request", spy_request)
+    monkeypatch.setattr(energy, "build_headers", spy_headers)
+
+    assert _run(tmp_path) == 0
+
+    calls = _energy_calls(cloud)
+    assert len(calls) == len(built) == len(signed) == 12
+    for (url, kwargs), (path, body_text), (signed_body, token, headers) in zip(
+        calls, built, signed, strict=True,
+    ):
+        assert url.endswith(path)
+        assert kwargs["data"] == body_text.encode("utf-8")
+        assert signed_body == body_text
+        assert token == TOKEN
+        assert kwargs["headers"] is headers
+    paths = [path for path, _body in built[:6]]
+    assert paths == [
+        energy.EnergyEndpoint.ENERGY_LATEST.path,
+        energy.EnergyEndpoint.TOTAL_DETAIL.path,
+        energy.EnergyEndpoint.SUMMARY_DETAIL.path,
+        energy.EnergyEndpoint.HOUR_INFO_LIST.path,
+        energy.EnergyEndpoint.ALL_INFO_LIST.path,
+        energy.EnergyEndpoint.START_DATE_FOR_SN.path,
+    ]
+
+
+def test_region_hosts_come_from_energy_cloud() -> None:
+    energy = energy_probe._energy
+    for region in energy.ENERGY_HOSTS:
+        args = energy_probe.build_parser().parse_args(["--region", region])
+        assert energy_probe.energy_hosts(args) == list(energy.energy_hosts(region))
+
+
+def test_blank_serial_is_skipped_and_the_run_goes_on(tmp_path, cloud, capsys) -> None:
+    """energy_cloud.EnergyQuery refuses a blank serial; the probe skips it first."""
+    cloud["appliances"] = [
+        _appliance("   ", APPLIANCE_CODE_2),
+        _appliance(SERIAL_1, APPLIANCE_CODE_1),
+    ]
+
+    assert _run(tmp_path) == 0
+
+    out = capsys.readouterr().out
+    assert "skipped: the appliance has no serial" in out
+    serials = {json.loads(k["data"])["sn"] for _, k in _energy_calls(cloud)}
+    assert serials == {SERIAL_1}
 
 
 def test_sent_body_is_the_signed_bytes_with_the_app_key(tmp_path, cloud) -> None:
