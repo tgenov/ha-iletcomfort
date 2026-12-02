@@ -143,6 +143,36 @@
           "description": "The last day to import. It must be before today."
         }
       }
+    },
+    "capture_probe": {
+      "name": "Capture diagnostic probe",
+      "description": "Runs a read-only diagnostic probe using the active cloud session and attaches the serial-redacted result to Download diagnostics.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Heat pump",
+          "description": "The iLetComfort integration entry to probe."
+        },
+        "mode": {
+          "name": "Probe mode",
+          "description": "snapshot captures the current state into slot a or b; pages probes 0x2010/0x2F10/0x2F12/0x2F17; subtypes sweeps C3 subtypes; energy_temp_profile fetches hourly outdoor temperatures only (no energy values)."
+        },
+        "slot": {
+          "name": "Snapshot slot",
+          "description": "Slot a or b for paired before/after or running/idle snapshots (snapshot mode only)."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Optional short note describing the unit state during capture (e.g. 'compressor running')."
+        },
+        "day": {
+          "name": "Start day",
+          "description": "First day for energy_temp_profile (YYYY-MM-DD)."
+        },
+        "days": {
+          "name": "Number of days",
+          "description": "Consecutive days (1-14) for energy_temp_profile."
+        }
+      }
     }
   },
   "exceptions": {

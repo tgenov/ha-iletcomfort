@@ -142,7 +142,7 @@ async def async_get_config_entry_diagnostics(
         )
     )
 
-    return {
+    payload: dict[str, Any] = {
         "entry": {
             "version": entry.version,
             "data": entry_data,
@@ -216,6 +216,10 @@ async def async_get_config_entry_diagnostics(
             getattr(coordinator, "energy_sync", None), entry
         ),
     }
+    probe_captures = getattr(coordinator, "probe_captures", None)
+    if probe_captures:
+        payload["probe_captures"] = dict(probe_captures)
+    return payload
 
 
 def energy_counter_guard_diagnostics(machine: Any) -> dict[str, Any] | None:

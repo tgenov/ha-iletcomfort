@@ -321,3 +321,34 @@ to collect these diagnostics.
 If the message says `Cannot preserve Auto mode`, a setpoint or feature change
 could not preserve Auto with the known command encoding. An explicit change
 to a supported operating mode remains possible.
+
+---
+
+## Remote diagnostic probes (`iletcomfort.capture_probe`)
+
+If a maintainer asks for a page probe, a subtype sweep, an energy outdoor-temperature
+profile, or paired running/idle snapshots, you do **not** need to install Python or
+disable Home Assistant. You can run everything remotely from **Developer Tools → Actions**
+using **`iletcomfort.capture_probe`**:
+
+1. Open **Developer Tools → Actions** and select **`iletcomfort.capture_probe`**.
+2. Pick your **Heat pump** entry (`config_entry_id`) and the requested **Probe mode**:
+   - `snapshot` — captures the current state and raw frames into slot `a` or `b`
+     (with an optional `label`, e.g. `compressor running` and `compressor idle`),
+     so you can pair two states remotely (for example with an HA power meter or an
+     iLetComfort app screenshot) in a single diagnostics download.
+   - `pages` — sends read-only page queries (`0x2010`, `0x2F10`, `0x2F12`, `0x2F17`)
+     using the active cloud session.
+   - `subtypes` — sends read-only C3 subtype queries (`0x01`, `0x02`, `0x05`, `0x07`,
+     `0x0A`, `0x10`).
+   - `energy_temp_profile` — fetches 1–14 consecutive days of hourly outdoor
+     temperatures starting at `day` (outdoor temperatures only, never energy values)
+     to help settle vendor time-zone / DST questions.
+3. Click **Perform Action**. All captures are serial-redacted automatically and kept
+   in memory until restart/reload.
+4. Go to **Settings → Devices & Services → iLetComfort → ⋮ → Download diagnostics**
+   and attach the downloaded JSON (your captures appear under `probe_captures`).
+
+> **Note for phone app coexistence mode:** Only `snapshot` is allowed in phone app
+> mode; cloud-query modes (`pages`, `subtypes`, `energy_temp_profile`) are blocked so
+> Home Assistant never disturbs the mobile app session.

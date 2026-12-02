@@ -14,7 +14,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
-from . import energy_sync
+from . import energy_sync, probe_capture
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_HA_PRIMARY_PUSH,
@@ -37,6 +37,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the integration services."""
     energy_sync.async_setup_services(hass)
+    probe_capture.async_setup_services(hass)
     return True
 
 

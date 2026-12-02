@@ -138,8 +138,10 @@ def test_energy_history_keys_have_text() -> None:
     assert refusals <= set(en["exceptions"]), sorted(refusals - set(en["exceptions"]))
     assert set(en["exceptions"]) <= refusals, sorted(set(en["exceptions"]) - refusals)
 
-    services = (PACKAGE / "services.yaml").read_text(encoding="utf-8")
-    for service in re.findall(r"^(\w+):$", services, flags=re.M):
+    import yaml
+
+    services_data = yaml.safe_load((PACKAGE / "services.yaml").read_text(encoding="utf-8"))
+    for service, spec in services_data.items():
         assert service in en["services"], service
-        fields = set(re.findall(r"^    (\w+):$", services, flags=re.M))
+        fields = set((spec or {}).get("fields", {}))
         assert set(en["services"][service]["fields"]) == fields
