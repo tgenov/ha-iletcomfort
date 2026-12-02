@@ -123,6 +123,16 @@ KJRH120L2_COMP_HOURS_INDEX = 88  # u32 h
 KJRH120L2_EXV_INDEX = 127  # u16 steps
 KJRH120L2_DC_VOLTAGE_INDEX = 141  # u16 V
 KJRH120L2_DC_CURRENT_INDEX = 143  # u16 /100 A
+# Outputs and lifetime run hours (T_0000_C3_10004830_2025112601.lua L1543-1557).
+KJRH120L2_PUMP_I_INDEX = 148  # u8 OnOff (Pump_I)
+KJRH120L2_PUMP_O_INDEX = 149  # u8 OnOff (Pump_O)
+KJRH120L2_IBH1_INDEX = 153  # u8 OnOff (IBH1)
+KJRH120L2_IBH2_INDEX = 154  # u8 OnOff (IBH2)
+KJRH120L2_FAN_HOURS_INDEX = 157  # u32 h (Fan_total_run_time)
+KJRH120L2_IBH1_HOURS_INDEX = 165  # u32 h (IBH1_total_run_time)
+KJRH120L2_IBH2_HOURS_INDEX = 169  # u32 h (IBH2_total_run_time)
+KJRH120L2_TBH_HOURS_INDEX = 173  # u32 h (TBH_total_run_time)
+KJRH120L2_AHS_HOURS_INDEX = 177  # u32 h (AHS_total_run_time)
 
 # Page 0x2F12 (energy), reply body offsets.
 KJRH120L2_THERMAL_ENERGY_INDEX = 25  # u32 /100 kWh, produced
@@ -327,6 +337,14 @@ def _temp(body: bytes | bytearray, index: int) -> float | None:
     return round(value / 10, 1)
 
 
+def _u32(body: bytes | bytearray, index: int) -> int | None:
+    """Unsigned u32; ``None`` for missing bytes or 0xFFFFFFFF."""
+    if len(body) < index + 4:
+        return None
+    raw = int.from_bytes(body[index : index + 4], "big")
+    return None if raw == 0xFFFFFFFF else raw
+
+
 def _counter(body: bytes | bytearray, index: int) -> int | None:
     """u32 cumulative counter; ``None`` for 0 / 0xFFFFFFFF (never a reading)."""
     if len(body) < index + 4:
@@ -420,6 +438,15 @@ def decode_kjrh120l2_sensors(telemetry: bytes | bytearray) -> ITSSensors:
     sensors.dc_voltage = _u16(telemetry, KJRH120L2_DC_VOLTAGE_INDEX)
     dc_current = _u16(telemetry, KJRH120L2_DC_CURRENT_INDEX)
     sensors.dc_current = None if dc_current is None else round(dc_current / 100)
+    for attr, idx in (
+        ("ibh1_total_run_hours", KJRH120L2_IBH1_HOURS_INDEX),
+        ("ibh2_total_run_hours", KJRH120L2_IBH2_HOURS_INDEX),
+        ("tbh_total_run_hours", KJRH120L2_TBH_HOURS_INDEX),
+        ("ahs_total_run_hours", KJRH120L2_AHS_HOURS_INDEX),
+    ):
+        hours = _u32(telemetry, idx)
+        if hours is not None:
+            setattr(sensors, attr, hours)
     return sensors
 
 
@@ -442,16 +469,30 @@ def apply_kjrh120l2_telemetry(
     pressure = _u16(body, KJRH120L2_PRESSURE_H_INDEX)
     pressure_l = _u16(body, KJRH120L2_PRESSURE_L_INDEX)
     capacity = _u16(body, KJRH120L2_UNIT_CAPACITY_INDEX)
+    pump_i = _u8(body, KJRH120L2_PUMP_I_INDEX)
+    pump_o = _u8(body, KJRH120L2_PUMP_O_INDEX)
+    ibh1 = _u8(body, KJRH120L2_IBH1_INDEX)
+    ibh2 = _u8(body, KJRH120L2_IBH2_INDEX)
+    ibh_running: bool | None = (
+        None if ibh1 is None or ibh2 is None else bool(ibh1 or ibh2)
+    )
+    fan_hours = _counter(body, KJRH120L2_FAN_HOURS_INDEX)
     return dataclasses.replace(
         status,
         comp_frq=comp_frq,
         comp_running=None if comp_frq is None else comp_frq > 0,
+        pump_system=status.pump_system if pump_i is None else bool(pump_i),
+        pump_outdoor=status.pump_outdoor if pump_o is None else bool(pump_o),
+        ibh_running=ibh_running,
         fan_speed_rpm=_u16(body, KJRH120L2_FAN_SPEED_INDEX),
         pressure_h=None if pressure is None else pressure * 10,
         pressure_l=None if pressure_l is None else pressure_l * 10,
         comp_target_frq=_u8(body, KJRH120L2_COMP_TARGET_FRQ_INDEX),
         unit_capacity_kw=None if capacity is None else capacity / 100,
         comp_total_run_hours=_counter(body, KJRH120L2_COMP_HOURS_INDEX),
+        fan_total_run_hours=(
+            status.fan_total_run_hours if fan_hours is None else fan_hours
+        ),
         exv_drg=_u16(body, KJRH120L2_EXV_INDEX),
     )
 
