@@ -29,6 +29,22 @@ from .write import WriteContext, WritePlan
 _WATER_BLOCK = slice(23, 28)
 _NULL_FILL = 0x23  # equals TEMP_OFFSET, so an unused slot decodes to 0.0 °C
 
+# AQUAPURA 171000AU 51-byte layout (T_0000_C3_171000AU_2024010201.lua).
+_AQUAPURA_FRAME_MIN_LEN = 51
+_AQUAPURA_MODES = {
+    0: "Off",
+    1: "Heat",
+    2: "DHW",
+    3: "Cool",
+    4: "Water Pump",
+    5: "Auto",
+}
+
+
+def _is_aquapura_body(raw: bytes, subtype: int) -> bool:
+    """Return True for a 51-byte 171000AU frame (body[0]=subtype, body[1]=0x01)."""
+    return len(raw) >= _AQUAPURA_FRAME_MIN_LEN and raw[0] == subtype and raw[1] == 0x01
+
 
 def _drop_null_filled_water_block(sensors: ITSSensors) -> ITSSensors:
     """Set the water/coil block to unknown when the whole block is null-fill.
@@ -87,19 +103,68 @@ class AquapuraAdapter:
         return c3_sensors_read_plan(self)
 
     def decode_status(self, status: ITSStatus) -> ITSStatus:
-        return status
+        body = status.raw_body
+        if not _is_aquapura_body(body, 0x01):
+            return status
+        # T_0000_C3_171000AU_2024010201.lua L6609-6693:
+        # body[2]=mode (2=DHW), body[13]=valid flags, body[15]=errorCode,
+        # body[16]=status flags (0x80 compSta, 0x60 ibh1/2Sta, 0x01 sterilizeSta),
+        # body[24]=enable flags, body[42]=runMode, body[43]=u8 compFrq,
+        # body[50]=pumpOSta(0x01)|pumpSSta(0x02).
+        flags = body[16]
+        valid = body[13]
+        pumps = body[50]
+        return dataclasses.replace(
+            status,
+            mode_name=_AQUAPURA_MODES.get(body[2], f"Unknown({body[2]})"),
+            pump_outdoor=bool(pumps & 0x01),
+            pump_system=bool(pumps & 0x02),
+            force_heat_valid=bool(valid & 0x80),
+            mute_valid=bool(valid & 0x40),
+            sterilize_valid=bool(valid & 0x01),
+            status_flags_raw=flags,
+            comp_running=bool(flags & 0x80),
+            ibh_running=bool(flags & 0x60),
+            sterilize_running=bool(flags & 0x01),
+            error_code=body[15],
+            enable_flags_1=body[24],
+            enable_flags_2=0,
+            comp_frq=body[43],
+        )
 
     def decode_sensors(
         self, sensors: ITSSensors, status: ITSStatus
     ) -> ITSSensors:
         sensors = _drop_null_filled_water_block(sensors)
-        if status is None or status.box_bottom_temp is None:
+        raw = sensors.raw_body
+        updates: dict[str, object] = {}
+        if _is_aquapura_body(raw, 0x02):
+            # T_0000_C3_171000AU_2024010201.lua L6696-6756:
+            # body[4..11]=u16 BE heater run hours, body[17]=suction Th,
+            # body[28]=u8 oduCurrent, body[29..30]=u16 BE oduVoltage,
+            # body[45..46]=u16 BE hpcValue.
+            updates.update(
+                {
+                    "ibh1_total_run_hours": (raw[4] << 8) | raw[5],
+                    "ibh2_total_run_hours": (raw[6] << 8) | raw[7],
+                    "tbh_total_run_hours": (raw[8] << 8) | raw[9],
+                    "ahs_total_run_hours": (raw[10] << 8) | raw[11],
+                    "suction_temp": float(raw[17]),
+                    "odu_current": float(raw[28]),
+                    "odu_voltage": (raw[29] << 8) | raw[30],
+                    "hpc_value": (raw[45] << 8) | raw[46],
+                }
+            )
+        if status is not None and status.box_bottom_temp is not None:
+            # Status body[17] == 0x23 is the null-fill and decodes to exactly 0.0:
+            # this hardware variant reports no tank temperature. Publish unknown,
+            # not 0.0 °C, and do not use the raw 0x02 th_temp byte (no evidence).
+            updates["th_temp"] = (
+                status.box_bottom_temp if status.box_bottom_temp != 0.0 else None
+            )
+        if not updates:
             return sensors
-        # Status body[17] == 0x23 is the null-fill and decodes to exactly 0.0:
-        # this hardware variant reports no tank temperature. Publish unknown,
-        # not 0.0 °C, and do not use the raw 0x02 th_temp byte (no evidence).
-        tank = status.box_bottom_temp if status.box_bottom_temp != 0.0 else None
-        return dataclasses.replace(sensors, th_temp=tank)
+        return dataclasses.replace(sensors, **updates)  # type: ignore[arg-type]
 
     def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
         return None

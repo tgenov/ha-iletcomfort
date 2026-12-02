@@ -634,6 +634,60 @@ def test_aquapura_ambient_unchanged():
     assert out.t4_temp == 19.0
 
 
+def test_aquapura_51byte_lua_layout_fixes():
+    """Verify AQUAPURA 51-byte status & sensor fixes (T_0000_C3_171000AU.lua)."""
+    adapter = get_adapter(ModelProfile.AQUAPURA)
+
+    # Real #12 standby frame: body[42]=0x02 (standby), body[43]=0x00 (0 Hz),
+    # body[2]=0x02 (DHW), body[50]=0x00 (pumps off), 0x02 body[4..5]=0x0002 (2h IBH1).
+    s01 = bytes.fromhex(
+        "010102506e375a371426372528000000004b283a37002637003a00000000000000000000"
+        "01e000000000020000000352000000"
+    )
+    s02 = bytes.fromhex(
+        "02010000000200000000000001000000121200000035362323232323000000002cc11d2c"
+        "c11d2f331e00000000000000000000"
+    )
+    status = adapter.decode_status(decode_its_status(s01))
+    sensors = adapter.decode_sensors(decode_its_sensors(s02), status)
+    assert status.comp_frq == 0  # not 512 Hz
+    assert status.comp_running is False
+    assert status.pump_outdoor is False
+    assert status.mode_name == "DHW"
+    assert status.error_code == 0
+    assert sensors.ibh1_total_run_hours == 2
+    assert sensors.suction_temp == 18.0
+
+    # Real running frame: body[16]=0x80 (compSta), body[43]=0x27 (39 Hz),
+    # body[50]=0x01 (pumpOSta), 0x02 body[28]=0x00 (0 A), body[29..30]=0x00dd (221 V).
+    r01 = bytes.fromhex(
+        "010100454b2d3f370f23372528c0000080232d3f37002337003f000000000000012c0000"
+        "00680a9604060027000000a8000001"
+    )
+    r02 = bytes.fromhex(
+        "0201000000000000000000000102001b411000010033383f624344ef0000dd0031370c31"
+        "370c31370700000172000000000000"
+    )
+    rstatus = adapter.decode_status(decode_its_status(r01))
+    rsensors = adapter.decode_sensors(decode_its_sensors(r02), rstatus)
+    assert rstatus.comp_frq == 39
+    assert rstatus.comp_running is True
+    assert rstatus.pump_outdoor is True
+    assert rstatus.force_heat_valid is True
+    assert rstatus.mute_valid is True
+    assert rsensors.odu_current == 0.0
+    assert rsensors.odu_voltage == 221
+    assert rsensors.suction_temp == 16.0
+
+    # Error code is body[15], enable flags are body[24] (never report enable as fault).
+    fault_body = bytearray(s01)
+    fault_body[15] = 0x12
+    fault_body[24] = 0x80
+    fstatus = adapter.decode_status(decode_its_status(fault_body))
+    assert fstatus.error_code == 0x12
+    assert fstatus.enable_flags_1 == 0x80
+
+
 # ---------------------------------------------------------------------------
 # KJRH-120L decode (sn8 17100003, issues #21 / #5)
 # ---------------------------------------------------------------------------
