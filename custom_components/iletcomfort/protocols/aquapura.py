@@ -5,15 +5,38 @@ from __future__ import annotations
 from collections.abc import Mapping
 import dataclasses
 
-from ..api import ITSSensors, ITSStatus
+from typing import Any
+
+from ..api import (
+    MODE_HEAT,
+    MODE_OFF,
+    TEMP_RANGES,
+    ApiError,
+    ITSSensors,
+    ITSStatus,
+)
 from ..c3_basic import C3BasicStatus
-from ..c3_frame import build_c3_query
+from ..c3_frame import DEVICE_TYPE_C3, TEMP_OFFSET, build_c3_query
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .push_energy import PushEnergyRules
 from .profile import ModelProfile
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
-from ..commands import HeatPumpCommand
-from .standard import default_climate_temp_bounds, plan_legacy_its_write
+from ..commands import (
+    HeatPumpCommand,
+    SetBoostCommand,
+    SetDhwPowerCommand,
+    SetDhwTargetCommand,
+    SetHvacModeCommand,
+    SetPowerCommand,
+    SetSilentModeCommand,
+    SetTargetTemperatureCommand,
+)
+from .standard import (
+    LEGACY_HVAC_TO_SET_MODE,
+    default_climate_temp_bounds,
+    encode_legacy_its_set,
+    plan_legacy_its_write,
+)
 from .views import (
     LEGACY_BOOST_MUTE,
     NO_ZONE2_VIEW,
@@ -22,7 +45,7 @@ from .views import (
     ViewContext,
     legacy_climate_view,
 )
-from .write import WriteContext, WritePlan
+from .write import FreshRead, WriteContext, WritePlan
 
 
 # Sensors (0x02) body[23..27]: T2, T2B, water inlet, water outlet, T1.
@@ -44,6 +67,155 @@ _AQUAPURA_MODES = {
 def _is_aquapura_body(raw: bytes, subtype: int) -> bool:
     """Return True for a 51-byte 171000AU frame (body[0]=subtype, body[1]=0x01)."""
     return len(raw) >= _AQUAPURA_FRAME_MIN_LEN and raw[0] == subtype and raw[1] == 0x01
+
+
+def _aquapura_temp_bounds(body: bytes) -> tuple[float, float] | None:
+    """Return live (t5sMin, t5sMax) from 0x01 body[4..5] if valid."""
+    if not _is_aquapura_body(body, 0x01):
+        return None
+    t_max = body[4] - TEMP_OFFSET
+    t_min = body[5] - TEMP_OFFSET
+    if 0 < t_min < t_max <= 90:
+        return float(t_min), float(t_max)
+    return None
+
+
+def build_aquapura_set(
+    mode: int,
+    temperature: int,
+    status_body: bytes | bytearray,
+    *,
+    mute_level: int = 0,
+    ctrl_flag: int = 0,
+) -> str:
+    """Build a 62-byte AQUAPURA 171000AU SET frame (T_0000_C3_171000AU.lua L7539-7612).
+
+    Preserves all controller settings from the 51-byte ``status_body`` at their
+    true offsets (``ptcTemp``..``vacationMode`` and all 8 enable flags in
+    ``status_body[24]``).
+    """
+    frame = bytearray(62)
+    frame[0] = 0xAA
+    frame[1] = 0x3D
+    frame[2] = DEVICE_TYPE_C3
+    frame[9] = 0x02
+    frame[10] = 0x01
+    frame[11] = 0x01
+    frame[12] = mode
+    frame[13] = temperature + TEMP_OFFSET
+
+    if len(status_body) >= 31:
+        frame[14] = status_body[18]  # ptcTemp
+        frame[15] = status_body[19]  # trValue
+        frame[16] = status_body[20]  # sterilizeHour
+        frame[17] = status_body[21]  # sterilizeMinute
+        frame[18] = status_body[22]  # sterilizeTs
+        frame[19] = status_body[23]  # sterilizeCycle
+        frame[20] = status_body[26]  # vacadaysStart hi
+        frame[21] = status_body[27]  # vacadaysStart lo
+        frame[22] = status_body[28]  # vacadaysEnd hi
+        frame[23] = status_body[29]  # vacadaysEnd lo
+        frame[24] = status_body[30]  # vacationMode
+        frame[27] = status_body[24]  # 8 enable flags (optBackupEn..sterilizeEn)
+        frame[28] = status_body[25]  # heatPumpWorkTempLimit
+
+    frame[25] = mute_level
+    frame[26] = ctrl_flag
+    frame[61] = (~sum(frame[1:61]) + 1) & 0xFF
+    return frame.hex()
+
+
+def encode_aquapura_set(
+    status_body: bytes,
+    *,
+    mode: int | None = None,
+    temperature: int | None = None,
+    boost: bool | None = None,
+    mute: int | None = None,
+    power_on: bool = False,
+    last_on_state: tuple[int, int] | None = None,
+) -> str:
+    """Encode an AQUAPURA 171000AU SET from a fresh 0x01 status body.
+
+    Falls back to ``encode_legacy_its_set`` for non-51-byte frames.
+    """
+    if not _is_aquapura_body(status_body, 0x01):
+        return encode_legacy_its_set(
+            status_body,
+            mode=mode,
+            temperature=temperature,
+            boost=boost,
+            mute=mute,
+            power_on=power_on,
+            last_on_state=last_on_state,
+        )
+
+    raw_mode = status_body[2]
+    if raw_mode not in _AQUAPURA_MODES:
+        raise ApiError(
+            f"Unrecognized status mode {raw_mode}; refusing to send a "
+            "control command using an unvalidated status layout"
+        )
+
+    if power_on and last_on_state is not None:
+        if mode is None:
+            mode = last_on_state[0]
+        if temperature is None:
+            temperature = last_on_state[1]
+
+    # Auto (5) is not preserved implicitly unless an explicit mode is requested.
+    eff_mode = mode if mode is not None else (None if raw_mode == 5 else raw_mode)
+    if eff_mode is None:
+        raise ApiError(
+            "Cannot preserve Auto mode in a control command; "
+            "select an explicit operating mode first"
+        )
+
+    eff_temp = temperature if temperature is not None else (status_body[3] - TEMP_OFFSET)
+
+    eff_ctrl_flag = 0x00
+    eff_mute_level = 0x00
+    if boost is True:
+        eff_ctrl_flag = 0x02
+    elif mute is not None and mute != 0:
+        eff_ctrl_flag = 0x01
+        eff_mute_level = 0x00 if mute == 1 else 0x01
+
+    if temperature is not None and eff_mode != MODE_OFF:
+        bounds = _aquapura_temp_bounds(status_body)
+        if bounds is not None:
+            temp_min, temp_max = int(bounds[0]), int(bounds[1])
+        elif eff_mode in TEMP_RANGES:
+            temp_min, temp_max = TEMP_RANGES[eff_mode]
+        else:
+            temp_min, temp_max = 10, 75
+        if not (temp_min <= eff_temp <= temp_max):
+            mode_name = _AQUAPURA_MODES.get(eff_mode, str(eff_mode))
+            raise ValueError(
+                f"Temperature {eff_temp}C out of range for {mode_name} mode "
+                f"(allowed: {temp_min}-{temp_max}C)"
+            )
+
+    return build_aquapura_set(
+        mode=eff_mode,
+        temperature=eff_temp,
+        status_body=status_body,
+        mute_level=eff_mute_level,
+        ctrl_flag=eff_ctrl_flag,
+    )
+
+
+def _aquapura_plan(ctx: WriteContext, **change: Any) -> WritePlan:
+    last_on_state = ctx.last_on_state
+
+    def _encode(body: bytes) -> str:
+        return encode_aquapura_set(body, last_on_state=last_on_state, **change)
+
+    return WritePlan.read_modify_write(
+        FreshRead(0x01, build_c3_query(0x01), require_echo=False),
+        _encode,
+        description=f"aquapura {change}",
+    )
 
 
 def _drop_null_filled_water_block(sensors: ITSSensors) -> ITSSensors:
@@ -220,6 +392,10 @@ class AquapuraAdapter:
     def climate_temp_bounds(
         self, status: ITSStatus | None, set_mode: int | None
     ) -> tuple[float, float]:
+        if status is not None:
+            live = _aquapura_temp_bounds(status.raw_body)
+            if live is not None:
+                return live
         return default_climate_temp_bounds(set_mode)
 
     def is_kjrh120l_dual(
@@ -239,7 +415,9 @@ class AquapuraAdapter:
         return EntityCapabilities(boost=LEGACY_BOOST_MUTE, mute=LEGACY_BOOST_MUTE)
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
-        return legacy_climate_view(status, default_climate_temp_bounds)
+        return legacy_climate_view(
+            status, lambda set_mode: self.climate_temp_bounds(status, set_mode)
+        )
 
     def zone2_climate_view(
         self, status: ITSStatus | None, ctx: ViewContext
@@ -247,4 +425,23 @@ class AquapuraAdapter:
         return NO_ZONE2_VIEW
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
+        if isinstance(command, SetPowerCommand):
+            if command.on:
+                return _aquapura_plan(ctx, power_on=True)
+            return _aquapura_plan(ctx, mode=MODE_OFF)
+        if isinstance(command, SetHvacModeCommand):
+            return _aquapura_plan(ctx, mode=LEGACY_HVAC_TO_SET_MODE[command.mode])
+        if isinstance(command, SetTargetTemperatureCommand):
+            temp = self.climate_view(ctx.status, ViewContext()).clamp(
+                command.temperature
+            )
+            return _aquapura_plan(ctx, temperature=int(temp))
+        if isinstance(command, SetBoostCommand):
+            return _aquapura_plan(ctx, boost=command.enabled)
+        if isinstance(command, SetSilentModeCommand) and command.level is not None:
+            return _aquapura_plan(ctx, mute=command.level)
+        if isinstance(command, SetDhwPowerCommand):
+            return _aquapura_plan(ctx, mode=MODE_HEAT if command.on else MODE_OFF)
+        if isinstance(command, SetDhwTargetCommand):
+            return _aquapura_plan(ctx, temperature=int(command.temperature))
         return plan_legacy_its_write(command, ctx)
