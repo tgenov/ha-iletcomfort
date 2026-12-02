@@ -66,8 +66,6 @@ class ILetComfortKjrh120lDhwSetpoint(
     _attr_name = "DHW Setpoint"
     _attr_icon = "mdi:water-thermometer"
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-    _attr_native_min_value = float(KJRH120L_DHW_TEMP_MIN)
-    _attr_native_max_value = float(KJRH120L_DHW_TEMP_MAX)
     _attr_native_step = 1.0
     _attr_mode = NumberMode.BOX
 
@@ -75,6 +73,18 @@ class ILetComfortKjrh120lDhwSetpoint(
         super().__init__(coordinator)
         self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_dhw_setpoint"
         self._attr_device_info = build_device_info(coordinator)
+
+    @property
+    def native_min_value(self) -> float:
+        state = self.coordinator.data
+        limits = state.dhw_target_range if state is not None else None
+        return float(limits[0]) if limits is not None else float(KJRH120L_DHW_TEMP_MIN)
+
+    @property
+    def native_max_value(self) -> float:
+        state = self.coordinator.data
+        limits = state.dhw_target_range if state is not None else None
+        return float(limits[1]) if limits is not None else float(KJRH120L_DHW_TEMP_MAX)
 
     @property
     def native_value(self) -> float | None:

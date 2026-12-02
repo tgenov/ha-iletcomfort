@@ -15,6 +15,7 @@ from .kjrh120l import (
     KJRH120L_RUN_MODE_AUTO,
     KJRH120L_RUN_MODE_COOL,
     KJRH120L_RUN_MODE_HEAT,
+    kjrh120l_dhw_range,
     kjrh120l_status,
     kjrh120l_zone1_range,
 )
@@ -511,6 +512,9 @@ class HeatPumpState:
     @property
     def dhw_target_range(self) -> tuple[float, float] | None:
         """Device-reported DHW ``(min, max)``, ignoring zeroed or inverted limits."""
+        kjrh = kjrh120l_dhw_range(self.status)
+        if kjrh is not None:
+            return float(kjrh[0]), float(kjrh[1])
         from .atw import atw_dhw_target_range
 
         return atw_dhw_target_range(self.atw_c3_basic)
