@@ -202,6 +202,20 @@ class HeatPumpState:
         return self.status.unit_capacity_kw
 
     @property
+    def instant_power_kw(self) -> float | None:
+        """Instantaneous electrical power in kW (ATW 0x10 body[83..84] / 100)."""
+        if not self._has_extended_telemetry:
+            return None
+        return self.status.instant_power_kw
+
+    @property
+    def instant_renew_power_kw(self) -> float | None:
+        """Instantaneous renewable/ambient power in kW (ATW 0x10 body[85..86] / 100)."""
+        if not self._has_extended_telemetry:
+            return None
+        return self.status.instant_renew_power_kw
+
+    @property
     def compressor_target_frequency(self) -> int | None:
         """Compressor target frequency in Hz (controller "IDU TARGET FREQUENCY")."""
         if not self._has_extended_telemetry:

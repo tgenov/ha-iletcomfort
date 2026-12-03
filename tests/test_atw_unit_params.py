@@ -91,6 +91,8 @@ def test_apply_atw_unit_params_decodes_verified_issue120_fields():
     assert out_status.exv_drg == 480
     assert out_status.pressure_h == 1220
     assert out_status.pressure_l == 2100
+    assert out_status.instant_power_kw == 0.05
+    assert out_status.instant_renew_power_kw == 0.0
     assert out_status.total_kwh == 6463
 
     assert out_sensors.t3_temp == 14.0

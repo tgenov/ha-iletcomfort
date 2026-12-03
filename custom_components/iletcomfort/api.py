@@ -211,6 +211,8 @@ class ITSStatus:
     comp_run_minutes: int | None = None
     fan_speed_rpm: int | None = None
     unit_capacity_kw: float | None = None
+    instant_power_kw: float | None = None
+    instant_renew_power_kw: float | None = None
     fan_total_run_hours: int = 0
     # Per-dialect sub-structs (#236). Diagnostics flattens them back to the
     # flat ``kjrh120l_*`` / ``atw_*`` keys (``protocols.flatten_status``).
