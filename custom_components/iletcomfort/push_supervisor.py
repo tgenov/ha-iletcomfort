@@ -557,7 +557,9 @@ class PrimaryPushSupervisor:
                 self._record_primary_failure(err)
             self._client = None
             self._link_token = None
-            self._apply_transition(self._machine.on_push_start_failed())
+            self._apply_transition(
+                self._machine.on_push_start_failed(sn8=self._host.sn8)
+            )
             self.track_link()
         else:
             self._failed_adapter = None

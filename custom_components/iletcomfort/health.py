@@ -377,6 +377,11 @@ class AcquisitionHealthStateMachine:
         self._pending_push_status = None
         self._reused_subtypes = frozenset()
         self._energy_flags_stale = False
+        if (
+            not self._tracks_status_freshness(adapter)
+            and self._health.mqtt_status_fresh is not None
+        ):
+            self._health = replace(self._health, mqtt_status_fresh=None)
         return AcquisitionTransition(health=self._health, reset_capabilities=True)
 
     def record_query_result(
@@ -554,19 +559,30 @@ class AcquisitionHealthStateMachine:
             self._health = replace(self._health, consecutive_both_degraded=0)
         return None
 
+    def _tracks_status_freshness(self, adapter: ProtocolAdapter) -> bool:
+        """Whether this mode and dialect track periodic status-heartbeat freshness (#385)."""
+        return not self._policy.allows_background_polling and adapter.periodic_status_push
+
     def _watchdog_action(self, adapter: ProtocolAdapter) -> WatchdogAction:
         """Schedule freshness watchdog only in phone-app mode for heartbeat dialects."""
-        if not self._policy.allows_background_polling and adapter.periodic_status_push:
+        if self._tracks_status_freshness(adapter):
             return "schedule"
         return "cancel"
 
-    def on_push_start_failed(self) -> AcquisitionTransition:
+    def on_push_start_failed(
+        self, *, sn8: str | None | object = _UNSET
+    ) -> AcquisitionTransition:
         """Record MQTT push startup failure without re-enabling account polling."""
         phone_app = not self._policy.allows_background_polling
+        adapter = (
+            self._last_adapter
+            if sn8 is _UNSET
+            else get_adapter(sn8 if isinstance(sn8, str) else None)
+        )
         self._health = replace(
             self._health,
             mqtt_transport_connected=False,
-            mqtt_status_fresh=False,
+            mqtt_status_fresh=False if self._tracks_status_freshness(adapter) else None,
             last_push_status_at=None,
         )
         return AcquisitionTransition(
@@ -665,7 +681,7 @@ class AcquisitionHealthStateMachine:
         self._health = replace(
             self._health,
             mqtt_transport_connected=False,
-            mqtt_status_fresh=False,
+            mqtt_status_fresh=False if self._tracks_status_freshness(adapter) else None,
             last_push_status_at=None,
         )
         return AcquisitionTransition(
@@ -689,7 +705,7 @@ class AcquisitionHealthStateMachine:
         self._health = replace(
             self._health,
             last_push_status_at=now,
-            mqtt_status_fresh=True,
+            mqtt_status_fresh=True if self._tracks_status_freshness(adapter) else None,
         )
         watchdog: WatchdogAction = self._watchdog_action(adapter)
         if cached_state is None:
@@ -767,7 +783,7 @@ class AcquisitionHealthStateMachine:
         self._health = replace(
             self._health,
             last_push_status_at=now,
-            mqtt_status_fresh=True,
+            mqtt_status_fresh=True if self._tracks_status_freshness(adapter) else None,
         )
         watchdog: WatchdogAction = self._watchdog_action(adapter)
         rules = adapter.push_energy
@@ -899,10 +915,10 @@ class AcquisitionHealthStateMachine:
         stale_after: float = MQTT_STATUS_STALE_AFTER,
     ) -> AcquisitionTransition:
         """Evaluate device-status freshness separately from broker transport liveness."""
-        if not push_enabled or self._policy.allows_background_polling:
+        if not push_enabled:
             return AcquisitionTransition(health=self._health)
         adapter = get_adapter(sn8)
-        if not adapter.periodic_status_push:
+        if not self._tracks_status_freshness(adapter):
             return AcquisitionTransition(health=self._health)
         last_at = self._health.last_push_status_at
         if last_at is None or (now - last_at >= stale_after):

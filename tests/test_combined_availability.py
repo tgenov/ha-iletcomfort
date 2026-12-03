@@ -650,7 +650,7 @@ async def test_frames_from_the_current_client_still_apply(
     await hass.async_block_till_done()
     assert coordinator.data is not data
     assert coordinator.health_snapshot.last_push_status_at is not None
-    assert coordinator.health_snapshot.mqtt_status_fresh is True
+    assert coordinator.health_snapshot.mqtt_status_fresh is None
     assert coordinator.push_supervisor.last_live_push_at is not None
 
     captured["on_energy"](_ibh_energy_frame(), False)  # type: ignore[operator]

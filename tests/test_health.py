@@ -190,12 +190,70 @@ def test_atw_skips_periodic_status_heartbeat_watchdog() -> None:
         True, sn8="171H120F", cached_state=None, last_update_success=True
     )
     assert t_conn.watchdog_action == "cancel"
+    assert t_conn.health.mqtt_status_fresh is None
+
+    # Status and energy pushes record push activity, but mqtt_status_fresh stays
+    # None when periodic status-heartbeat tracking does not apply (#385).
+    t_status, _ = sm.on_push_status(
+        _status(), sn8="171H120F", now=100.0, cached_state=None
+    )
+    assert t_status.watchdog_action == "cancel"
+    assert t_status.health.last_push_status_at == 100.0
+    assert t_status.health.mqtt_status_fresh is None
+
+    t_energy = sm.on_push_energy(
+        bytes([0x04]) + bytes(20), sn8="171H120F", now=120.0, cached_state=None
+    )
+    assert t_energy.watchdog_action == "cancel"
+    assert t_energy.health.last_push_status_at == 120.0
+    assert t_energy.health.mqtt_status_fresh is None
 
     t_check = sm.on_freshness_check(
         sn8="171H120F", now=99999.0, push_enabled=True
     )
     assert t_check.update_error is None
     assert t_check.watchdog_action is None
+    assert t_check.health.mqtt_status_fresh is None
+
+    t_disc = sm.on_push_connected(
+        False, sn8="171H120F", cached_state=None, last_update_success=True
+    )
+    assert t_disc.health.mqtt_status_fresh is None
+
+    t_fail = sm.on_push_start_failed(sn8="171H120F")
+    assert t_fail.health.mqtt_status_fresh is None
+
+
+def test_profile_change_to_non_heartbeat_dialect_clears_mqtt_status_fresh() -> None:
+    sm = AcquisitionHealthStateMachine(operation_mode=OPERATION_MODE_PHONE_APP)
+    t_push, _ = sm.on_push_status(_status(), sn8=None, now=10.0, cached_state=None)
+    assert t_push.health.mqtt_status_fresh is True
+
+    t_profile = sm.on_profile_check("171H120F")
+    assert t_profile.reset_capabilities is True
+    assert t_profile.health.mqtt_status_fresh is None
+
+
+def test_combined_mode_keeps_mqtt_status_fresh_none() -> None:
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_HA_PRIMARY,
+        initial_sn8="171H120F",
+        primary_push=True,
+    )
+    t_status, _ = sm.on_push_status(
+        _status(), sn8="171H120F", now=10.0, cached_state=None
+    )
+    assert t_status.health.last_push_status_at == 10.0
+    assert t_status.health.mqtt_status_fresh is None
+
+    t_energy = sm.on_push_energy(
+        bytes([0x04]) + bytes(20), sn8="171H120F", now=20.0, cached_state=None
+    )
+    assert t_energy.health.last_push_status_at == 20.0
+    assert t_energy.health.mqtt_status_fresh is None
+
+    t_fail = sm.on_push_start_failed(sn8="171H120F")
+    assert t_fail.health.mqtt_status_fresh is None
 
 
 def test_push_start_failed_stopped_and_ha_primary_mode_gating() -> None:
