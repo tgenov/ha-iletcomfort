@@ -342,6 +342,15 @@ def test_snapshot_projects_page_telemetry() -> None:
     assert state.compressor_target_frequency == 48
     assert state.heat_pump_capacity_kw == 5.1
     assert state.compressor_run_hours == 885
+    assert state.status.fan_total_run_hours == 894
+    assert state.status.pump_system is True
+    assert state.status.pump_outdoor is True
+    assert state.ibh_running is False
+    assert state.sensors is not None
+    assert state.sensors.ibh1_total_run_hours == 0
+    assert state.sensors.ibh2_total_run_hours == 0
+    assert state.sensors.tbh_total_run_hours == 0
+    assert state.sensors.ahs_total_run_hours == 53
     assert state.exv_opening == 216
     assert state.water_flow_m3h == 1.97
     assert state.dc_bus_voltage == 460
