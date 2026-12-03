@@ -275,6 +275,16 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         value_fn=lambda state: state.suction_temp,
     ),
     ILetComfortSensorDescription(
+        key="buffer_tank_temp",
+        name="Buffer Tank Temperature",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda state: state.buffer_tank_temp,
+    ),
+    ILetComfortSensorDescription(
         key="compressor_target_freq",
         name="Compressor Target Frequency",
         native_unit_of_measurement=UnitOfFrequency.HERTZ,

@@ -353,9 +353,11 @@ class ITSSensors:
     twin_temp: float | None = None
     twout_temp: float | None = None
     t1_temp: float | None = None
-    # Compressor suction (Th, ATW 0x10 body[47], #366). Not th_temp: that
-    # field is the DHW tank in this integration.
+    # Compressor suction (Th, ATW 0x10 body[47], #366; KJRH-120L2 0x2F10 body[43..44], #272).
+    # Not th_temp: that field is the DHW tank in this integration.
     suction_temp: float | None = None
+    # Buffer tank temperature (TBt, KJRH-120L2 0x2F10 body[137..138], #272).
+    buffer_tank_temp: float | None = None
     odu_current: float | None = None
     odu_voltage: int | None = None
     dc_current: int | None = None
