@@ -244,11 +244,15 @@ def test_sensors_decode() -> None:
     assert sensors.water_flow == 197
     assert sensors.dc_voltage == 460
     assert sensors.dc_current == 12
-    # Different probes on this controller: never relabelled (unknown).
+    # DHW tank stays unknown on this non-DHW unit; 0x2F10 probes are decoded.
     assert sensors.th_temp is None
-    assert sensors.tp_temp is None
-    assert sensors.tf_temp is None
-    assert sensors.t2_temp is None
+    assert sensors.tp_temp == 75.0
+    assert sensors.tf_temp == 18.0
+    assert sensors.t1_temp == 52.5
+    assert sensors.t2_temp == 50.7
+    assert sensors.t2b_temp == 69.4
+    assert sensors.suction_temp == -1.5
+    assert sensors.buffer_tank_temp == 29.6
 
 
 def test_unused_temperature_marker_stays_unknown() -> None:
@@ -361,6 +365,13 @@ def test_snapshot_projects_page_telemetry() -> None:
     assert state.water_outlet_temp == 53.7
     assert state.outdoor_temp == 0.0
     assert state.condenser_temp == -2.5
+    assert state.sensors.tp_temp == 75.0
+    assert state.sensors.t1_temp == 52.5
+    assert state.sensors.t2_temp == 50.7
+    assert state.sensors.t2b_temp == 69.4
+    assert state.suction_temp == -1.5
+    assert state.sensors.tf_temp == 18.0
+    assert state.buffer_tank_temp == 29.6
     assert state.climate_current_temperature == 53.7
     assert state.dhw_tank_temp is None
     assert state.error_code == 0

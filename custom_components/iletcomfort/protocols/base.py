@@ -254,6 +254,13 @@ class HeatPumpState:
         return self.sensors.suction_temp
 
     @property
+    def buffer_tank_temp(self) -> float | None:
+        """Buffer tank (TBt) temperature in °C (KJRH-120L2 0x2F10 body[137..138], #272)."""
+        if not self._has_extended_telemetry or self.sensors is None:
+            return None
+        return self.sensors.buffer_tank_temp
+
+    @property
     def water_flow_m3h(self) -> float | None:
         """Water flow in m³/h, from extended telemetry only."""
         if not self._has_extended_telemetry or self.sensors is None:

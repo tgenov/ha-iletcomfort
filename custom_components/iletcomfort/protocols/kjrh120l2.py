@@ -110,17 +110,24 @@ KJRH120L2_COMP_FRQ_INDEX = 10  # u8 Hz
 KJRH120L2_FAN_SPEED_INDEX = 11  # u16 RPM (Lua L1054)
 KJRH120L2_T3_INDEX = 13  # i16 x10
 KJRH120L2_T4_INDEX = 15  # i16 x10
+KJRH120L2_TP_INDEX = 17  # i16 x10 (tempTp, discharge; Lua L1481, #272)
 KJRH120L2_WATER_INLET_INDEX = 19  # i16 x10
 KJRH120L2_WATER_OUTLET_INDEX = 21  # i16 x10
 KJRH120L2_ODU_CURRENT_INDEX = 23  # u16 A
 KJRH120L2_ODU_VOLTAGE_INDEX = 25  # u16 V
+KJRH120L2_T1_INDEX = 27  # i16 x10 (tempT1, leaving water; Lua L1486, #272)
+KJRH120L2_T2_INDEX = 31  # i16 x10 (tempT2, plate HX liquid; Lua L1488, #272)
+KJRH120L2_T2B_INDEX = 33  # i16 x10 (tempT2b, plate HX gas; Lua L1489, #272)
 KJRH120L2_PRESSURE_H_INDEX = 39  # u16 x10 = kPa
 KJRH120L2_PRESSURE_L_INDEX = 41  # u16 x10 = kPa (Lua L1095)
+KJRH120L2_TH_INDEX = 43  # i16 x10 (tempTh, suction; Lua L1494, #272)
 KJRH120L2_COMP_TARGET_FRQ_INDEX = 45  # u8 Hz (Lua L1106)
+KJRH120L2_TF_INDEX = 46  # i16 x10 (tempTf, IPM module; Lua L1496, #272)
 KJRH120L2_WATER_FLOW_INDEX = 52  # u16, /100 = m3/h
 KJRH120L2_UNIT_CAPACITY_INDEX = 54  # u16, /100 = kW (Lua L1120)
 KJRH120L2_COMP_HOURS_INDEX = 88  # u32 h
 KJRH120L2_EXV_INDEX = 127  # u16 steps
+KJRH120L2_BUFFER_TANK_INDEX = 137  # i16 x10 (TBt_buffer_tank_temp; Lua L1536, #272)
 KJRH120L2_DC_VOLTAGE_INDEX = 141  # u16 V
 KJRH120L2_DC_CURRENT_INDEX = 143  # u16 /100 A
 # Outputs and lifetime run hours (T_0000_C3_10004830_2025112601.lua L1543-1557).
@@ -422,15 +429,21 @@ def decode_kjrh120l2_status(
 def decode_kjrh120l2_sensors(telemetry: bytes | bytearray) -> ITSSensors:
     """Decode the sensor fields of page 0x2F10 (telemetry).
 
-    ``th_temp`` (DHW tank), ``tp_temp`` (plate HX) and ``tf_temp``
-    (refrigerant) stay ``None``: this page has no such sensors.
+    ``th_temp`` (DHW tank) stays ``None`` here (not mapped on this page).
     """
     sensors = ITSSensors()
     sensors.raw_body = bytes(telemetry)
     sensors.t3_temp = _temp(telemetry, KJRH120L2_T3_INDEX)
     sensors.t4_temp = _temp(telemetry, KJRH120L2_T4_INDEX)
+    sensors.tp_temp = _temp(telemetry, KJRH120L2_TP_INDEX)
     sensors.twin_temp = _temp(telemetry, KJRH120L2_WATER_INLET_INDEX)
     sensors.twout_temp = _temp(telemetry, KJRH120L2_WATER_OUTLET_INDEX)
+    sensors.t1_temp = _temp(telemetry, KJRH120L2_T1_INDEX)
+    sensors.t2_temp = _temp(telemetry, KJRH120L2_T2_INDEX)
+    sensors.t2b_temp = _temp(telemetry, KJRH120L2_T2B_INDEX)
+    sensors.suction_temp = _temp(telemetry, KJRH120L2_TH_INDEX)
+    sensors.tf_temp = _temp(telemetry, KJRH120L2_TF_INDEX)
+    sensors.buffer_tank_temp = _temp(telemetry, KJRH120L2_BUFFER_TANK_INDEX)
     current = _u16(telemetry, KJRH120L2_ODU_CURRENT_INDEX)
     sensors.odu_current = None if current is None else float(current)
     sensors.odu_voltage = _u16(telemetry, KJRH120L2_ODU_VOLTAGE_INDEX)
