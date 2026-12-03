@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.51.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.50.0...v0.51.0) (2026-12-03)
+
+
+### Features
+
+* **atw:** decode instantaneous electrical and renewable power from 0x10 body[83..86] ([#408](https://github.com/tgenov/ha-iletcomfort/issues/408)) ([270cbcf](https://github.com/tgenov/ha-iletcomfort/commit/270cbcf8633428001c875b9a5b366111c78102e9))
+* **kjrh120l2:** decode 0x2F10 pump/IBH outputs and component run hours ([#406](https://github.com/tgenov/ha-iletcomfort/issues/406)) ([1a6a501](https://github.com/tgenov/ha-iletcomfort/commit/1a6a501f7b1f096ae5bf2066d145a003a986414c))
+* **kjrh120l2:** decode 0x2F10 Tp, Th, Tf, T1, T2, T2b, and buffer tank temperatures ([#272](https://github.com/tgenov/ha-iletcomfort/issues/272)) ([#409](https://github.com/tgenov/ha-iletcomfort/issues/409)) ([0830a02](https://github.com/tgenov/ha-iletcomfort/commit/0830a02dab3082ebd88032760ed6dcd3ebdae288))
+
 ## [0.50.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.49.0...v0.50.0) (2026-12-02)
 
 
