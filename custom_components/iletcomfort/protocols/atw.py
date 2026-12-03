@@ -475,6 +475,18 @@ def apply_atw_unit_params(
     }
     capacity = (body[58] << 8) | body[59]
     status_updates["unit_capacity_kw"] = capacity / 100 if capacity != 0xFFFF else None
+    # Instantaneous electrical & renewable power (T_0000_C3_171H120F.lua L4732-4734,
+    # 0.01 kW; corroborated on #120/#132 standby 0.05/0.00 kW and #118 running 0.78/4.26 kW).
+    if len(body) > 84:
+        raw_power = (body[83] << 8) | body[84]
+        status_updates["instant_power_kw"] = (
+            raw_power / 100 if raw_power != 0xFFFF else None
+        )
+    if len(body) > 86:
+        raw_renew = (body[85] << 8) | body[86]
+        status_updates["instant_renew_power_kw"] = (
+            raw_renew / 100 if raw_renew != 0xFFFF else None
+        )
     # Sentinel counters (0 / 0xFFFFFFFF) keep the previous value (#232).
     if len(body) >= ATW_UNIT_PARAMS_ENERGY_MIN_LEN:
         total_kwh = int.from_bytes(body[67:71], "big")
@@ -824,6 +836,8 @@ _ATW_UNIT_LIVE_STATUS_FIELDS = (
     "comp_current",
     "comp_target_frq",
     "unit_capacity_kw",
+    "instant_power_kw",
+    "instant_renew_power_kw",
 )
 _ATW_UNIT_LIVE_SENSOR_FIELDS = (
     "t3_temp",
