@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.51.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.51.0...v0.51.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **health:** keep mqtt_status_fresh None when periodic status push is unsupported ([#385](https://github.com/tgenov/ha-iletcomfort/issues/385)) ([#410](https://github.com/tgenov/ha-iletcomfort/issues/410)) ([a3784ba](https://github.com/tgenov/ha-iletcomfort/commit/a3784baa2ec6e870dd6669946e711d90c3457323))
+
 ## [0.51.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.50.0...v0.51.0) (2026-12-03)
 
 
