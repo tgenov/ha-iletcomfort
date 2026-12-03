@@ -224,7 +224,7 @@ async def test_diagnostics_push_block_while_running(hass: HomeAssistant) -> None
         "wanted": True,
         "running": True,
         "mqtt_transport_connected": True,
-        "mqtt_status_fresh": push["mqtt_status_fresh"],
+        "mqtt_status_fresh": None,
         "seconds_since_last_push": push["seconds_since_last_push"],
         "certificate_expires_at": "2027-01-01T00:00:00+00:00",
         "last_start_error": None,

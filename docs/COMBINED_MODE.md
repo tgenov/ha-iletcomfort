@@ -214,7 +214,9 @@ mode. MQTT state never calls `async_set_update_error` there.
 ## HA-primary push health (#316)
 
 the diagnostics `coordinator.push` block shows `requested`,
-`wanted`, `running`, the MQTT link flags, `seconds_since_last_push` (live frames only; a retained
+`wanted`, `running`, the MQTT link flags (`mqtt_status_fresh` stays `null` when periodic
+status-heartbeat tracking does not apply, i.e. HA-primary/combined mode and dialects with
+`periodic_status_push = False` such as ATW, #385), `seconds_since_last_push` (live frames only; a retained
 `0x04` broker replay does not count), the certificate expiry, the last start failure with
 `next_start_retry_at` / `retry_due` (None and False when no retry is pending, e.g. after a
 dialect change), and the last renewal failure (`last_renewal_error`, `last_renewal_failed_at`,
