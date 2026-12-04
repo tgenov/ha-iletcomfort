@@ -61,6 +61,7 @@ class HeatPumpState:
     # Live kW readings from the vendor cloud ``getEnergyLatest`` endpoint (#412).
     cloud_instant_power_kw: float | None = None
     cloud_thermal_power_kw: float | None = None
+    cloud_renew_power_kw: float | None = None
 
     # -- data age -------------------------------------------------------------
 
@@ -213,10 +214,10 @@ class HeatPumpState:
 
     @property
     def instant_renew_power_kw(self) -> float | None:
-        """Instantaneous renewable/ambient power in kW (ATW 0x10 body[85..86] / 100)."""
-        if not self._has_extended_telemetry:
-            return None
-        return self.status.instant_renew_power_kw
+        """Instantaneous renewable/ambient power in kW (device 0x10 or cloud getEnergyLatest)."""
+        if self._has_extended_telemetry and self.status.instant_renew_power_kw is not None:
+            return self.status.instant_renew_power_kw
+        return self.cloud_renew_power_kw
 
     @property
     def instant_thermal_power_kw(self) -> float | None:

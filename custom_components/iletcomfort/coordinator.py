@@ -726,6 +726,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 state,
                 cloud_instant_power_kw=latest_power.electrical_power_kw,
                 cloud_thermal_power_kw=latest_power.thermal_power_kw,
+                cloud_renew_power_kw=latest_power.renewable_power_kw,
             )
         # The dialect can settle or change on any poll: start or stop
         # HA-primary push to match (#313). No-op unless the owner enabled it.

@@ -69,6 +69,7 @@ def test_parse_energy_latest_solius_412_nonzero() -> None:
     assert reading == LatestEnergyPower(
         electrical_power_kw=1.43,
         thermal_power_kw=6.10,
+        renewable_power_kw=5.10,
     )
 
 
@@ -77,6 +78,7 @@ def test_parse_energy_latest_idle_zero_is_preserved() -> None:
     assert reading == LatestEnergyPower(
         electrical_power_kw=0.0,
         thermal_power_kw=None,
+        renewable_power_kw=None,
     )
 
 
@@ -108,6 +110,7 @@ def test_heat_pump_state_device_0x10_takes_precedence_over_cloud_power() -> None
         raw_frames={0x10: b"\x10" + b"\x00" * 95},
         cloud_instant_power_kw=1.43,
         cloud_thermal_power_kw=6.10,
+        cloud_renew_power_kw=5.10,
     )
     assert atw_state.instant_power_kw == 0.78
     assert atw_state.instant_renew_power_kw == 4.26
@@ -119,14 +122,16 @@ def test_heat_pump_state_device_0x10_takes_precedence_over_cloud_power() -> None
         status=ITSStatus(),
         cloud_instant_power_kw=1.43,
         cloud_thermal_power_kw=6.10,
+        cloud_renew_power_kw=5.10,
     )
     assert kjrh_state.instant_power_kw == 1.43
     assert kjrh_state.instant_thermal_power_kw == 6.10
-    assert kjrh_state.instant_renew_power_kw is None
+    assert kjrh_state.instant_renew_power_kw == 5.10
 
     by_key = {desc.key: desc for desc in SENSOR_DESCRIPTIONS}
     assert by_key["instant_power"].value_fn(kjrh_state) == 1.43
     assert by_key["instant_thermal_power"].value_fn(kjrh_state) == 6.10
+    assert by_key["instant_renew_power"].value_fn(kjrh_state) == 5.10
 
 
 def _kjrh_status_body() -> bytes:
@@ -189,6 +194,7 @@ async def test_coordinator_poll_populates_cloud_live_power_and_closes_client(
     energy_client.get_energy_latest.assert_called_once_with("0000C317100003TESTSERIAL01")
     assert state.instant_power_kw == 1.43
     assert state.instant_thermal_power_kw == 6.10
+    assert state.instant_renew_power_kw == 5.10
 
     await coord.async_stop_push()
     energy_client.close.assert_called_once()

@@ -591,16 +591,18 @@ _POWER_SENTINELS: frozenset[Decimal] = SENTINEL_VALUES | SCALED_SENTINEL_VALUES
 
 @dataclass(frozen=True)
 class LatestEnergyPower:
-    """Validated live electrical and thermal power from ``getEnergyLatest`` (#412).
+    """Validated live electrical, thermal, and renewable power from ``getEnergyLatest`` (#412).
 
-    Both fields are in kW (verified on EU SOLIUS AEROBOX R290 ``17100003``
+    All fields are in kW (verified on EU SOLIUS AEROBOX R290 ``17100003``
     against the Android app's Energy Usage Statistics → Real-time cards):
     - ``electrical_power_kw`` ← ``data.electricityDTO.value``
     - ``thermal_power_kw`` ← ``data.energyDTO.allEnergyProduce``
+    - ``renewable_power_kw`` ← ``data.energyDTO.energyReProduce``
     """
 
     electrical_power_kw: float | None = None
     thermal_power_kw: float | None = None
+    renewable_power_kw: float | None = None
 
 
 def _parse_power_kw(raw: Any) -> float | None:
@@ -645,16 +647,19 @@ def _parse_power_dto(dto: Any, field_name: str) -> float | None:
 def parse_energy_latest(data: Any) -> LatestEnergyPower | None:
     """Parse ``data`` of a ``getEnergyLatest`` response into live kW readings (#412).
 
-    Returns ``None`` when ``data`` is null/malformed or carries neither a valid
-    electrical input power nor a valid total thermal output power in kW.
+    Returns ``None`` when ``data`` is null/malformed or carries none of the
+    validated kW power fields.
     """
     if not isinstance(data, dict):
         return None
     electrical = _parse_power_dto(data.get("electricityDTO"), "value")
-    thermal = _parse_power_dto(data.get("energyDTO"), "allEnergyProduce")
-    if electrical is None and thermal is None:
+    energy_dto = data.get("energyDTO")
+    thermal = _parse_power_dto(energy_dto, "allEnergyProduce")
+    renewable = _parse_power_dto(energy_dto, "energyReProduce")
+    if electrical is None and thermal is None and renewable is None:
         return None
     return LatestEnergyPower(
         electrical_power_kw=electrical,
         thermal_power_kw=thermal,
+        renewable_power_kw=renewable,
     )
