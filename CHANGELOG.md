@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.51.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.51.1...v0.51.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **probe:** use dialect build_query in subtypes probe and preserve KJRH-120L 0x10 telemetry ([#413](https://github.com/tgenov/ha-iletcomfort/issues/413)) ([#414](https://github.com/tgenov/ha-iletcomfort/issues/414)) ([1502ff7](https://github.com/tgenov/ha-iletcomfort/commit/1502ff773637c2dc4513ffcee693dc5f40f6d33f))
+
 ## [0.51.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.51.0...v0.51.1) (2026-12-03)
 
 
