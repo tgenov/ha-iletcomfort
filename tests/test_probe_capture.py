@@ -39,6 +39,7 @@ from custom_components.iletcomfort.protocols.kjrh120l2 import (
     KJRH120L2_PAGE_CONFIG,
     build_kjrh120l2_page_query,
 )
+from custom_components.iletcomfort.protocols.profile import ModelProfile
 from tests.test_kjrh120l2 import (
     CONFIG as KJRH120L2_CONFIG,
     ECHO as KJRH120L2_ECHO,
@@ -447,3 +448,56 @@ async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_
     assert body[17] == 233
     assert bytes(body[130:134]) == bytes([0x00, 0xA9, 0x04, 0x0A])
     assert bytes(body[140:]) == bytes(247 - 140)
+
+
+@pytest.mark.parametrize("profile", list(ModelProfile))
+async def test_subtypes_probe_uses_adapter_build_query_for_every_dialect(
+    profile: ModelProfile,
+) -> None:
+    """Every registered dialect's subtypes probe must emit adapter.build_query(st) (#413)."""
+    from datetime import datetime, timezone
+
+    from custom_components.iletcomfort.probe_capture import (
+        PROBE_SUBTYPES,
+        _run_subtypes_probe,
+    )
+    from custom_components.iletcomfort.protocols import get_adapter
+    from custom_components.iletcomfort.protocols.profile import _SN8_PROFILES
+
+    profile_to_sn8 = {p: sn8 for sn8, p in _SN8_PROFILES.items()}
+    sn8 = None if profile is ModelProfile.STANDARD else profile_to_sn8[profile]
+    adapter = get_adapter(sn8)
+    assert adapter.profile is profile
+
+    sent: list[str] = []
+
+    class _FakeSession:
+        async def async_run_authenticated(self, func, *, reason: str):
+            return func()
+
+    class _FakeClient:
+        def query_hex_command(self, _code: str, cmd: str) -> str:
+            sent.append(cmd)
+            raise ApiError("Command failed: System error (code=1214)")
+
+    class _FakeLock:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *_exc):
+            return None
+
+    fake_coord = MagicMock()
+    fake_coord.sn8 = sn8
+    fake_coord.appliance_code = "APPL1"
+    fake_coord._write_lock = _FakeLock()
+    fake_coord.session = _FakeSession()
+    fake_coord.client = _FakeClient()
+
+    await _run_subtypes_probe(
+        fake_coord,
+        label=None,
+        captured_at=datetime(2026, 12, 4, tzinfo=timezone.utc),
+    )
+
+    assert sent == [adapter.build_query(subtype) for subtype in PROBE_SUBTYPES]
