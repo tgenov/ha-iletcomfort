@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.51.2...v0.52.0) (2026-12-04)
+
+
+### Features
+
+* **energy:** poll cloud getEnergyLatest for live electrical and thermal power ([#412](https://github.com/tgenov/ha-iletcomfort/issues/412)) ([#417](https://github.com/tgenov/ha-iletcomfort/issues/417)) ([ef4c028](https://github.com/tgenov/ha-iletcomfort/commit/ef4c0281c308dfad3f6ab1bdd9a6ce17a61a27c6))
+
 ## [0.51.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.51.1...v0.51.2) (2026-12-04)
 
 
