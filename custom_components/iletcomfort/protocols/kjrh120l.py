@@ -150,6 +150,23 @@ KJRH120L_OUTDOOR_TEMP_MAX = 58
 KJRH120L_TANK_TEMP_MIN = -20
 KJRH120L_TANK_TEMP_MAX = 100
 
+# Subtype 0x10 (unit telemetry, 247 B, 8-byte header starting ``10 fe``):
+# live power/energy fields live at body[102..137] and the three 32-byte ASCII
+# serial blocks (iduSNCode, oduSNCode, hmiSNCode) start at body[140]
+# (T_0000_C3_17100003_2024011601.lua idx 1187..1282, #413).
+KJRH120L_UNIT_PARAMS_SUBTYPE = 0x10
+KJRH120L_HEADER_MARKER = 0xFE
+KJRH120L_UNIT_PARAMS_MASK_START = 140
+
+
+def mask_kjrh120l_unit_params_serial(body: bytes | bytearray) -> bytes:
+    """Return a KJRH-120L 0x10 body with body[140:] zeroed, length kept."""
+    masked = bytearray(body)
+    start = KJRH120L_UNIT_PARAMS_MASK_START
+    if len(masked) > start:
+        masked[start:] = bytes(len(masked) - start)
+    return bytes(masked)
+
 
 def _decode_kjrh120l_temp(
     raw: int, *, min_temp: int, max_temp: int

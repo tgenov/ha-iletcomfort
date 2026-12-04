@@ -24,10 +24,11 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from .c3_frame import build_c3_frame, build_c3_query, extract_c3_body, parse_hex_response
+from .c3_frame import build_c3_frame, extract_c3_body, parse_hex_response
 from .cloud import ApiError
 from .const import CONF_REGION, DEFAULT_REGION, DOMAIN
 from .energy_cloud import EnergyCloudClient, EnergyCloudError
+from .protocols import get_adapter
 from .protocols.redact import redact_frame_for_log
 
 if TYPE_CHECKING:
@@ -322,10 +323,11 @@ async def _run_subtypes_probe(
     captured_at: datetime,
 ) -> dict[str, Any]:
     results: dict[str, Any] = {}
+    adapter = get_adapter(coordinator.sn8)
     async with coordinator._write_lock:
         for subtype in PROBE_SUBTYPES:
             key = f"0x{subtype:02x}"
-            cmd = build_c3_query(subtype)
+            cmd = adapter.build_query(subtype)
             try:
                 raw_hex = await coordinator.session.async_run_authenticated(
                     partial(
@@ -333,7 +335,7 @@ async def _run_subtypes_probe(
                         coordinator.appliance_code,
                         cmd,
                     ),
-                    reason=f"diagnostic page probe {key}",
+                    reason=f"diagnostic subtype probe {key}",
                 )
             except ApiError as err:
                 results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
