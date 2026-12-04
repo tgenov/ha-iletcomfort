@@ -1,14 +1,15 @@
 """Mask unit serials in C3 frames before a frame goes into a log line.
 
-Two replies hold the unit serial in ASCII:
+Three replies hold the unit serial in ASCII:
 
 - the KJR-86T3 table 1000 reply (#130, ``kjr86t3.redact_kjr86t3_frame``);
-- the ATW subtype 0x10 reply, from body[96] (``atw.mask_atw_unit_params_serial``).
+- the ATW subtype 0x10 reply, from body[96] (``atw.mask_atw_unit_params_serial``);
+- the KJRH-120L subtype 0x10 reply (``10 fe ...``), from body[140]
+  (``kjrh120l.mask_kjrh120l_unit_params_serial``), preserving the live
+  power/energy fields at body[102..137] (#413).
 
 Use :func:`redact_frame_hex_for_log` for every frame hex that goes into a log
-line. The 0x10 rule applies to any C3 body that starts with 0x10, whatever the
-dialect, because a log line must never show the serial. The result is for log
-text only: the checksum byte is not recalculated.
+line. The result is for log text only: the checksum byte is not recalculated.
 """
 
 from __future__ import annotations
@@ -20,6 +21,11 @@ from .atw import (
     mask_atw_unit_params_serial,
 )
 from .kjr86t3 import redact_kjr86t3_frame
+from .kjrh120l import (
+    KJRH120L_HEADER_MARKER,
+    KJRH120L_UNIT_PARAMS_MASK_START,
+    mask_kjrh120l_unit_params_serial,
+)
 
 _C3_HEADER_LEN = 10
 
@@ -32,10 +38,17 @@ def redact_frame_for_log(frame: bytes) -> bytes:
     if len(frame) < 12 or frame[0] != 0xAA or frame[2] != DEVICE_TYPE_C3:
         return frame
     body = frame[_C3_HEADER_LEN:-1]
-    if body[:1] == bytes([ATW_UNIT_PARAMS_SUBTYPE]) and (
-        len(body) > ATW_UNIT_PARAMS_MASK_START
-    ):
-        return frame[:_C3_HEADER_LEN] + mask_atw_unit_params_serial(body) + frame[-1:]
+    if body[:1] == bytes([ATW_UNIT_PARAMS_SUBTYPE]):
+        if body[1:2] == bytes([KJRH120L_HEADER_MARKER]):
+            if len(body) > KJRH120L_UNIT_PARAMS_MASK_START:
+                return (
+                    frame[:_C3_HEADER_LEN]
+                    + mask_kjrh120l_unit_params_serial(body)
+                    + frame[-1:]
+                )
+            return frame
+        if len(body) > ATW_UNIT_PARAMS_MASK_START:
+            return frame[:_C3_HEADER_LEN] + mask_atw_unit_params_serial(body) + frame[-1:]
     return redact_kjr86t3_frame(frame)
 
 

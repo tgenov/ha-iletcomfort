@@ -252,3 +252,24 @@ async def test_coordinator_stores_only_the_masked_0x10_frame(
     assert FAKE_ATW_SERIAL not in bytes(data.sensors.raw_body)
     assert data.sensors.t4_temp == 14.0
     assert data.status.total_kwh == 6463
+
+
+def test_redact_frame_for_log_preserves_kjrh120l_0x10_telemetry_and_masks_serials() -> None:
+    """KJRH-120L 0x10 (10 fe ...) keeps body[96..139] power/energy and zeroes body[140:]."""
+    body = bytearray(247)
+    body[0] = 0x10
+    body[1] = 0xFE
+    body[102:104] = bytes([0x01, 0x23])  # waterFlow
+    body[130:134] = bytes([0x00, 0xA9, 0x04, 0x0A])  # instantPower0 / instantRenewPower0
+    body[140 : 140 + len(FAKE_ATW_SERIAL)] = FAKE_ATW_SERIAL
+
+    frame = _frame(bytes(body))
+    redacted = redact_frame_for_log(frame)
+    assert len(redacted) == len(frame)
+    assert FAKE_ATW_SERIAL not in redacted
+    redacted_body = redacted[10:-1]
+    assert redacted_body[:140] == bytes(body[:140])
+    assert redacted_body[140:] == bytes(247 - 140)
+
+    short_kjrh = _frame(bytes([0x10, 0xFE] + [0x11] * 138))
+    assert redact_frame_for_log(short_kjrh) is short_kjrh

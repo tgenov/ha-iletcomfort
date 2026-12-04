@@ -358,3 +358,92 @@ async def test_capture_probe_rejects_unloaded_entry(hass) -> None:
             {"config_entry_id": "nonexistent", "mode": PROBE_MODE_SNAPSHOT},
             blocking=True,
         )
+
+
+async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_power(
+    hass,
+) -> None:
+    """KJRH-120L subtypes probe sends ffff<ss><ss><ss>ff and keeps 0x10 bytes < 140 (#413)."""
+    from custom_components.iletcomfort.api import ITSSensors
+    from custom_components.iletcomfort.c3_frame import extract_c3_body, parse_hex_response
+    from custom_components.iletcomfort.protocols.kjrh120l import (
+        decode_kjrh120l_status,
+    )
+    from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
+
+    kjrh_status_body = bytearray(94)
+    kjrh_status_body[0] = 0x01
+    kjrh_status_body[1] = 0xFE
+    kjrh_status_body[8] = 0x01
+    kjrh_status_body[9] = 0x01
+    kjrh_status_body[11] = 0x03
+    kjrh_status_body[12] = 36
+    kjrh_status_body[57] = 210  # 14 °C
+
+    kjrh_0x10 = bytearray(247)
+    kjrh_0x10[0] = 0x10
+    kjrh_0x10[1] = 0xFE
+    kjrh_0x10[17] = 233  # tempTwout = 37 °C ((233 + 60) & 0xFF = 37)
+    kjrh_0x10[130:132] = bytes([0x00, 0xA9])  # instantPower0 = 1.69 kW
+    kjrh_0x10[132:134] = bytes([0x04, 0x0A])  # instantRenewPower0 = 10.34 kW
+    kjrh_0x10[140 : 140 + len(PLANTED_SERIAL)] = PLANTED_SERIAL.encode("ascii")
+
+    sent_commands: list[str] = []
+
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+    ):
+        client = cls.return_value
+        client.load_token.return_value = True
+        client.access_token = "tok-secret"
+        client.list_appliances.return_value = [
+            {"applianceCode": "APPL1", "sn8": KJRH120L_SN8, "sn": PLANTED_SERIAL}
+        ]
+        client.query_status.return_value = decode_kjrh120l_status(bytes(kjrh_status_body))
+        client.query_sensors.return_value = ITSSensors(raw_body=bytes([0x02, 0xFE] + [0] * 97))
+        client.query_kjrh120l_silent.side_effect = ApiError("code=1214")
+
+        def _reply_frame(body: bytes) -> str:
+            frame = bytes([0xAA, (len(body) + 10) & 0xFF, 0xC3, 0, 0, 0, 0, 0, 0, 0x03])
+            frame += body
+            return (frame + bytes([(~sum(frame[1:]) + 1) & 0xFF])).hex()
+
+        def fake_query(_code: str, cmd: str) -> str:
+            sent_commands.append(cmd)
+            if cmd == "ffff101010ff":
+                return _reply_frame(bytes(kjrh_0x10))
+            if cmd == "ffff010101ff":
+                return _reply_frame(bytes(kjrh_status_body))
+            raise ApiError("Command failed: System error (code=1214)")
+
+        client.query_hex_command.side_effect = fake_query
+        entry = await _setup_entry(hass)
+        sent_commands.clear()
+
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {"config_entry_id": entry.entry_id, "mode": PROBE_MODE_SUBTYPES},
+            blocking=True,
+            return_response=True,
+        )
+
+    assert sent_commands == [
+        "ffff010101ff",
+        "ffff020202ff",
+        "ffff050505ff",
+        "ffff070707ff",
+        "ffff0a0a0aff",
+        "ffff101010ff",
+    ]
+    assert resp["subtypes"]["0x01"]["outcome"] == "answered"
+    assert resp["subtypes"]["0x10"]["outcome"] == "answered"
+    assert resp["subtypes"]["0x10"]["body_len"] == 247
+
+    frame_hex = resp["subtypes"]["0x10"]["frame"]
+    assert PLANTED_SERIAL.encode("ascii").hex() not in frame_hex.replace(",", "")
+    _, body = extract_c3_body(parse_hex_response(frame_hex))
+    assert body[17] == 233
+    assert bytes(body[130:134]) == bytes([0x00, 0xA9, 0x04, 0x0A])
+    assert bytes(body[140:]) == bytes(247 - 140)
