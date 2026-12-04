@@ -446,3 +446,51 @@ def test_energy_cloud_client_has_no_home_assistant_imports() -> None:
     for name in sorted(allowed_siblings):
         sibling_modules, _ = _imported_roots_and_names(_parse(PACKAGE_ROOT / f"{name}.py"))
         assert "homeassistant" not in sibling_modules, name
+
+
+WIRE_BUILDER_SYMBOLS = {"build_c3_query", "build_c3_frame", "build_c3_set"}
+
+# Top-level modules outside protocols/ that legitimately reference raw AA-framed
+# C3 builders. New callers must ask ``get_adapter(sn8).build_query(...)`` or
+# ``plan_write(...)`` instead so dialects with non-AA framing (e.g. KJRH-120L
+# ``ffff<ss><ss><ss>ff``) are never silently bypassed (#413).
+WIRE_BUILDER_ALLOWLIST: dict[str, set[str]] = {
+    "c3_frame.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
+    "c3_basic.py": {"build_c3_frame"},
+    "api.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
+    "probe_capture.py": {"build_c3_frame"},
+}
+
+
+def _wire_builder_refs(tree: ast.Module) -> set[str]:
+    """Return raw C3 wire-builder symbols imported, defined, or called in ``tree``."""
+    _, imported = _imported_roots_and_names(tree)
+    found = imported & WIRE_BUILDER_SYMBOLS
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name in WIRE_BUILDER_SYMBOLS:
+            found.add(node.name)
+        elif isinstance(node, ast.Attribute) and node.attr in WIRE_BUILDER_SYMBOLS:
+            found.add(node.attr)
+    return found
+
+
+def test_shared_modules_do_not_call_raw_c3_wire_builders() -> None:
+    """Shared modules must ask ProtocolAdapter instead of hardcoding AA wire builders (#413)."""
+    violations: list[str] = []
+    for path in sorted(PACKAGE_ROOT.glob("*.py")):
+        used = _wire_builder_refs(_parse(path))
+        extra = sorted(used - WIRE_BUILDER_ALLOWLIST.get(path.name, set()))
+        if extra:
+            violations.append(f"{path.name}: uses {extra}")
+    assert not violations, (
+        "Do not call raw AA C3 wire builders outside protocols/ — delegate to "
+        "get_adapter(sn8).build_query(...) or plan_write(...) instead:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_wire_builder_allowlist_has_no_stale_entry() -> None:
+    """Remove a wire-builder allowlist entry once its module no longer uses it."""
+    for name, allowed in WIRE_BUILDER_ALLOWLIST.items():
+        used = _wire_builder_refs(_parse(PACKAGE_ROOT / name))
+        assert allowed <= used, f"{name}: stale entries {sorted(allowed - used)}"
