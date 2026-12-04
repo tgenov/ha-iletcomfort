@@ -580,3 +580,81 @@ class _Parser:
         if parsed.minute or parsed.second:
             return None
         return parsed
+
+
+# Live power plausibility limit for ``getEnergyLatest`` (#412): a residential
+# heat pump never draws or outputs >100 kW instantaneously.
+MAX_INSTANT_POWER_KW = Decimal(100)
+_EXPECTED_POWER_UNIT = "kw"
+_POWER_SENTINELS: frozenset[Decimal] = SENTINEL_VALUES | SCALED_SENTINEL_VALUES
+
+
+@dataclass(frozen=True)
+class LatestEnergyPower:
+    """Validated live electrical and thermal power from ``getEnergyLatest`` (#412).
+
+    Both fields are in kW (verified on EU SOLIUS AEROBOX R290 ``17100003``
+    against the Android app's Energy Usage Statistics → Real-time cards):
+    - ``electrical_power_kw`` ← ``data.electricityDTO.value``
+    - ``thermal_power_kw`` ← ``data.energyDTO.allEnergyProduce``
+    """
+
+    electrical_power_kw: float | None = None
+    thermal_power_kw: float | None = None
+
+
+def _parse_power_kw(raw: Any) -> float | None:
+    """Parse one non-negative kW reading, returning None on sentinel/bad data."""
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text or _NUMBER.fullmatch(text) is None:
+            return None
+        try:
+            dec = Decimal(text)
+        except InvalidOperation:
+            return None
+    elif isinstance(raw, (int, float)):
+        if isinstance(raw, float) and not math.isfinite(raw):
+            return None
+        try:
+            dec = Decimal(str(raw))
+        except InvalidOperation:
+            return None
+    else:
+        return None
+    if not dec.is_finite() or dec < 0 or dec > MAX_INSTANT_POWER_KW:
+        return None
+    if dec in _POWER_SENTINELS:
+        return None
+    value = float(dec)
+    return value if math.isfinite(value) else None
+
+
+def _parse_power_dto(dto: Any, field_name: str) -> float | None:
+    """Parse ``field_name`` from a ``getEnergyLatest`` DTO when unit is ``kW``."""
+    if not isinstance(dto, dict):
+        return None
+    unit = dto.get(UNIT_KEY)
+    if not isinstance(unit, str) or unit.strip().lower() != _EXPECTED_POWER_UNIT:
+        return None
+    return _parse_power_kw(dto.get(field_name))
+
+
+def parse_energy_latest(data: Any) -> LatestEnergyPower | None:
+    """Parse ``data`` of a ``getEnergyLatest`` response into live kW readings (#412).
+
+    Returns ``None`` when ``data`` is null/malformed or carries neither a valid
+    electrical input power nor a valid total thermal output power in kW.
+    """
+    if not isinstance(data, dict):
+        return None
+    electrical = _parse_power_dto(data.get("electricityDTO"), "value")
+    thermal = _parse_power_dto(data.get("energyDTO"), "allEnergyProduce")
+    if electrical is None and thermal is None:
+        return None
+    return LatestEnergyPower(
+        electrical_power_kw=electrical,
+        thermal_power_kw=thermal,
+    )

@@ -58,6 +58,9 @@ class HeatPumpState:
     status_received_at: datetime | None = None
     status_source: str | None = None  # "poll" or "push"
     energy_received_at: datetime | None = None
+    # Live kW readings from the vendor cloud ``getEnergyLatest`` endpoint (#412).
+    cloud_instant_power_kw: float | None = None
+    cloud_thermal_power_kw: float | None = None
 
     # -- data age -------------------------------------------------------------
 
@@ -203,10 +206,10 @@ class HeatPumpState:
 
     @property
     def instant_power_kw(self) -> float | None:
-        """Instantaneous electrical power in kW (ATW 0x10 body[83..84] / 100)."""
-        if not self._has_extended_telemetry:
-            return None
-        return self.status.instant_power_kw
+        """Instantaneous electrical power in kW (device 0x10 or cloud getEnergyLatest)."""
+        if self._has_extended_telemetry and self.status.instant_power_kw is not None:
+            return self.status.instant_power_kw
+        return self.cloud_instant_power_kw
 
     @property
     def instant_renew_power_kw(self) -> float | None:
@@ -214,6 +217,11 @@ class HeatPumpState:
         if not self._has_extended_telemetry:
             return None
         return self.status.instant_renew_power_kw
+
+    @property
+    def instant_thermal_power_kw(self) -> float | None:
+        """Instantaneous total thermal output power in kW (cloud getEnergyLatest, #412)."""
+        return self.cloud_thermal_power_kw
 
     @property
     def compressor_target_frequency(self) -> int | None:

@@ -265,6 +265,17 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         value_fn=lambda state: state.instant_renew_power_kw,
     ),
     ILetComfortSensorDescription(
+        key="instant_thermal_power",
+        name="Instantaneous Thermal Power",
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda state: state.instant_thermal_power_kw,
+    ),
+    ILetComfortSensorDescription(
         key="suction_temp",
         name="Compressor Suction Temperature",
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
