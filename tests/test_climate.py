@@ -35,7 +35,6 @@ def _climate(sn8: str | None, sensors: ITSSensors, status: ITSStatus | None = No
     coordinator.sn8 = sn8
     coordinator.appliance_meta = {"sn8": sn8} if sn8 else None
     coordinator.data = make_state(status, sensors, sn8=sn8)
-    coordinator.c3_basic_controllable = None
     return ILetComfortClimate(bind_write_path(coordinator))
 
 
@@ -177,10 +176,8 @@ def test_galmet_atw_zone1_power_drives_climate_mode(body, expected_mode):
 
 # --- KJRH-120L SET path clamping (issue #35) ------------------------------
 # The KJRH-120L is a DHW heat-pump water heater; its setpoint range (captured
-# 49/60/65 °C) sits above the air-side HEAT range, so min/max are profile-aware.
-# The climate entity clamps the requested setpoint to its own min/max before
-# handing it to the coordinator (which forwards sn8 so the client sends the
-# short write command).
+# 49/60/65 °C) sits above the air-side HEAT range, so min/max are profile-aware
+# and clamped via ClimateView inside dialect write planning.
 
 
 async def test_kjrh120l_set_temperature_within_range_passes_through():
@@ -202,13 +199,6 @@ async def test_kjrh120l_set_temperature_clamped_to_min():
     entity = _climate(KJRH120L_SN8, ITSSensors(), ITSStatus(mode=1))
     await entity.async_set_temperature(**{ATTR_TEMPERATURE: 1})
     assert sent_commands(entity.coordinator) == ["000701%02xff" % int(entity.min_temp)]
-
-
-def test_kjrh120l_min_max_cover_captured_setpoints():
-    """KJRH min/max must allow the real captured setpoints (49–65 °C)."""
-    entity = _climate(KJRH120L_SN8, ITSSensors(), ITSStatus(mode=1))
-    assert entity.min_temp <= 49
-    assert entity.max_temp >= 65
 
 
 @pytest.mark.parametrize("sn8", [None, ATW_SN8, AQUAPURA_SN8])

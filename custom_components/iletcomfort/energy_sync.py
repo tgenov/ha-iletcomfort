@@ -120,22 +120,15 @@ _LOGGER = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-# The vendor label rule (#281). The #265 runs show that an hourly label is the
-# START of the hour in UTC+1 in winter. It is not known if the vendor clock
-# follows DST in summer. These are the two candidates; the evidence tests in
-# tests/test_energy_time_rule_evidence.py pin what each one does. A
-# ``--day 2026-03-29`` run decides: 23 labels mean DST. 24 labels mean FIXED
-# only if the ``02:00`` value is real energy (non-zero, close to the hours next
-# to it) from a unit that ran that night; a DST vendor can fill the missing hour
-# with a zero. Otherwise the run is inconclusive.
+# The vendor label time zone (#281 / #265): winter active-hour check (12:00
+# non-zero at 11:09 UTC), 24-hour 2026-10-25 day, and 7-day summer outdoor-temp
+# profile (2026-09-15..21, Poland) rule out DST (UTC+2) and confirm fixed UTC+1
+# start-of-hour.
 #: UTC+1 all year. POSIX sign inversion: ``Etc/GMT-1`` is UTC+1.
 CANDIDATE_RULE_FIXED_UTC1: Final[TimeRule] = TimeRule.local_start(ZoneInfo("Etc/GMT-1"))
-#: CET in winter and CEST in summer.
+#: CET in winter and CEST in summer (historical candidate before #281).
 CANDIDATE_RULE_EUROPE_WARSAW: Final[TimeRule] = TimeRule.local_start(ZoneInfo("Europe/Warsaw"))
 
-# Settled by #281 / #265: winter active-hour check (12:00 non-zero at 11:09 UTC),
-# 24-hour 2026-10-25 day, and 7-day summer outdoor-temp profile (2026-09-15..21,
-# Poland) rule out DST (UTC+2) and confirm fixed UTC+1 start-of-hour.
 LABEL_TIME_RULE: TimeRule | None = CANDIDATE_RULE_FIXED_UTC1
 
 #: Days that each run reads again: today and the days before it. The vendor's

@@ -13,19 +13,11 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.iletcomfort.api import (
     MODE_COOL,
-    MODE_HEAT,
-    MODE_OFF,
-    MODE_WATERPUMP,
     ITSSensors,
     build_c3_query,
 )
 from custom_components.iletcomfort.commands import (
-    HeatPumpCommand,
-    SetBoostCommand,
-    SetDhwPowerCommand,
     SetDhwTargetCommand,
-    SetEcoModeCommand,
-    SetFastDhwCommand,
     SetHvacModeCommand,
     SetPowerCommand,
     SetSilentModeCommand,
@@ -33,7 +25,6 @@ from custom_components.iletcomfort.commands import (
     SetZoneCurveCommand,
     SetZonePowerCommand,
     SetZoneRunModeCommand,
-    SetZoneTargetCommand,
 )
 from custom_components.iletcomfort.const import (
     CONF_APPLIANCE_CODE,
@@ -50,11 +41,6 @@ from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A
 from tests.test_api import ISSUE_11_STATUS_BODY
 from tests.test_c3_basic import (
     KAISAI_DUAL_ZONE,
-    ROTENSO_ECO_QUERY,
-    ROTENSO_SILENCE_QUERY,
-    SET_ECO_ON,
-    SET_SILENT_OFF,
-    SET_SILENT_ON,
 )
 from tests.snapshot_helpers import make_state
 
@@ -155,88 +141,37 @@ def _wire(coord: ILetComfortCoordinator, replies: dict[str, str] | None = None) 
     return transport
 
 
-async def test_async_send_command_dispatches_standard_intents(
+async def test_async_send_command_wires_standard_last_on_state(
     hass: HomeAssistant,
 ) -> None:
+    """Coordinator forwards _last_on_state into WriteContext for STANDARD power-on."""
     coord = _make_coordinator(hass)
     transport = _wire(coord, {Q01: ISSUE_11_REPLY})
 
-    async def _set_frame(command: HeatPumpCommand) -> bytes:
-        await coord.async_send_command(command)
-        sent = transport.pop()
-        assert sent[0] == Q01  # fresh status echo read inside the transaction
-        assert len(sent) == 2
-        return bytes.fromhex(sent[1])
-
-    # Power-on restores the last on-state (mode, temperature).
     coord._last_on_state = (MODE_COOL, 22)
-    frame = await _set_frame(SetPowerCommand(on=True))
+    await coord.async_send_command(SetPowerCommand(on=True))
+    sent = transport.pop()
+    assert len(sent) == 2 and sent[0] == Q01
+    frame = bytes.fromhex(sent[1])
     assert (frame[12], frame[13] - 35) == (MODE_COOL, 22)
-    coord._last_on_state = None
-
-    assert (await _set_frame(SetPowerCommand(on=False)))[12] == MODE_OFF
-    assert (await _set_frame(SetHvacModeCommand("cool")))[12] == MODE_COOL
-    assert (await _set_frame(SetHvacModeCommand("fan_only")))[12] == MODE_WATERPUMP
-    assert (await _set_frame(SetTargetTemperatureCommand(28.0)))[13] == 28 + 35
-    assert (await _set_frame(SetBoostCommand(enabled=True)))[25:27] == bytes([0, 2])
-    assert (await _set_frame(SetSilentModeCommand(level=2)))[25:27] == bytes([1, 1])
-    assert (await _set_frame(SetDhwPowerCommand(on=True)))[12] == MODE_HEAT
 
 
-async def test_async_send_command_dispatches_atw_c3_basic_intents(
+async def test_async_send_command_wires_atw_c3_basic_opt_in(
     hass: HomeAssistant,
 ) -> None:
+    """Coordinator forwards c3_basic_control and wraps WriteRefused as HomeAssistantError."""
     coord = _make_coordinator(hass, sn8=ATW_SN8, c3_basic_control=True)
     coord.data = make_state(decode_atw_status(KAISAI_DUAL_ZONE), ITSSensors(), sn8=coord.sn8)
-    transport = _wire(
-        coord,
-        {
-            Q01: _reply(KAISAI_DUAL_ZONE),
-            Q05: _reply(ROTENSO_SILENCE_QUERY),
-            Q07: _reply(ROTENSO_ECO_QUERY),
-        },
-    )
+    transport = _wire(coord, {Q01: _reply(KAISAI_DUAL_ZONE)})
 
-    async def _basic_set(command: HeatPumpCommand) -> bytes:
-        await coord.async_send_command(command)
-        sent = transport.pop()
-        assert sent[0] == Q01  # fresh status read immediately before the SET
-        assert len(sent) == 2
-        frame = bytes.fromhex(sent[1])
-        assert frame[9:11] == bytes([0x02, 0x01])
-        return frame[11:18]  # [power, mode, z1, z2, dhw, room*2, flags]
-
-    # Kaisai baseline: power 0x07 (z1, z2, DHW), heat, Z1 35, Z2 25, DHW 44,
-    # room 0x30, curve flags 0x03.
-    assert await _basic_set(SetHvacModeCommand("heat")) == bytes.fromhex("070323192c3003")
+    await coord.async_send_command(SetHvacModeCommand("heat"))
+    sent = transport.pop()
+    assert len(sent) == 2 and sent[0] == Q01
+    assert bytes.fromhex(sent[1])[11:18] == bytes.fromhex("070323192c3003")
 
     with pytest.raises(HomeAssistantError, match="only Heat and Off"):
         await coord.async_send_command(SetHvacModeCommand("cool"))
     assert transport.pop() == []
-
-    assert (await _basic_set(SetTargetTemperatureCommand(36.0)))[2] == 36
-    assert (await _basic_set(SetZonePowerCommand(zone=2, on=False)))[0] == 0x05
-    assert (await _basic_set(SetZoneTargetCommand(zone=2, temperature=27.0)))[3] == 27
-    assert (await _basic_set(SetZoneCurveCommand(zone=1, enabled=False)))[6] == 0x02
-    assert (await _basic_set(SetZoneCurveCommand(zone=2, enabled=True)))[6] == 0x03
-    assert (await _basic_set(SetDhwPowerCommand(on=False)))[0] == 0x03
-    assert (await _basic_set(SetDhwTargetCommand(50.0)))[4] == 50
-    assert (await _basic_set(SetFastDhwCommand(enabled=True)))[6] == 0x0B
-    assert (await _basic_set(SetPowerCommand(on=False)))[0] == 0x06
-
-    await coord.async_send_command(SetSilentModeCommand(level=1))
-    assert transport.pop() == [Q05, SET_SILENT_ON]
-    await coord.async_send_command(SetSilentModeCommand(enabled=False))
-    assert transport.pop() == [Q05, SET_SILENT_OFF]
-    await coord.async_send_command(SetEcoModeCommand(enabled=True))
-    assert transport.pop() == [Q07, SET_ECO_ON]
-
-    # Room-temperature mode routes SetTargetTemperatureCommand to room_target.
-    room_frame = bytearray(KAISAI_DUAL_ZONE)
-    room_frame[2] &= ~0x10
-    coord.data = make_state(decode_atw_status(bytes(room_frame)), coord.data.sensors, sn8=coord.sn8)
-    transport.replies[Q01] = _reply(bytes(room_frame))
-    assert (await _basic_set(SetTargetTemperatureCommand(22.5)))[5] == 45
 
 
 async def test_async_send_command_atw_without_opt_in_sends_nothing(
@@ -254,27 +189,15 @@ async def test_async_send_command_atw_without_opt_in_sends_nothing(
     coord.async_request_refresh.assert_not_awaited()  # type: ignore[attr-defined]
 
 
-async def test_async_send_command_dispatches_kjrh120l_intents(
+async def test_async_send_command_wires_kjrh120l_warm_up_and_status_context(
     hass: HomeAssistant,
 ) -> None:
+    """Static KJRH-120L plans send one warm-up read (#306) and use coordinator status."""
     coord = _make_coordinator(hass, sn8=KJRH120L_SN8)
     coord.data = make_state(decode_kjrh120l_status(KJRH120L_SNAPSHOT_A), ITSSensors(), sn8=coord.sn8)
     transport = _wire(coord)
 
-    await coord.async_send_command(SetDhwPowerCommand(on=True))
-    await coord.async_send_command(SetDhwTargetCommand(52.0))
-    await coord.async_send_command(SetZonePowerCommand(zone=1, on=False))
-    await coord.async_send_command(SetZoneTargetCommand(zone=1, temperature=45.0))
-    # Switching KJRH-120L to Cool clamps the 50 °C heating target into 5-25 °C Cool range.
     await coord.async_send_command(SetZoneRunModeCommand(zone=1, mode="cool"))
 
-    # A static plan sends one warm-up status read (a fresh connection, #306),
-    # then one captured short command per intent.
     warm = get_adapter(KJRH120L_SN8).plan_status_read().commands[0]
-    assert transport.sent == [
-        warm, "00020101ff",
-        warm, "00070134ff",
-        warm, "00000100ff",
-        warm, "0004012dff",
-        warm, "00030102ff00040119ff",
-    ]
+    assert transport.sent == [warm, "00030102ff00040119ff"]

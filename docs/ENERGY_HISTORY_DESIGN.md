@@ -181,7 +181,7 @@ old minimum 2024.1.0), `mean_type` without `unit_class` (releases before Home As
   never send `has_mean`.
 - Tests: the installed version gives the full form. The real
   `StatisticsMeta.from_meta` accepts it. A round trip through the real recorder
-  (`tests/test_energy_statistics_recorder.py`) writes, re-imports and reads
+  (`tests/test_energy_sync_recorder.py`) writes, re-imports and reads
   rows. The two older forms are tested as dicts only, because no older HA is
   installed.
 
@@ -294,7 +294,7 @@ constants in `energy_sync.py`:
 | `CANDIDATE_RULE_FIXED_UTC1` | `TimeRule.local_start(ZoneInfo("Etc/GMT-1"))`, UTC+1 all year (POSIX sign: `Etc/GMT-1` is UTC+1) | 11:00 UTC |
 | `CANDIDATE_RULE_EUROPE_WARSAW` | `TimeRule.local_start(ZoneInfo("Europe/Warsaw"))`, CET/CEST | 10:00 UTC |
 
-`tests/test_energy_time_rule_evidence.py` pins what each candidate does:
+Pre-#281 candidate behavior (now settled on `CANDIDATE_RULE_FIXED_UTC1`, pinned in `tests/test_energy_sync.py`):
 
 - 2026-10-25, 24 labels `00:00`–`23:00` (the vendor response): FIXED gives
   24 consecutive hours. Europe/Warsaw gives 24 points with no issue, but the

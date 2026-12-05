@@ -271,7 +271,8 @@ user to do hard work — re-read the whole thread and check the new signal again
   **Vendor label time zone (#281 / #265):** `energy_sync.LABEL_TIME_RULE` is set to
   `CANDIDATE_RULE_FIXED_UTC1` (`Etc/GMT-1`, fixed UTC+1 start-of-hour, no DST), confirmed by the
   winter active-hour check, 24-hour `2026-10-25` day, and 7-day summer outdoor-temp profile
-  (`2026-09-15..21`, Poland). `tests/test_energy_time_rule_evidence.py` pins the rule behavior.
+  (`2026-09-15..21`, Poland). `tests/test_energy_sync.py::test_the_time_rule_is_fixed_utc1` pins
+  the rule behavior.
   Release steps: `docs/ENERGY_HISTORY_DESIGN.md` "Release checklist (#280)". The minimum Home
   Assistant version is **2025.11.0** (`hacs.json`; first release with `StatisticMetaData.mean_type`
   + `unit_class` and `SynchronizeTask.future`, #278). State it as the release, not as a recorder

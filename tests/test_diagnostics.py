@@ -93,13 +93,15 @@ async def test_diagnostics_handles_missing_coordinator_data(hass: HomeAssistant)
     entry.add_to_hass(hass)
     with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
         coord = ILetComfortCoordinator(hass, entry)
-    # A freshly constructed coordinator has data=None (no poll yet).
+    # A freshly constructed coordinator has data=None and appliance_meta=None.
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
 
     result = await async_get_config_entry_diagnostics(hass, entry)
 
     assert result["status"] is None
     assert result["sensors"] is None
+    assert result["appliance"] is None
+    assert result["sensors_temperature_scan"] == {}
     json.dumps(result)
 
 
@@ -191,34 +193,6 @@ async def test_diagnostics_includes_appliance_meta_with_redaction(hass: HomeAssi
     assert appliance["applianceCode"] == "15393…"
     assert appliance["online"] == "1"
     assert APPLIANCE_CODE not in json.dumps(result)
-    json.dumps(result)
-
-
-async def test_diagnostics_appliance_meta_none_is_graceful(hass: HomeAssistant):
-    """When appliance_meta is None, the appliance key must be None (no crash)."""
-    entry = _entry()
-    entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
-        coord = ILetComfortCoordinator(hass, entry)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
-
-    result = await async_get_config_entry_diagnostics(hass, entry)
-
-    assert result["appliance"] is None
-    json.dumps(result)
-
-
-async def test_diagnostics_temperature_scan_empty_without_sensors(hass: HomeAssistant):
-    """When the coordinator has no data, sensors_temperature_scan must be {}."""
-    entry = _entry()
-    entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
-        coord = ILetComfortCoordinator(hass, entry)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
-
-    result = await async_get_config_entry_diagnostics(hass, entry)
-
-    assert result["sensors_temperature_scan"] == {}
     json.dumps(result)
 
 

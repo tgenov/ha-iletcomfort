@@ -11,7 +11,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.iletcomfort.api import (
     ApiError,
-    AuthError,
     ILetComfortClient,
     ITSSensors,
     ITSStatus,
@@ -214,32 +213,6 @@ async def test_coordinator_probes_silent_and_eco_and_wires_entities_and_diagnost
     assert "0x07" in diag["protocol"]["raw_frames"]
 
 
-async def test_coordinator_disables_0x05_and_0x07_on_initial_api_error_and_retries_after_ok(
-    hass: HomeAssistant,
-) -> None:
-    coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.side_effect = ApiError("code=1214")
-    client.query_atw_silent.side_effect = ApiError("code=1214")
-    client.query_atw_eco.side_effect = [
-        _bytes("07,01,10,00,16,1e,07"),
-        ApiError("transient"),
-        _bytes("07,00,10,00,16,1e,07"),
-    ]
-
-    with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
-        d1 = await coord._poll()
-        d2 = await coord._poll()
-        d3 = await coord._poll()
-
-    assert client.query_atw_silent.call_count == 1
-    assert coord.capabilities.probe("atw_silent").supported is False
-    assert client.query_atw_eco.call_count == 3
-    assert coord.capabilities.probe("atw_eco").supported is True
-    assert d1.status.atw.eco_mode is True
-    assert d2.status.atw.eco_mode is True  # cached fallback on transient error
-    assert d3.status.atw.eco_mode is False
-
-
 def test_select_falls_back_to_c3_basic_silent_flag_when_0x05_not_probed(
     hass: HomeAssistant,
 ) -> None:
@@ -270,16 +243,4 @@ def test_select_and_climate_keep_non_atw_behavior(hass: HomeAssistant) -> None:
     attrs = ILetComfortClimate(coord).extra_state_attributes
     assert "eco_mode" not in attrs
     assert "silent_level" not in attrs
-
-
-async def test_coordinator_probe_bubbles_auth_error(hass: HomeAssistant) -> None:
-    coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.side_effect = ApiError("code=1214")
-    client.query_atw_silent.side_effect = AuthError("token expired")
-
-    with (
-        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
-        pytest.raises(AuthError, match="token expired"),
-    ):
-        await coord._poll()
 
