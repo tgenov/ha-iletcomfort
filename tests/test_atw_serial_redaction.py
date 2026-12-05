@@ -23,6 +23,7 @@ from custom_components.iletcomfort.api import (
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.protocols.atw import (
+    ATW_PROBE_CATALOGUE,
     ATW_UNIT_PARAMS_MASK_START,
     apply_atw_unit_params,
     decode_atw_status,
@@ -35,6 +36,7 @@ from custom_components.iletcomfort.protocols.redact import (
     redact_frame_hex_for_log,
 )
 from custom_components.iletcomfort.protocols.write import FreshRead, read_fresh_body
+from tests.probe_helpers import bind_optional_probes
 from tests.test_atw_unit_params import (
     FAKE_ATW_SERIAL,
     NORDIS_HMI_PARAMS_0X0A,
@@ -118,6 +120,7 @@ def test_redact_frame_for_log_masks_0x10_and_kjr_table_1000() -> None:
 
 def test_client_masks_the_0x10_reply_and_its_debug_log(caplog) -> None:
     client = ILetComfortClient(api_base="https://eu.dollin.net")
+    unit_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x10)
     with (
         caplog.at_level(logging.DEBUG),
         patch.object(
@@ -126,7 +129,7 @@ def test_client_masks_the_0x10_reply_and_its_debug_log(caplog) -> None:
             return_value=_frame(NORDIS_UNIT_PARAMS_0X10_FULL).hex(),
         ),
     ):
-        body = client.query_atw_unit_params("APPL1")
+        body = client.query_optional_probe("APPL1", unit_probe)
     assert "ATW unit_params (0x10) raw response" in caplog.text
     _assert_no_serial(caplog.text)
     assert len(body) == 200
@@ -137,12 +140,13 @@ def test_client_masks_the_0x10_reply_and_its_debug_log(caplog) -> None:
 def test_client_masks_a_comma_separated_0x10_reply(caplog) -> None:
     """The cloud sends comma-separated hex; the log and result stay masked."""
     client = ILetComfortClient(api_base="https://eu.dollin.net")
+    unit_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x10)
     comma_hex = ",".join(f"{b:02x}" for b in _frame(NORDIS_UNIT_PARAMS_0X10_FULL))
     with (
         caplog.at_level(logging.DEBUG),
         patch.object(client, "send_hex_command", return_value=comma_hex),
     ):
-        body = client.query_atw_unit_params("APPL1")
+        body = client.query_optional_probe("APPL1", unit_probe)
     _assert_no_serial(caplog.text)
     assert FAKE_ATW_SERIAL not in body
     assert body[:96] == NORDIS_UNIT_PARAMS_0X10
@@ -236,8 +240,10 @@ async def test_coordinator_stores_only_the_masked_0x10_frame(
     client.query_sensors.return_value = decode_its_sensors(
         ATW_PLACEHOLDER_SENSORS_BODY
     )
-    client.query_atw_unit_params.return_value = NORDIS_UNIT_PARAMS_0X10_FULL
-    client.query_atw_hmi_params.return_value = NORDIS_HMI_PARAMS_0X0A
+    bind_optional_probes(
+        client,
+        {0x10: NORDIS_UNIT_PARAMS_0X10_FULL, 0x0A: NORDIS_HMI_PARAMS_0X0A},
+    )
 
     with patch(
         "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()

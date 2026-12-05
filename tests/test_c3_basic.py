@@ -34,7 +34,6 @@ from custom_components.iletcomfort.api import (
     AuthError,
     ILetComfortClient,
     ITSSensors,
-    build_c3_frame,
     build_c3_query,
     extract_c3_body,
     parse_hex_response,
@@ -50,6 +49,7 @@ from custom_components.iletcomfort.c3_basic import (
     build_feature_set,
     decode_c3_basic,
 )
+from custom_components.iletcomfort.c3_frame import build_c3_frame
 from custom_components.iletcomfort.climate import (
     ILetComfortC3Zone2Climate,
     ILetComfortClimate,

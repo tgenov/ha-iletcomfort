@@ -21,6 +21,7 @@ from custom_components.iletcomfort.diagnostics import (
     _sensors_temperature_scan,
     async_get_config_entry_diagnostics,
 )
+from tests.probe_helpers import bind_optional_probes
 from tests.snapshot_helpers import make_state
 
 APPLIANCE_CODE = "153931629126443"
@@ -225,8 +226,10 @@ async def test_diagnostics_preserves_raw_frames_and_probe_state_for_atw(
     client.query_sensors.return_value = decode_its_sensors(
         ATW_PLACEHOLDER_SENSORS_BODY
     )
-    client.query_atw_unit_params.return_value = NORDIS_UNIT_PARAMS_0X10
-    client.query_atw_hmi_params.return_value = NORDIS_HMI_PARAMS_0X0A
+    bind_optional_probes(
+        client,
+        {0x10: NORDIS_UNIT_PARAMS_0X10, 0x0A: NORDIS_HMI_PARAMS_0X0A},
+    )
 
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         coord.data = await coord._poll()
@@ -252,7 +255,10 @@ async def test_diagnostics_preserves_raw_frames_and_probe_state_for_atw(
     # Verify probe error is surfaced when 0x10 is rejected with code=1214.
     coord.capabilities.probe("atw_unit_params").supported = None
     coord.capabilities.probe("atw_hmi_params").supported = None
-    client.query_atw_unit_params.side_effect = ApiError("Send command failed: code=1214")
+    bind_optional_probes(
+        client,
+        {0x10: ApiError("Send command failed: code=1214"), 0x0A: NORDIS_HMI_PARAMS_0X0A},
+    )
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         coord.data = await coord._poll()
 
@@ -342,8 +348,10 @@ async def test_diagnostics_do_not_contain_the_atw_0x10_serial(hass: HomeAssistan
     client.query_sensors.return_value = decode_its_sensors(
         ATW_PLACEHOLDER_SENSORS_BODY
     )
-    client.query_atw_unit_params.return_value = NORDIS_UNIT_PARAMS_0X10_FULL
-    client.query_atw_hmi_params.return_value = NORDIS_HMI_PARAMS_0X0A
+    bind_optional_probes(
+        client,
+        {0x10: NORDIS_UNIT_PARAMS_0X10_FULL, 0x0A: NORDIS_HMI_PARAMS_0X0A},
+    )
     with patch(
         "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
     ):

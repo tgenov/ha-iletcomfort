@@ -37,6 +37,7 @@ from custom_components.iletcomfort.const import (
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.counter_source import Latched
 from custom_components.iletcomfort.protocols import HeatPumpState, get_adapter
+from tests.probe_helpers import bind_optional_probes
 from tests.push_helpers import push_energy, push_link, start_fake_push
 
 ATW_SN8 = "171H120F"
@@ -109,13 +110,13 @@ def _coordinator(
     )
     if case_id == HYUNDAI:
         client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
-        client.query_atw_unit_params.side_effect = ApiError("code=1214 System error")
+        bind_optional_probes(client, {0x10: ApiError("code=1214 System error")})
     else:
         client.query_sensors.return_value = ITSSensors(raw_body=_frame(case_id, "0x02"))
-        client.query_atw_unit_params.return_value = _frame(case_id, "0x10")
-        client.query_atw_hmi_params.return_value = _frame(case_id, "0x0a")
-    client.query_atw_silent.return_value = b""
-    client.query_atw_eco.return_value = b""
+        bind_optional_probes(
+            client,
+            {0x10: _frame(case_id, "0x10"), 0x0A: _frame(case_id, "0x0a")},
+        )
     return coordinator, client, entry
 
 
@@ -302,7 +303,10 @@ async def test_a_stored_poll_falls_back_after_three_polls_without_0x10(
     )
     assert entry.data[CONF_COUNTER_SOURCE] == _record("push", False)
     assert "stored counter source poll cannot deliver this session" in caplog.text
-    client.query_atw_unit_params.assert_not_called()
+    assert all(
+        call.args[1].subtype != 0x10
+        for call in client.query_optional_probe.call_args_list
+    )
 
 
 async def test_a_dialect_change_clears_the_stored_source(hass: HomeAssistant) -> None:

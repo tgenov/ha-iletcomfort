@@ -29,7 +29,7 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "mqtt_credentials.py",
     PACKAGE_ROOT / "probe_runner.py",
     PACKAGE_ROOT / "session.py",
-    *sorted(PROTOCOLS_DIR.glob("*.py")),
+    *sorted(PROTOCOLS_DIR.rglob("*.py")),
 )
 
 ENTITY_PLATFORM_FILES: tuple[Path, ...] = (
@@ -103,13 +103,13 @@ def test_protocols_do_not_import_runtime_adapters() -> None:
         "CounterSourceTracker",
     }
     violations: list[str] = []
-    for path in sorted(PROTOCOLS_DIR.glob("*.py")):
+    for path in sorted(PROTOCOLS_DIR.rglob("*.py")):
         modules, names = _imported_roots_and_names(_parse(path))
         bad_mods = sorted(modules & forbidden_modules)
         bad_syms = sorted(names & forbidden_symbols)
         if bad_mods or bad_syms:
             violations.append(
-                f"protocols/{path.name}: modules={bad_mods} symbols={bad_syms}"
+                f"protocols/{path.relative_to(PROTOCOLS_DIR)}: modules={bad_mods} symbols={bad_syms}"
             )
     assert not violations, (
         "Dialect modules in protocols/ must stay pure and independent of runtime adapters:\n"
@@ -225,24 +225,6 @@ DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {
         "protocols.atw.AtwFeatureStatus",
         "protocols.kjrh120l.Kjrh120lStatus",
         "protocols.kjrh120l2.Kjrh120l2Status",
-        # The ATW subtype fetchers that ``OptionalProbe.fetcher`` names
-        # (query_atw_*): subtype, minimum length and the 0x10 serial mask.
-        "protocols.atw.ATW_UNIT_PARAMS_SUBTYPE",
-        "protocols.atw.ATW_UNIT_PARAMS_MIN_LEN",
-        "protocols.atw.mask_atw_unit_params_serial",
-        "protocols.atw.ATW_HMI_PARAMS_SUBTYPE",
-        "protocols.atw.ATW_HMI_PARAMS_MIN_LEN",
-        "protocols.atw.ATW_SILENT_SUBTYPE",
-        "protocols.atw.ATW_SILENT_MIN_LEN",
-        "protocols.atw.ATW_ECO_SUBTYPE",
-        "protocols.atw.ATW_ECO_MIN_LEN",
-        # The KJRH-120L Silent fetcher (query_kjrh120l_silent, #69): subtype,
-        # minimum length, the short KJRH query and the Silent block check, so
-        # a reply that is not the Silent block disables the probe.
-        "protocols.kjrh120l.KJRH120L_SILENT_SUBTYPE",
-        "protocols.kjrh120l.KJRH120L_SILENT_MIN_LEN",
-        "protocols.kjrh120l.build_kjrh120l_query",
-        "protocols.kjrh120l.kjrh120l_silent_block",
     },
 }
 
@@ -288,6 +270,11 @@ def test_the_dialect_import_allowlist_has_no_stale_entry() -> None:
     [
         ("from .protocols.atw import X", {"protocols.atw.X"}),
         ("from .protocols.atw import X as Y\nY", {"protocols.atw.X"}),
+        ("from .protocols.atw.decode import X", {"protocols.atw.decode"}),
+        (
+            "import custom_components.iletcomfort.protocols.atw.decode",
+            {"protocols.atw.decode"},
+        ),
         ("from .protocols import atw\natw.Y", {"protocols.atw.*", "protocols.atw.Y"}),
         ("from . import protocols\nprotocols.atw.Z", {"protocols.atw.Z"}),
         ("from . import protocols\nprotocols.atw.Z.attr()", {"protocols.atw.Z"}),
@@ -451,7 +438,7 @@ WIRE_BUILDER_SYMBOLS = {"build_c3_query", "build_c3_frame", "build_c3_set"}
 WIRE_BUILDER_ALLOWLIST: dict[str, set[str]] = {
     "c3_frame.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
     "c3_basic.py": {"build_c3_frame"},
-    "api.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
+    "api.py": {"build_c3_query"},
 }
 
 
@@ -567,11 +554,13 @@ def test_protocols_have_no_ha_or_io_imports() -> None:
         "io",
     }
     violations: list[str] = []
-    for path in sorted(PROTOCOLS_DIR.glob("*.py")):
+    for path in sorted(PROTOCOLS_DIR.rglob("*.py")):
         modules, _ = _imported_roots_and_names(_parse(path))
         bad = sorted(modules & forbidden)
         if bad:
-            violations.append(f"protocols/{path.name}: imports {bad}")
+            violations.append(
+                f"protocols/{path.relative_to(PROTOCOLS_DIR)}: imports {bad}"
+            )
     assert not violations, (
         "protocols/ must remain 100% pure sans-I/O:\n" + "\n".join(violations)
     )

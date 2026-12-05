@@ -18,8 +18,12 @@ class OptionalProbe:
     ``raw_frames`` (a fresh reply or the transient fallback) before this
     probe runs; probes run in the order returned.
 
-    ``fetcher`` is the name of the ``ILetComfortClient`` method that queries
-    the subtype (it takes the appliance code and returns the reply body).
+    ``expected_types`` (optional) lists accepted reply body-type bytes; when
+    empty, only ``(subtype,)`` is accepted. ``command`` (optional) overrides
+    the default standard C3 query hex for ``subtype``. ``validate`` (optional)
+    checks the reply body and raises ``ValueError`` when the frame is not a
+    valid reply for this probe. ``query_label`` (optional) names the probe in
+    wire-level debug logs and ``ApiError`` messages (defaults to ``label``).
     ``capability`` is the key of the session ``ProbeState`` in
     ``DeviceCapabilities`` (#360). ``diagnostics_key`` is the key of that
     state in the diagnostics ``probes`` block (``probes_as_dict``); it is a
@@ -27,9 +31,9 @@ class OptionalProbe:
     the coordinator never names a dialect subtype (AGENTS.md §4).
 
     ``sanitize`` (optional) maps the reply body to the form that is stored.
-    The coordinator applies it before the body goes into ``raw_frames`` or the
-    transient cache, so identifiers in a reply (the ATW 0x10 unit serial)
-    never reach diagnostics. It is not part of equality.
+    The client and probe runner apply it before the body goes into
+    ``raw_frames`` or the transient cache, so identifiers in a reply (the
+    ATW 0x10 unit serial) never reach diagnostics. It is not part of equality.
     """
 
     subtype: int
@@ -37,7 +41,10 @@ class OptionalProbe:
     min_len: int
     requires: int | None = None
     sanitize: Callable[[bytes], bytes] | None = field(default=None, compare=False)
-    fetcher: str = field(kw_only=True)
+    expected_types: tuple[int, ...] = ()
+    command: str | None = None
+    validate: Callable[[bytes], object] | None = field(default=None, compare=False)
+    query_label: str = ""
     capability: str = field(kw_only=True)
     diagnostics_key: str = field(kw_only=True)
 
