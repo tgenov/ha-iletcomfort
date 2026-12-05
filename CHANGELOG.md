@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.53.0...v0.54.0) (2026-12-05)
+
+
+### Features
+
+* **i18n:** add EU community localizations (de, pl, fr, it, es, pt, nl, bg) and CI validation ([#447](https://github.com/tgenov/ha-iletcomfort/issues/447)) ([2debb27](https://github.com/tgenov/ha-iletcomfort/commit/2debb27b06ad58c06dbec1bb1b86f5ca1c0822ce))
+
 ## [0.53.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.52.2...v0.53.0) (2026-12-05)
 
 
