@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.52.1...v0.52.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* guard unknown energy region, return None on missing state, and narrow _poll catches ([#425](https://github.com/tgenov/ha-iletcomfort/issues/425)) ([#435](https://github.com/tgenov/ha-iletcomfort/issues/435)) ([f2f287c](https://github.com/tgenov/ha-iletcomfort/commit/f2f287c56e2f9fdae77759ba49c62d5c76553e20))
+
 ## [0.52.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.52.0...v0.52.1) (2026-12-05)
 
 
