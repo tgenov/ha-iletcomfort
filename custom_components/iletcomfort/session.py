@@ -260,6 +260,7 @@ class DollinSessionManager:
         action: Callable[[], T],
         *,
         reason: str = "request",
+        on_reauth_attempt: Callable[[], None] | None = None,
     ) -> T:
         """Run a blocking authenticated call, re-authenticating once on AuthError."""
         token_before = self._client.access_token
@@ -272,6 +273,8 @@ class DollinSessionManager:
                 reason,
                 _auth_error_detail(err),
             )
+            if on_reauth_attempt is not None:
+                on_reauth_attempt()
             await self._async_reauth_once(token_before)
             retry_result: T = await self._run_blocking(action)
             return retry_result
@@ -282,6 +285,7 @@ class DollinSessionManager:
         *,
         reason: str = "request",
         reauth_error_types: tuple[type[Exception], ...] = (),
+        on_reauth_attempt: Callable[[], None] | None = None,
     ) -> T:
         """Run an async authenticated operation, re-authenticating once on AuthError.
 
@@ -299,6 +303,8 @@ class DollinSessionManager:
                 reason,
                 _auth_error_detail(err),
             )
+            if on_reauth_attempt is not None:
+                on_reauth_attempt()
             try:
                 await self._async_reauth_once(token_before)
                 return await action()

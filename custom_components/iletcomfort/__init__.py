@@ -51,7 +51,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # leave the MQTT client or its grace timer behind (#315): HA does not
         # call unload for it, and a retry builds a new coordinator.
         hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
-        await coordinator.async_stop_push()
+        await coordinator.async_shutdown()
         raise
 
 
@@ -127,7 +127,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if loaded.energy_sync is not None:
             await loaded.energy_sync.async_stop()
         coordinator = hass.data[DOMAIN].pop(entry.entry_id)
-        await coordinator.async_stop_push()
+        await coordinator.async_shutdown()
         await hass.async_add_executor_job(coordinator.client.close)
         ir.async_delete_issue(
             hass, DOMAIN, OFFLINE_REPAIR_ID.format(entry_id=entry.entry_id),
