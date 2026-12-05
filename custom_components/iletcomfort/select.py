@@ -13,6 +13,7 @@ from .commands import (
     SetSilentLevelCommand,
     SetSilentModeCommand,
     SetZoneRunModeCommand,
+    ZoneRunModeIntent,
 )
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
@@ -22,22 +23,17 @@ from .entity import (
     async_remove_unsupported,
     build_device_info,
 )
-from .protocols.kjrh120l import (
-    KJRH120L_RUN_MODE_AUTO,
-    KJRH120L_RUN_MODE_COOL,
-    KJRH120L_RUN_MODE_HEAT,
-)
 
 MUTE_OPTIONS = ["Off", "Level 1", "Level 2"]
 _MUTE_TO_API = {"Off": 0, "Level 1": 1, "Level 2": 2}
 
-# KJRH-120L run mode codes at status body[11] and write field 0x03, from the
-# app captures: heat=3, cool=2, auto=5 (2026-12-01). Any other reported code
-# shows as no option and cannot be selected.
-_KJRH120L_RUN_MODE_OPTIONS = {
-    "heat": KJRH120L_RUN_MODE_HEAT,
-    "cool": KJRH120L_RUN_MODE_COOL,
-    "auto": KJRH120L_RUN_MODE_AUTO,
+# KJRH-120L run mode intents mapped to wire codes by the dialect (heat=3,
+# cool=2, auto=5, 2026-12-01). Any other reported mode shows as no option
+# and cannot be selected.
+_KJRH120L_RUN_MODE_OPTIONS: dict[str, ZoneRunModeIntent] = {
+    "heat": "heat",
+    "cool": "cool",
+    "auto": "auto",
 }
 
 # KJRH-120L Silent level (subtype 0x05 field 0x3b): 0 Silent, 1 Super silent.
@@ -141,14 +137,14 @@ class ILetComfortKjrh120lModeSelect(
         return run_mode if run_mode in _KJRH120L_RUN_MODE_OPTIONS else None
 
     async def async_select_option(self, option: str) -> None:
-        if option not in _KJRH120L_RUN_MODE_OPTIONS:
+        mode_intent = _KJRH120L_RUN_MODE_OPTIONS.get(option)
+        if mode_intent is None:
             raise HomeAssistantError(f"Unsupported KJRH-120L mode {option!r}")
         reason = self.coordinator.entity_capabilities.kjrh120l_zone1_target.read_only_reason
         if reason is not None:
             raise HomeAssistantError(reason)
-        mode_intent: str = option
         await self.coordinator.async_send_command(
-            SetZoneRunModeCommand(zone=1, mode=mode_intent)  # type: ignore[arg-type]
+            SetZoneRunModeCommand(zone=1, mode=mode_intent)
         )
 
 

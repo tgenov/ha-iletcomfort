@@ -261,6 +261,7 @@ class AquapuraAdapter:
     offers_c3_basic_control = False
     supports_primary_push = False
     probe_catalogue: tuple[OptionalProbe, ...] = ()
+    dhw_default_target_range: tuple[float, float] | None = None
     latches_zone1_capability = False
     legacy_silent_flag = True
     polls_extended_telemetry = False
