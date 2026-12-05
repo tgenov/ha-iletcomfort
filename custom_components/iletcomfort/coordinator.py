@@ -12,11 +12,17 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HassJob, HassJobType, HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -33,7 +39,7 @@ from .api import (
 )
 from .c3_basic import C3BasicStatus
 from .capabilities import DeviceCapabilities
-from .cloud import call_with_stale_retry
+from .cloud import async_call_with_stale_retry, call_with_stale_retry
 from .commands import HeatPumpCommand
 from . import const
 from .const import (
@@ -66,11 +72,10 @@ from .health import (
 )
 from .counter_source import counter_source_record, stored_counter_source
 from .energy_cloud import (
+    ENERGY_HOSTS,
     EnergyCloudClient,
-    EnergyCloudError,
     EnergyRegionError,
     EnergySignatureError,
-    energy_hosts,
 )
 from .energy_history import LatestEnergyPower, parse_energy_latest
 from .probe_runner import OptionalProbeRunner
@@ -85,6 +90,7 @@ from .protocols import (
     EntityCapabilities,
     HeatPumpState,
     ViewContext,
+    async_run_write_plan,
     get_adapter,
     project_climate_view,
     project_entity_capabilities,
@@ -127,7 +133,16 @@ class _ClientFileTokenStore:
         self._client.save_token(self._filepath)
 
 
-class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
+def _try_get_clientsession(hass: HomeAssistant) -> aiohttp.ClientSession | None:
+    """Return HA's shared aiohttp ClientSession when an event loop is running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return None
+    return async_get_clientsession(hass)
+
+
+class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
     """Coordinator that polls the iLetComfort cloud API."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -140,7 +155,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         self.entry = entry
         region = entry.data.get(CONF_REGION, DEFAULT_REGION)
         api_base = REGION_URLS.get(region, REGION_URLS[DEFAULT_REGION])
-        self.client = ILetComfortClient(api_base=api_base)
+        self.client = ILetComfortClient(
+            api_base=api_base,
+            websession=_try_get_clientsession(hass),
+        )
         self.appliance_code: str = entry.data.get(CONF_APPLIANCE_CODE, "")
         self._region = region
         operation_mode = entry.options.get(CONF_OPERATION_MODE)
@@ -501,8 +519,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 reauth_error_types=(ApiError,),
             )
         except AuthError as err:
-            raise UpdateFailed(f"Re-auth failed: {err}") from err
-        except (ApiError, Exception) as err:
+            raise ConfigEntryAuthFailed(
+                f"Re-auth failed: {err}",
+                translation_domain=DOMAIN,
+                translation_key="reauth_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        except Exception as err:
             if self.data is not None:
                 _LOGGER.warning("Poll error, using cached data: %s", err)
                 return self.data
@@ -519,7 +542,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             _LOGGER.log(level, "%s", message)
 
         if transition.reset_capabilities:
-            self.data = None  # type: ignore[assignment]
+            self.data = None
             self.probe_runner.reset()
 
         if transition.disable_polling:
@@ -595,10 +618,16 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         # push that arrives from now on wins over this poll's status reply,
         # which can show the state from before the push.
         poll_started_at = time.monotonic()
+        use_async = getattr(self.client, "uses_async_transport", False) is True
         try:
-            status: ITSStatus = await self.hass.async_add_executor_job(
-                self.client.query_status, self.appliance_code, sn8,
-            )
+            if use_async:
+                status: ITSStatus = await self.client.async_query_status(
+                    self.appliance_code, sn8
+                )
+            else:
+                status = await self.hass.async_add_executor_job(
+                    self.client.query_status, self.appliance_code, sn8,
+                )
             status_received_at = dt_util.utcnow()
             self._apply_transition(
                 self.health_machine.record_query_result("status", succeeded=True),
@@ -606,7 +635,14 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             )
         except AuthError:
             raise  # bubble up for re-auth
-        except Exception as err:
+        except (
+            ApiError,
+            aiohttp.ClientError,
+            TimeoutError,
+            requests.RequestException,
+            ValueError,
+            OSError,
+        ) as err:
             if cached is None:
                 raise
             status = cached.status
@@ -621,16 +657,28 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         await asyncio.sleep(2)
 
         try:
-            sensors: ITSSensors = await self.hass.async_add_executor_job(
-                self.client.query_sensors, self.appliance_code, sn8,
-            )
+            if use_async:
+                sensors: ITSSensors = await self.client.async_query_sensors(
+                    self.appliance_code, sn8
+                )
+            else:
+                sensors = await self.hass.async_add_executor_job(
+                    self.client.query_sensors, self.appliance_code, sn8,
+                )
             self._apply_transition(
                 self.health_machine.record_query_result("sensors", succeeded=True),
                 publish=False,
             )
         except AuthError:
             raise  # bubble up for re-auth
-        except Exception as err:
+        except (
+            ApiError,
+            aiohttp.ClientError,
+            TimeoutError,
+            requests.RequestException,
+            ValueError,
+            OSError,
+        ) as err:
             cached_sensors = cached.sensors if cached is not None else None
             if cached_sensors is None:
                 raise
@@ -751,13 +799,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         sn = meta.get("sn") if isinstance(meta, dict) else None
         if not isinstance(sn, str) or not sn:
             return None
-        entry = self.config_entry
-        region = (
-            entry.data.get(CONF_REGION, DEFAULT_REGION)
-            if entry is not None
-            else DEFAULT_REGION
-        )
-        if not energy_hosts(region):
+        region = self._region
+        if region not in ENERGY_HOSTS:
             self._energy_latest_disabled = True
             return None
         if self._energy_latest_client is None:
@@ -765,12 +808,19 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 None,
                 region,
                 token_provider=lambda: self.client.access_token,
+                websession=async_get_clientsession(self.hass),
             )
         try:
-            data = await self.session.async_run_authenticated(
-                partial(self._energy_latest_client.get_energy_latest, sn),
-                reason="energy latest power",
-            )
+            if getattr(self._energy_latest_client, "uses_async_transport", False) is True:
+                data = await self.session.async_run_authenticated_coro(
+                    partial(self._energy_latest_client.async_get_energy_latest, sn),
+                    reason="energy latest power",
+                )
+            else:
+                data = await self.session.async_run_authenticated(
+                    partial(self._energy_latest_client.get_energy_latest, sn),
+                    reason="energy latest power",
+                )
         except (EnergySignatureError, EnergyRegionError) as err:
             self._energy_latest_disabled = True
             _LOGGER.info(
@@ -778,7 +828,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 type(err).__name__,
             )
             return None
-        except (EnergyCloudError, Exception) as err:  # noqa: BLE001 — optional telemetry
+        except Exception as err:  # noqa: BLE001 — optional telemetry
             _LOGGER.debug(
                 "Cloud getEnergyLatest query failed (%s)", type(err).__name__
             )
@@ -863,7 +913,22 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
 
     async def async_first_refresh_with_login(self) -> None:
         """Login first, then do the initial data refresh."""
-        await self.session.async_load_or_login()
+        try:
+            await self.session.async_load_or_login()
+        except AuthError as err:
+            raise ConfigEntryAuthFailed(
+                f"Re-auth failed: {err}",
+                translation_domain=DOMAIN,
+                translation_key="reauth_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        except (ApiError, aiohttp.ClientError, TimeoutError, requests.RequestException) as err:
+            raise ConfigEntryNotReady(
+                f"Could not connect to iLetComfort cloud: {err}",
+                translation_domain=DOMAIN,
+                translation_key="setup_connection_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
         await self._ensure_appliance_meta()
 
@@ -894,9 +959,16 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             ApiError,
             AuthError,
             ValueError,
+            aiohttp.ClientError,
+            TimeoutError,
             requests.RequestException,
         ) as err:
-            raise HomeAssistantError(f"Heat pump command failed: {err}") from err
+            raise HomeAssistantError(
+                f"Heat pump command failed: {err}",
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
         await self.async_request_refresh()
         return result
 
@@ -905,7 +977,12 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         try:
             self.session.policy.require_writable()
         except SessionPolicyError as err:
-            raise HomeAssistantError(str(err)) from err
+            raise HomeAssistantError(
+                str(err),
+                translation_domain=DOMAIN,
+                translation_key="write_not_allowed",
+                translation_placeholders={"reason": str(err)},
+            ) from err
 
     def _write_context(self) -> WriteContext:
         """Snapshot the state a dialect needs to plan a write (#113)."""
@@ -927,14 +1004,71 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         try:
             plan = get_adapter(self.sn8).plan_write(command, self._write_context())
         except WriteRefused as err:
-            raise HomeAssistantError(str(err)) from err
+            raise HomeAssistantError(
+                str(err),
+                translation_domain=DOMAIN,
+                translation_key="write_refused",
+                translation_placeholders={"reason": str(err)},
+            ) from err
         except (ApiError, ValueError) as err:
-            raise HomeAssistantError(f"Heat pump command failed: {err}") from err
+            raise HomeAssistantError(
+                f"Heat pump command failed: {err}",
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
         await self.async_execute_plan(plan)
 
     async def async_execute_plan(self, plan: WritePlan) -> dict[str, Any]:
         """Run a dialect ``WritePlan`` (fresh read → encode → SET) in one transaction."""
         appliance_code = self.appliance_code
+        warm_up = (
+            get_adapter(self.sn8).plan_status_read().commands[0]
+            if plan.fresh_read is None
+            else None
+        )
+
+        if getattr(self.client, "uses_async_transport", False) is True:
+            self._require_writable()
+
+            async def _async_send(command_hex: str) -> str:
+                return await self.client.async_send_hex_command(
+                    appliance_code, command_hex
+                )
+
+            async def _async_read(command_hex: str) -> str:
+                return await async_call_with_stale_retry(
+                    lambda: _async_send(command_hex)
+                )
+
+            async def _async_run() -> dict[str, Any]:
+                if warm_up is not None:
+                    await _async_read(warm_up)
+                res = await async_run_write_plan(plan, _async_send, read=_async_read)
+                _LOGGER.debug("write %s -> %s", plan.description, res["sent"])
+                return res
+
+            try:
+                async with self._write_lock:
+                    async_result = await self.session.async_run_authenticated_coro(
+                        _async_run, reason="set"
+                    )
+            except (
+                ApiError,
+                AuthError,
+                ValueError,
+                aiohttp.ClientError,
+                TimeoutError,
+                requests.RequestException,
+            ) as err:
+                raise HomeAssistantError(
+                    f"Heat pump command failed: {err}",
+                    translation_domain=DOMAIN,
+                    translation_key="command_failed",
+                    translation_placeholders={"error": str(err)},
+                ) from err
+            await self.async_request_refresh()
+            return async_result
 
         def _send(command_hex: str) -> str:
             return self.client.send_hex_command(appliance_code, command_hex)
@@ -943,17 +1077,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             # The fresh read is a query: repeat it once after a stale keep-alive
             # connection (#306). The SET in ``_send`` is never repeated.
             return call_with_stale_retry(lambda: _send(command_hex))
-
-        # A static plan has no fresh read, so its SET would be the first request
-        # after up to one poll interval idle and could hit a stale keep-alive
-        # connection (#306). A harmless status read through the retrying read
-        # path opens a fresh connection first; the SET is never repeated. When
-        # the warm-up read still fails, the write fails before any SET is sent.
-        warm_up = (
-            get_adapter(self.sn8).plan_status_read().commands[0]
-            if plan.fresh_read is None
-            else None
-        )
 
         def _run() -> dict[str, Any]:
             if warm_up is not None:

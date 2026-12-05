@@ -279,3 +279,19 @@ async def test_coordinator_retries_after_transient_error_and_reauths_on_14005(
     assert reauth.await_count == 1  # only the 14005 triggered re-auth
     assert s3.instant_power_kw == 1.43
     assert s3.instant_thermal_power_kw == 6.10
+
+
+async def test_coordinator_disables_energy_latest_for_unknown_region(
+    hass: HomeAssistant,
+) -> None:
+    """An unsupported region disables getEnergyLatest cleanly without raising ValueError (#425)."""
+    coord, _client = _make_coordinator(hass)
+    coord._region = "ap"
+
+    with patch(
+        "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+    ):
+        state = await coord._poll()
+
+    assert state.instant_power_kw is None
+    assert coord._energy_latest_disabled is True

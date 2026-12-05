@@ -216,11 +216,20 @@ class DollinSessionManager:
     def token_store(self) -> TokenStore:
         return self._token_store
 
+    @property
+    def _uses_async_client(self) -> bool:
+        return getattr(self._client, "uses_async_transport", False) is True
+
     async def async_login(self) -> dict[str, Any]:
         """Authenticate with the Dollin cloud and persist the resulting token."""
-        data: dict[str, Any] = await self._run_blocking(
-            self._client.login, self._email, self._password,
-        )
+        if self._uses_async_client:
+            data: dict[str, Any] = await self._client.async_login(
+                self._email, self._password
+            )
+        else:
+            data = await self._run_blocking(
+                self._client.login, self._email, self._password,
+            )
         await self._run_blocking(self._token_store.save, self._client.access_token)
         return data
 
@@ -239,6 +248,8 @@ class DollinSessionManager:
 
     async def async_discover_appliances(self) -> list[dict[str, Any]]:
         """List appliances linked to the authenticated account."""
+        if self._uses_async_client:
+            return await self._client.async_list_appliances()
         appliances: list[dict[str, Any]] = await self._run_blocking(
             self._client.list_appliances,
         )
@@ -303,6 +314,11 @@ class DollinSessionManager:
         minted, the MQTT connection authenticates with the X.509 certificate
         independently of the account session.
         """
+        if self._uses_async_client:
+            return await self.async_run_authenticated_coro(
+                self._client.async_create_app_cert,
+                reason="MQTT certificate issuance or renewal",
+            )
         return await self.async_run_authenticated(
             self._client.create_app_cert,
             reason="MQTT certificate issuance or renewal",

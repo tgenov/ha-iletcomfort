@@ -23,6 +23,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .c3_frame import build_c3_frame, extract_c3_body, parse_hex_response
 from .cloud import ApiError
@@ -235,7 +236,9 @@ def _capture_snapshot_payload(
     state = coordinator.data
     if state is None:
         raise HomeAssistantError(
-            "The heat pump has not reported any state yet; wait for the first poll or push."
+            "The heat pump has not reported any state yet; wait for the first poll or push.",
+            translation_domain=DOMAIN,
+            translation_key="probe_no_state",
         )
     return {
         "mode": PROBE_MODE_SNAPSHOT,
@@ -380,7 +383,9 @@ async def _run_energy_temp_profile_probe(
     sn = meta.get("sn") if isinstance(meta, dict) else None
     if not isinstance(sn, str) or not sn:
         raise HomeAssistantError(
-            "Appliance serial is not available yet; wait for the integration to finish setup."
+            "Appliance serial is not available yet; wait for the integration to finish setup.",
+            translation_domain=DOMAIN,
+            translation_key="probe_serial_unavailable",
         )
     entry = coordinator.config_entry
     region = (
@@ -392,6 +397,7 @@ async def _run_energy_temp_profile_probe(
         None,
         region,
         lambda: coordinator.client.access_token,
+        websession=async_get_clientsession(coordinator.hass),
     )
     day_entries: list[tuple[date, Any]] = []
     errors: list[dict[str, Any]] = []
@@ -399,10 +405,16 @@ async def _run_energy_temp_profile_probe(
         for offset in range(days):
             target_day = start_day + timedelta(days=offset)
             try:
-                data = await coordinator.session.async_run_authenticated(
-                    partial(energy_client.get_hour_info_list, sn, target_day),
-                    reason="diagnostic energy temperature profile",
-                )
+                if getattr(energy_client, "uses_async_transport", False) is True:
+                    data = await coordinator.session.async_run_authenticated_coro(
+                        partial(energy_client.async_get_hour_info_list, sn, target_day),
+                        reason="diagnostic energy temperature profile",
+                    )
+                else:
+                    data = await coordinator.session.async_run_authenticated(
+                        partial(energy_client.get_hour_info_list, sn, target_day),
+                        reason="diagnostic energy temperature profile",
+                    )
             except EnergyCloudError as err:
                 errors.append(
                     {
@@ -454,7 +466,9 @@ async def async_run_probe(
         raise HomeAssistantError(
             "Cloud diagnostic probes are not available in phone app coexistence mode "
             "(to avoid interrupting the mobile app session). Use mode 'snapshot' to "
-            "capture the current cached/push state."
+            "capture the current cached/push state.",
+            translation_domain=DOMAIN,
+            translation_key="probe_phone_app_mode",
         )
     captured_at = datetime.now(timezone.utc)
     if mode == PROBE_MODE_SNAPSHOT:
@@ -488,16 +502,23 @@ async def async_run_probe(
         )
         coordinator.probe_captures[PROBE_MODE_ENERGY_TEMP_PROFILE] = payload
         return payload
-    raise HomeAssistantError(f"Unsupported probe mode: {mode}")
+    raise HomeAssistantError(
+        f"Unsupported probe mode: {mode}",
+        translation_domain=DOMAIN,
+        translation_key="probe_unsupported_mode",
+        translation_placeholders={"mode": mode},
+    )
 
 
 def _resolve_coordinator(
     hass: HomeAssistant, entry_id: str
 ) -> ILetComfortCoordinator:
-    coordinator = hass.data.get(DOMAIN, {}).get(entry_id)
+    coordinator: ILetComfortCoordinator | None = hass.data.get(DOMAIN, {}).get(entry_id)
     if coordinator is None:
         raise HomeAssistantError(
-            "The selected iLetComfort integration entry is not loaded."
+            "The selected iLetComfort integration entry is not loaded.",
+            translation_domain=DOMAIN,
+            translation_key="entry_not_loaded",
         )
     return coordinator
 

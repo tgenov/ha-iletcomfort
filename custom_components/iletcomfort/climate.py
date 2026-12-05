@@ -11,11 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.climate import (
-    ClimateEntity,
-    ClimateEntityFeature,
-    HVACMode,
-)
+from homeassistant.components.climate import ClimateEntity
+from homeassistant.components.climate.const import ClimateEntityFeature, HVACMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
@@ -35,6 +32,8 @@ from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
 from .entity import async_add_supported, build_device_info, target_command
 from .protocols import ClimateView, HeatPumpState
+
+PARALLEL_UPDATES = 1
 
 # HA HVAC mode → semantic HVAC mode intent
 _HVAC_TO_INTENT: dict[HVACMode, HvacModeIntent] = {
@@ -75,7 +74,12 @@ def _features(view: ClimateView) -> ClimateEntityFeature:
 
 def _refuse_if_read_only(view: ClimateView) -> None:
     if view.read_only_reason is not None:
-        raise HomeAssistantError(view.read_only_reason)
+        raise HomeAssistantError(
+            view.read_only_reason,
+            translation_domain=DOMAIN,
+            translation_key="read_only_entity",
+            translation_placeholders={"reason": view.read_only_reason},
+        )
 
 
 class _ILetComfortViewClimate(
@@ -140,7 +144,7 @@ class _ILetComfortViewClimate(
 class ILetComfortClimate(_ILetComfortViewClimate):
     """Climate entity for ITS heat pump."""
 
-    _attr_name = "Heat Pump"
+    _attr_translation_key = "heat_pump"
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
         super().__init__(coordinator, "climate")
@@ -190,14 +194,24 @@ class ILetComfortClimate(_ILetComfortViewClimate):
         _refuse_if_read_only(self._view)
         intent = _HVAC_TO_INTENT.get(hvac_mode)
         if intent is None:
-            raise HomeAssistantError(f"Unsupported HVAC mode {hvac_mode}")
+            raise HomeAssistantError(
+                f"Unsupported HVAC mode {hvac_mode}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_hvac_mode",
+                translation_placeholders={"mode": str(hvac_mode)},
+            )
         await self.coordinator.async_send_command(SetHvacModeCommand(intent))
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         view = self._view
         _refuse_if_read_only(view)
         if view.temperature_refusal is not None:
-            raise HomeAssistantError(view.temperature_refusal)
+            raise HomeAssistantError(
+                view.temperature_refusal,
+                translation_domain=DOMAIN,
+                translation_key="temperature_change_refused",
+                translation_placeholders={"reason": view.temperature_refusal},
+            )
         temp = kwargs.get(ATTR_TEMPERATURE)
         if temp is not None:
             await self.coordinator.async_send_command(
@@ -220,7 +234,7 @@ class ILetComfortC3Zone2Climate(_ILetComfortViewClimate):
     Read-only by default; writable when C3 basic control is enabled in options.
     """
 
-    _attr_name = "Zone 2"
+    _attr_translation_key = "zone2"
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
         super().__init__(coordinator, "zone2")
@@ -257,7 +271,10 @@ class ILetComfortC3Zone2Climate(_ILetComfortViewClimate):
         settable = view.settable_hvac_modes
         if settable is not None and hvac_mode not in settable:
             raise HomeAssistantError(
-                f"{hvac_mode} is not supported; only Heat and Off can be set"
+                f"{hvac_mode} is not supported; only Heat and Off can be set",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_zone2_hvac_mode",
+                translation_placeholders={"mode": str(hvac_mode)},
             )
         await self.coordinator.async_send_command(
             SetZonePowerCommand(zone=2, on=hvac_mode is HVACMode.HEAT)

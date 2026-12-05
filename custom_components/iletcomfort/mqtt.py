@@ -273,7 +273,9 @@ class MqttBrokerTransport:
         client.loop_stop()
         client.disconnect()
 
-    def _on_connect(self, client, userdata, flags, rc) -> None:
+    def _on_connect(
+        self, client: mqtt.Client, userdata: object, flags: object, rc: object
+    ) -> None:
         if rc != 0:
             _LOGGER.warning(
                 "MQTT push connect for appliance %s refused (rc=%s)",
@@ -289,7 +291,9 @@ class MqttBrokerTransport:
         )
         self._on_connected_change(True)
 
-    def _on_disconnect(self, client, userdata, rc) -> None:
+    def _on_disconnect(
+        self, client: mqtt.Client, userdata: object, rc: object
+    ) -> None:
         _LOGGER.debug(
             "MQTT push disconnected for appliance %s (rc=%s)",
             mask_identifier(self._appliance_code),
@@ -297,7 +301,9 @@ class MqttBrokerTransport:
         )
         self._on_connected_change(False)
 
-    def _on_message(self, client, userdata, msg) -> None:
+    def _on_message(
+        self, client: object, userdata: object, msg: Any
+    ) -> None:
         try:
             payload = msg.payload.decode("utf-8", "replace")
         except AttributeError:
@@ -461,7 +467,7 @@ class ILetComfortPushClient:
             lambda: transport.teardown(suppress_disconnect=True)
         )
 
-    def _on_message(self, client, userdata, msg) -> None:
+    def _on_message(self, client: object, userdata: object, msg: Any) -> None:
         """Forward a synthetic message to the active transport (test helper seam)."""
         transport = self._rotator.active_transport
         if transport is not None:

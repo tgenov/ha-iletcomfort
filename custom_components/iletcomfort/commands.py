@@ -27,9 +27,12 @@ def _require_finite_temp(value: float, label: str) -> float:
 
 
 def _require_zone(zone: int) -> ZoneNumber:
-    if isinstance(zone, bool) or not isinstance(zone, int) or zone not in _VALID_ZONES:
-        raise ValueError(f"Zone must be 1 or 2, got {zone!r}")
-    return zone  # type: ignore[return-value]
+    if not isinstance(zone, bool) and isinstance(zone, int):
+        if zone == 1:
+            return 1
+        if zone == 2:
+            return 2
+    raise ValueError(f"Zone must be 1 or 2, got {zone!r}")
 
 
 @dataclass(frozen=True)

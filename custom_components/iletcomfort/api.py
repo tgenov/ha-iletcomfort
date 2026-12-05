@@ -625,3 +625,143 @@ class ILetComfortClient(DollinCloudClient):
             min_len=ATW_ECO_MIN_LEN,
             label="ATW eco (0x07)",
         )
+
+    # -- native async aiohttp C3 queries (injected websession) ---------------
+
+    async def async_query_status(
+        self, appliance_code: str, sn8: str | None = None,
+    ) -> ITSStatus:
+        """Async counterpart to :meth:`query_status` over the injected websession."""
+        from .protocols import async_run_read_plan, get_adapter
+
+        plan = get_adapter(sn8).plan_status_read()
+        return await async_run_read_plan(
+            plan,
+            lambda command: self.async_query_hex_command(appliance_code, command),
+        )
+
+    async def async_query_sensors(
+        self, appliance_code: str, sn8: str | None = None,
+    ) -> ITSSensors:
+        """Async counterpart to :meth:`query_sensors` over the injected websession."""
+        from .protocols import async_run_read_plan, get_adapter
+
+        plan = get_adapter(sn8).plan_sensors_read()
+        return await async_run_read_plan(
+            plan,
+            lambda command: self.async_query_hex_command(appliance_code, command),
+        )
+
+    async def _async_query_c3_subtype(
+        self,
+        appliance_code: str,
+        subtype: int,
+        *,
+        expected_types: tuple[int, ...],
+        min_len: int,
+        label: str,
+        command: str | None = None,
+    ) -> bytes:
+        """Async counterpart to :meth:`_query_c3_subtype`."""
+        if command is None:
+            command = build_c3_query(subtype)
+        response_hex = await self.async_query_hex_command(appliance_code, command)
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            from .protocols.redact import redact_frame_hex_for_log
+
+            _LOGGER.debug(
+                "%s raw response: %s", label, redact_frame_hex_for_log(response_hex)
+            )
+        raw = parse_hex_response(response_hex)
+        body_type, body = extract_c3_body(raw)
+        if body_type not in expected_types or len(body) < min_len:
+            raise ApiError(
+                f"{label} returned unexpected or truncated frame "
+                f"(type=0x{body_type:02x}, {len(body)} body bytes)"
+            )
+        return bytes(body)
+
+    async def async_query_kjrh120l_silent(self, appliance_code: str) -> bytes:
+        """Async counterpart to :meth:`query_kjrh120l_silent`."""
+        from .protocols.kjrh120l import (
+            KJRH120L_SILENT_MIN_LEN,
+            KJRH120L_SILENT_SUBTYPE,
+            build_kjrh120l_query,
+            kjrh120l_silent_block,
+        )
+
+        label = "KJRH-120L silent (0x05)"
+        body = await self._async_query_c3_subtype(
+            appliance_code,
+            KJRH120L_SILENT_SUBTYPE,
+            expected_types=(KJRH120L_SILENT_SUBTYPE,),
+            min_len=KJRH120L_SILENT_MIN_LEN,
+            label=label,
+            command=build_kjrh120l_query(KJRH120L_SILENT_SUBTYPE),
+        )
+        try:
+            kjrh120l_silent_block(body)
+        except ValueError as err:
+            raise ApiError(
+                f"{label} returned a reply that is not the Silent block "
+                f"({len(body)} body bytes)"
+            ) from err
+        return body
+
+    async def async_query_atw_unit_params(self, appliance_code: str) -> bytes:
+        """Async counterpart to :meth:`query_atw_unit_params`."""
+        from .protocols.atw import (
+            ATW_UNIT_PARAMS_MIN_LEN,
+            ATW_UNIT_PARAMS_SUBTYPE,
+            mask_atw_unit_params_serial,
+        )
+
+        return mask_atw_unit_params_serial(
+            await self._async_query_c3_subtype(
+                appliance_code,
+                ATW_UNIT_PARAMS_SUBTYPE,
+                expected_types=(ATW_UNIT_PARAMS_SUBTYPE,),
+                min_len=ATW_UNIT_PARAMS_MIN_LEN,
+                label="ATW unit_params (0x10)",
+            )
+        )
+
+    async def async_query_atw_hmi_params(self, appliance_code: str) -> bytes:
+        """Async counterpart to :meth:`query_atw_hmi_params`."""
+        from .protocols.atw import ATW_HMI_PARAMS_MIN_LEN, ATW_HMI_PARAMS_SUBTYPE
+
+        return await self._async_query_c3_subtype(
+            appliance_code,
+            ATW_HMI_PARAMS_SUBTYPE,
+            expected_types=(ATW_HMI_PARAMS_SUBTYPE,),
+            min_len=ATW_HMI_PARAMS_MIN_LEN,
+            label="ATW hmi_params (0x0A)",
+        )
+
+    async def async_query_atw_silent(self, appliance_code: str) -> bytes:
+        """Async counterpart to :meth:`query_atw_silent`."""
+        from .protocols.atw import ATW_SILENT_MIN_LEN, ATW_SILENT_SUBTYPE
+
+        return await self._async_query_c3_subtype(
+            appliance_code,
+            ATW_SILENT_SUBTYPE,
+            expected_types=(ATW_SILENT_SUBTYPE,),
+            min_len=ATW_SILENT_MIN_LEN,
+            label="ATW silent (0x05)",
+        )
+
+    async def async_query_atw_eco(self, appliance_code: str) -> bytes:
+        """Async counterpart to :meth:`query_atw_eco`."""
+        from .protocols.atw import (
+            ATW_ECO_MIN_LEN,
+            ATW_ECO_SUBTYPE,
+            ATW_SILENT_SUBTYPE,
+        )
+
+        return await self._async_query_c3_subtype(
+            appliance_code,
+            ATW_ECO_SUBTYPE,
+            expected_types=(ATW_ECO_SUBTYPE, ATW_SILENT_SUBTYPE),
+            min_len=ATW_ECO_MIN_LEN,
+            label="ATW eco (0x07)",
+        )

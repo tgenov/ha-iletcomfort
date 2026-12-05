@@ -13,6 +13,7 @@ from .commands import (
     SetSilentLevelCommand,
     SetSilentModeCommand,
     SetZoneRunModeCommand,
+    ZoneRunModeIntent,
 )
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
@@ -28,6 +29,8 @@ from .protocols.kjrh120l import (
     KJRH120L_RUN_MODE_HEAT,
 )
 
+PARALLEL_UPDATES = 1
+
 MUTE_OPTIONS = ["Off", "Level 1", "Level 2"]
 _MUTE_TO_API = {"Off": 0, "Level 1": 1, "Level 2": 2}
 
@@ -38,6 +41,12 @@ _KJRH120L_RUN_MODE_OPTIONS = {
     "heat": KJRH120L_RUN_MODE_HEAT,
     "cool": KJRH120L_RUN_MODE_COOL,
     "auto": KJRH120L_RUN_MODE_AUTO,
+}
+
+_KJRH120L_RUN_MODE_INTENTS: dict[str, ZoneRunModeIntent] = {
+    "heat": "heat",
+    "cool": "cool",
+    "auto": "auto",
 }
 
 # KJRH-120L Silent level (subtype 0x05 field 0x3b): 0 Silent, 1 Super silent.
@@ -86,7 +95,7 @@ class ILetComfortMuteSelect(CoordinatorEntity[ILetComfortCoordinator], SelectEnt
     """Select entity for mute/silent mode."""
 
     _attr_has_entity_name = True
-    _attr_name = "Silent Mode"
+    _attr_translation_key = "mute"
     _attr_icon = "mdi:volume-off"
     _attr_options = MUTE_OPTIONS
 
@@ -96,10 +105,10 @@ class ILetComfortMuteSelect(CoordinatorEntity[ILetComfortCoordinator], SelectEnt
         self._attr_device_info = build_device_info(coordinator)
 
     @property
-    def current_option(self) -> str:
+    def current_option(self) -> str | None:
         state = self.coordinator.data
         if state is None:
-            return "Off"
+            return None
         return {0: "Off", 1: "Level 1", 2: "Level 2"}.get(state.silent_level, "Off")
 
     async def async_select_option(self, option: str) -> None:
@@ -124,7 +133,7 @@ class ILetComfortKjrh120lModeSelect(
     """
 
     _attr_has_entity_name = True
-    _attr_name = "Mode"
+    _attr_translation_key = "kjrh120l_mode"
     _attr_icon = "mdi:sun-snowflake-variant"
     _attr_options = list(_KJRH120L_RUN_MODE_OPTIONS)
 
@@ -141,14 +150,24 @@ class ILetComfortKjrh120lModeSelect(
         return run_mode if run_mode in _KJRH120L_RUN_MODE_OPTIONS else None
 
     async def async_select_option(self, option: str) -> None:
-        if option not in _KJRH120L_RUN_MODE_OPTIONS:
-            raise HomeAssistantError(f"Unsupported KJRH-120L mode {option!r}")
+        mode_intent = _KJRH120L_RUN_MODE_INTENTS.get(option)
+        if mode_intent is None:
+            raise HomeAssistantError(
+                f"Unsupported KJRH-120L mode {option!r}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_run_mode",
+                translation_placeholders={"option": option},
+            )
         reason = self.coordinator.entity_capabilities.kjrh120l_zone1_target.read_only_reason
         if reason is not None:
-            raise HomeAssistantError(reason)
-        mode_intent: str = option
+            raise HomeAssistantError(
+                reason,
+                translation_domain=DOMAIN,
+                translation_key="write_refused",
+                translation_placeholders={"reason": reason},
+            )
         await self.coordinator.async_send_command(
-            SetZoneRunModeCommand(zone=1, mode=mode_intent)  # type: ignore[arg-type]
+            SetZoneRunModeCommand(zone=1, mode=mode_intent)
         )
 
 
@@ -164,7 +183,7 @@ class ILetComfortKjrh120lSilentLevelSelect(
     """
 
     _attr_has_entity_name = True
-    _attr_name = "Silent Level"
+    _attr_translation_key = "kjrh120l_silent_level"
     _attr_icon = "mdi:volume-low"
     _attr_options = KJRH120L_SILENT_LEVEL_OPTIONS
 
@@ -191,7 +210,12 @@ class ILetComfortKjrh120lSilentLevelSelect(
 
     async def async_select_option(self, option: str) -> None:
         if option not in KJRH120L_SILENT_LEVEL_OPTIONS:
-            raise HomeAssistantError(f"Unsupported KJRH-120L Silent level {option!r}")
+            raise HomeAssistantError(
+                f"Unsupported KJRH-120L Silent level {option!r}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_silent_level",
+                translation_placeholders={"option": option},
+            )
         await self.coordinator.async_send_command(
             SetSilentLevelCommand(
                 super_silent=option == KJRH120L_SILENT_LEVEL_OPTIONS[1]

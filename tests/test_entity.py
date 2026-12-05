@@ -176,3 +176,17 @@ def test_error_binary_sensor_follows_a_decoded_code(hass: HomeAssistant):
     """A decoded code keeps the OK / problem state."""
     assert _error_binary_sensor(hass, 0).is_on is False
     assert _error_binary_sensor(hass, 69).is_on is True
+
+
+def test_entities_return_none_when_coordinator_data_is_none(hass: HomeAssistant):
+    """Principle P2: unknown coordinator data renders as None, never False or Off (#425)."""
+    from custom_components.iletcomfort.select import ILetComfortMuteSelect
+    from custom_components.iletcomfort.switch import ILetComfortBoostSwitch
+
+    coord = _coordinator(hass)
+    coord.data = None
+    desc = next(d for d in BINARY_SENSOR_DESCRIPTIONS if d.key == "error")
+
+    assert ILetComfortBinarySensor(coord, desc).is_on is None
+    assert ILetComfortBoostSwitch(coord).is_on is None
+    assert ILetComfortMuteSelect(coord).current_option is None

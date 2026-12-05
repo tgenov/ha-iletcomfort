@@ -35,7 +35,7 @@ def certificate_expiry(certificate_pem: str) -> datetime:
     """Return the UTC expiry embedded in an app-issued X.509 certificate."""
     cert = x509.load_pem_x509_certificate(certificate_pem.encode("utf-8"))
     expires_utc = getattr(cert, "not_valid_after_utc", None)
-    if expires_utc is not None:
+    if isinstance(expires_utc, datetime):
         return expires_utc
     return cert.not_valid_after.replace(tzinfo=timezone.utc)
 

@@ -33,27 +33,10 @@ select = ["E4", "E7", "E9", "F"]
 
 [tool.mypy]
 python_version = "3.14"
+strict = true
 ignore_missing_imports = true
-check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
-no_implicit_optional = true
-
-[[tool.mypy.overrides]]
-module = [
-  "custom_components.iletcomfort.c3_basic",
-  "custom_components.iletcomfort.c3_frame",
-  "custom_components.iletcomfort.capabilities",
-  "custom_components.iletcomfort.commands",
-  "custom_components.iletcomfort.energy_cloud",
-  "custom_components.iletcomfort.energy_history",
-  "custom_components.iletcomfort.energy_statistics",
-  "custom_components.iletcomfort.health",
-  "custom_components.iletcomfort.mqtt_credentials",
-  "custom_components.iletcomfort.protocols.*",
-  "custom_components.iletcomfort.session",
-]
-disallow_untyped_defs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

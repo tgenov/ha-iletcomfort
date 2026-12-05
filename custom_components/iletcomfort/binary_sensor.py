@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from collections.abc import Callable
 
 from homeassistant.components.binary_sensor import (
-    BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
+from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -19,6 +19,8 @@ from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
 from .entity import CapabilityGatedEntity, async_add_supported, build_device_info
 from .protocols import EntityCapabilities, EntitySupport, HeatPumpState
+
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,7 +35,7 @@ class ILetComfortBinarySensorDescription(BinarySensorEntityDescription):
 BINARY_SENSOR_DESCRIPTIONS: tuple[ILetComfortBinarySensorDescription, ...] = (
     ILetComfortBinarySensorDescription(
         key="compressor_running",
-        name="Compressor Running",
+        translation_key="compressor_running",
         device_class=BinarySensorDeviceClass.RUNNING,
         is_on_fn=lambda state: state.compressor_running,
     ),
@@ -43,14 +45,14 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[ILetComfortBinarySensorDescription, ...] = (
     # arrive (#315); other dialects keep it available.
     ILetComfortBinarySensorDescription(
         key="ibh_running",
-        name="IBH Running",
+        translation_key="ibh_running",
         device_class=BinarySensorDeviceClass.RUNNING,
         is_on_fn=lambda state: state.ibh_running,
         support_fn=lambda caps: caps.ibh_running,
     ),
     ILetComfortBinarySensorDescription(
         key="error",
-        name="Error",
+        translation_key="error",
         device_class=BinarySensorDeviceClass.PROBLEM,
         is_on_fn=lambda state: state.has_error,
     ),
@@ -63,7 +65,7 @@ PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS: tuple[
 ] = (
     ILetComfortBinarySensorDescription(
         key="dhw_active",
-        name="DHW Active",
+        translation_key="dhw_active",
         device_class=BinarySensorDeviceClass.RUNNING,
         icon="mdi:water-boiler",
         is_on_fn=lambda state: state.dhw_active,
@@ -74,7 +76,7 @@ PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS: tuple[
     # or the climate entity (AGENTS.md "Principles", P1/P6).
     ILetComfortBinarySensorDescription(
         key="heating_active",
-        name="Heating Active",
+        translation_key="heating_active",
         device_class=BinarySensorDeviceClass.RUNNING,
         entity_category=EntityCategory.DIAGNOSTIC,
         icon="mdi:radiator",
@@ -126,5 +128,5 @@ class ILetComfortBinarySensor(CapabilityGatedEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         if self.coordinator.data is None:
-            return False
+            return None
         return self.entity_description.is_on_fn(self.coordinator.data)

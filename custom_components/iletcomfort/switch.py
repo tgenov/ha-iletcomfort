@@ -34,6 +34,8 @@ from .entity import (
 )
 from .protocols import HeatPumpState
 
+PARALLEL_UPDATES = 1
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -115,7 +117,7 @@ class ILetComfortBoostSwitch(CoordinatorEntity[ILetComfortCoordinator], SwitchEn
     """Switch entity for boost mode."""
 
     _attr_has_entity_name = True
-    _attr_name = "Boost"
+    _attr_translation_key = "boost"
     _attr_icon = "mdi:rocket-launch"
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
@@ -124,9 +126,9 @@ class ILetComfortBoostSwitch(CoordinatorEntity[ILetComfortCoordinator], SwitchEn
         self._attr_device_info = build_device_info(coordinator)
 
     @property
-    def is_on(self) -> bool:
+    def is_on(self) -> bool | None:
         if self.coordinator.data is None:
-            return False
+            return None
         return self.coordinator.data.boost_enabled
 
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -151,6 +153,7 @@ class _ILetComfortKjrh120lSwitch(
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
         super().__init__(coordinator)
+        self._attr_translation_key = f"kjrh120l_{self._key}"
         self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_{self._key}"
         self._attr_device_info = build_device_info(coordinator)
 
@@ -181,7 +184,6 @@ class ILetComfortKjrh120lZone1PowerSwitch(_ILetComfortKjrh120lSwitch):
     and zone2_power_state following this write while DHW stays untouched.
     """
 
-    _attr_name = "Zone 1 Power"
     _attr_icon = "mdi:heating-coil"
     _key = "zone1_power"
 
@@ -202,7 +204,6 @@ class ILetComfortKjrh120lDhwPowerSwitch(_ILetComfortKjrh120lSwitch):
     alongside Zone 1 Power (#191).
     """
 
-    _attr_name = "DHW Power"
     _attr_icon = "mdi:water-boiler"
     _key = "dhw_power"
 
@@ -223,7 +224,6 @@ class ILetComfortKjrh120lZone1CurveSwitch(_ILetComfortKjrh120lSwitch):
     Mode refuses a change until the curve is known to be off.
     """
 
-    _attr_name = "Zone 1 Weather Curve"
     _attr_icon = "mdi:chart-bell-curve-cumulative"
     _key = "zone1_curve"
 
@@ -244,7 +244,6 @@ class ILetComfortKjrh120lFastDhwSwitch(_ILetComfortKjrh120lSwitch):
     turned on.
     """
 
-    _attr_name = "Fast DHW"
     _attr_icon = "mdi:water-boiler-alert"
     _key = "fast_dhw"
 
@@ -265,7 +264,6 @@ class ILetComfortKjrh120lTbhSwitch(_ILetComfortKjrh120lSwitch):
     receives ``000a0100ff``.
     """
 
-    _attr_name = "TBH"
     _attr_icon = "mdi:heating-coil"
     _key = "tbh"
 
@@ -288,7 +286,6 @@ class ILetComfortKjrh120lSilentSwitch(_ILetComfortKjrh120lSwitch):
     are kept.
     """
 
-    _attr_name = "Silent Mode"
     _attr_icon = "mdi:volume-off"
     _key = "silent"
 
@@ -308,6 +305,7 @@ class _ILetComfortC3Switch(CoordinatorEntity[ILetComfortCoordinator], SwitchEnti
 
     def __init__(self, coordinator: ILetComfortCoordinator, key: str) -> None:
         super().__init__(coordinator)
+        self._attr_translation_key = key
         self._attr_unique_id = f"{coordinator.appliance_code}_{key}"
         self._attr_device_info = build_device_info(coordinator)
 
@@ -331,7 +329,6 @@ class _ILetComfortC3Switch(CoordinatorEntity[ILetComfortCoordinator], SwitchEnti
 class ILetComfortC3CurveSwitch(_ILetComfortC3Switch):
     """Zone-1 weather-compensation curve on/off."""
 
-    _attr_name = "Weather Curve"
     _attr_icon = "mdi:chart-bell-curve-cumulative"
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
@@ -355,7 +352,6 @@ class ILetComfortC3CurveSwitch(_ILetComfortC3Switch):
 class ILetComfortC3Zone2CurveSwitch(_ILetComfortC3Switch):
     """Zone-2 weather-compensation curve on/off (dual-zone ATW units)."""
 
-    _attr_name = "Zone 2 Weather Curve"
     _attr_icon = "mdi:chart-bell-curve-cumulative"
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
@@ -386,7 +382,6 @@ class ILetComfortC3Zone2CurveSwitch(_ILetComfortC3Switch):
 class ILetComfortC3FastDhwSwitch(_ILetComfortC3Switch):
     """Fast DHW on/off (C3Basic flag bit 0x40 in status, bit 0x08 in SET)."""
 
-    _attr_name = "Fast DHW"
     _attr_icon = "mdi:water-boiler-alert"
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
@@ -415,7 +410,7 @@ class ILetComfortC3FeatureSwitch(_ILetComfortC3Switch):
         state_fn: Callable[[HeatPumpState], bool | None],
     ) -> None:
         super().__init__(coordinator, f"{feature}_mode")
-        self._attr_name = name
+        del name  # display name comes from translation_key "{feature}_mode"
         self._attr_icon = icon
         self._feature = feature
         self._state_fn = state_fn
@@ -430,7 +425,12 @@ class ILetComfortC3FeatureSwitch(_ILetComfortC3Switch):
         elif self._feature == FEATURE_ECO:
             await self.coordinator.async_send_command(SetEcoModeCommand(enabled=True))
         else:
-            raise HomeAssistantError(f"Unsupported C3 feature {self._feature!r}")
+            raise HomeAssistantError(
+                f"Unsupported C3 feature {self._feature!r}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_c3_feature",
+                translation_placeholders={"feature": self._feature},
+            )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         if self._feature == FEATURE_SILENT:
@@ -438,4 +438,9 @@ class ILetComfortC3FeatureSwitch(_ILetComfortC3Switch):
         elif self._feature == FEATURE_ECO:
             await self.coordinator.async_send_command(SetEcoModeCommand(enabled=False))
         else:
-            raise HomeAssistantError(f"Unsupported C3 feature {self._feature!r}")
+            raise HomeAssistantError(
+                f"Unsupported C3 feature {self._feature!r}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_c3_feature",
+                translation_placeholders={"feature": self._feature},
+            )

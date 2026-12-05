@@ -469,3 +469,200 @@ async def test_legacy_push_option_defaults_to_phone_app_mode(
     schema_keys = {str(k.schema): k for k in result["data_schema"].schema}
 
     assert schema_keys[CONF_OPERATION_MODE].default() == OPERATION_MODE_PHONE_APP
+
+
+async def test_reauth_flow_updates_credentials_and_reloads(hass: HomeAssistant):
+    """Re-authentication updates password/region on the existing entry and reloads."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"{EMAIL}:APPL1",
+        data={
+            CONF_EMAIL: EMAIL,
+            CONF_PASSWORD: "old-password",
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        version=2,
+    )
+    entry.add_to_hass(hass)
+
+    patcher, mock_cls, _ = _patch_client(appliances=ONE_APPLIANCE)
+    with (
+        patcher,
+        patch.object(hass.config_entries, "async_reload", return_value=True) as mock_reload,
+    ):
+        result = await entry.start_reauth_flow(hass)
+        assert result["type"] == data_entry_flow.FlowResultType.FORM
+        assert result["step_id"] == "reauth_confirm"
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_EMAIL: EMAIL,
+                CONF_PASSWORD: "new-password",
+                CONF_REGION: REGION_EU,
+            },
+        )
+
+    assert result["type"] == data_entry_flow.FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_PASSWORD] == "new-password"
+    assert entry.data[CONF_REGION] == REGION_EU
+    mock_cls.assert_called_once()
+    assert mock_cls.call_args.kwargs["api_base"] == "https://eu.dollin.net"
+    assert mock_cls.call_args.kwargs["websession"] is not None
+    mock_reload.assert_called_once_with(entry.entry_id)
+
+
+async def test_reauth_flow_aborts_on_unique_id_mismatch(hass: HomeAssistant):
+    """Re-authentication with a different account aborts with unique_id_mismatch."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"{EMAIL}:APPL1",
+        data={
+            CONF_EMAIL: EMAIL,
+            CONF_PASSWORD: PASSWORD,
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        version=2,
+    )
+    entry.add_to_hass(hass)
+
+    patcher, _, _ = _patch_client(appliances=ONE_APPLIANCE)
+    with patcher:
+        result = await entry.start_reauth_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_EMAIL: "other@example.com",
+                CONF_PASSWORD: PASSWORD,
+                CONF_REGION: REGION_US,
+            },
+        )
+
+    assert result["type"] == data_entry_flow.FlowResultType.ABORT
+    assert result["reason"] == "unique_id_mismatch"
+
+
+async def test_reauth_flow_invalid_auth_and_missing_device(hass: HomeAssistant):
+    """Re-authentication reports invalid_auth and device_not_found errors cleanly."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"{EMAIL}:APPL1",
+        data={
+            CONF_EMAIL: EMAIL,
+            CONF_PASSWORD: PASSWORD,
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        version=2,
+    )
+    entry.add_to_hass(hass)
+
+    patcher, _, _ = _patch_client(login_side_effect=AuthError("bad creds"))
+    with patcher:
+        result = await entry.start_reauth_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_EMAIL: EMAIL,
+                CONF_PASSWORD: "wrong",
+                CONF_REGION: REGION_US,
+            },
+        )
+    assert result["type"] == data_entry_flow.FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+
+    patcher2, _, _ = _patch_client(
+        appliances=[{"applianceCode": "OTHER_APPL", "applianceName": "Other"}]
+    )
+    with patcher2:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_EMAIL: EMAIL,
+                CONF_PASSWORD: PASSWORD,
+                CONF_REGION: REGION_US,
+            },
+        )
+    assert result["type"] == data_entry_flow.FlowResultType.FORM
+    assert result["errors"] == {"base": "device_not_found"}
+
+
+async def test_reconfigure_flow_updates_credentials_region_and_mode(hass: HomeAssistant):
+    """Reconfiguration updates credentials, region, and operation mode without deleting entry."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"{EMAIL}:APPL1",
+        data={
+            CONF_EMAIL: EMAIL,
+            CONF_PASSWORD: PASSWORD,
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        options={CONF_OPERATION_MODE: OPERATION_MODE_HA_PRIMARY},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+
+    patcher, mock_cls, _ = _patch_client(appliances=ONE_APPLIANCE)
+    with (
+        patcher,
+        patch.object(hass.config_entries, "async_reload", return_value=True) as mock_reload,
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+        assert result["type"] == data_entry_flow.FlowResultType.FORM
+        assert result["step_id"] == "reconfigure"
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_EMAIL: EMAIL,
+                CONF_PASSWORD: "updated-password",
+                CONF_REGION: REGION_EU,
+                CONF_OPERATION_MODE: OPERATION_MODE_PHONE_APP,
+            },
+        )
+
+    assert result["type"] == data_entry_flow.FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_PASSWORD] == "updated-password"
+    assert entry.data[CONF_REGION] == REGION_EU
+    assert entry.options[CONF_OPERATION_MODE] == OPERATION_MODE_PHONE_APP
+    mock_cls.assert_called_once()
+    assert mock_cls.call_args.kwargs["api_base"] == "https://eu.dollin.net"
+    assert mock_cls.call_args.kwargs["websession"] is not None
+    mock_reload.assert_called_once_with(entry.entry_id)
+
+
+async def test_reconfigure_flow_aborts_on_unique_id_mismatch(hass: HomeAssistant):
+    """Reconfiguration with a different account aborts with unique_id_mismatch."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"{EMAIL}:APPL1",
+        data={
+            CONF_EMAIL: EMAIL,
+            CONF_PASSWORD: PASSWORD,
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        version=2,
+    )
+    entry.add_to_hass(hass)
+
+    patcher, _, _ = _patch_client(appliances=ONE_APPLIANCE)
+    with patcher:
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                CONF_EMAIL: "different@example.com",
+                CONF_PASSWORD: PASSWORD,
+                CONF_REGION: REGION_US,
+                CONF_OPERATION_MODE: OPERATION_MODE_HA_PRIMARY,
+            },
+        )
+
+    assert result["type"] == data_entry_flow.FlowResultType.ABORT
+    assert result["reason"] == "unique_id_mismatch"

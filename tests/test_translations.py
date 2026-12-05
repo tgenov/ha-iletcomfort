@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -112,19 +113,25 @@ def test_keys_used_in_code_have_text() -> None:
         assert step in en["config"]["step"] or step in en["options"]["step"], step
     for selector in set(re.findall(r'translation_key="(\w+)"', flow)):
         assert selector in en["selector"], selector
-    for issue in set(re.findall(r'translation_key="(\w+)"', coordinator)):
+    for issue in set(re.findall(r'ir\.async_create_issue\([^)]*translation_key="(\w+)"', coordinator, flags=re.S)):
         assert issue in en["issues"], issue
     for reason in set(re.findall(r'async_abort\(\s*reason="(\w+)"', flow)):
         assert reason in en["config"]["abort"], reason
     if "_abort_if_unique_id_configured" in flow:
         assert "already_configured" in en["config"]["abort"]
+    if "_abort_if_unique_id_mismatch" in flow:
+        assert "unique_id_mismatch" in en["config"]["abort"]
+    if "async_step_reauth" in flow:
+        assert "reauth_successful" in en["config"]["abort"]
+    if "async_step_reconfigure" in flow:
+        assert "reconfigure_successful" in en["config"]["abort"]
     if "async_set_unique_id" in flow:
         # Older HA raises this implicitly under the integration's domain.
         assert "already_in_progress" in en["config"]["abort"]
 
 
 def test_energy_history_keys_have_text() -> None:
-    """Repair issues, service refusals and the service of the energy sync (#278)."""
+    """Repair issues, exception keys and services have matching translation text."""
     en = _load(EN)
     sync = (PACKAGE / "energy_sync.py").read_text(encoding="utf-8")
 
@@ -132,11 +139,46 @@ def test_energy_history_keys_have_text() -> None:
         match = re.search(rf'^{name}: Final = "(\w+)"', sync, flags=re.M)
         assert match, name
         assert match.group(1) in en["issues"], name
-    refusals = set(re.findall(r'_refuse\("(\w+)"\)', sync))
-    refusals |= set(re.findall(r'translation_key="(\w+)"', sync))
-    assert refusals, "no translated refusals found in energy_sync.py"
-    assert refusals <= set(en["exceptions"]), sorted(refusals - set(en["exceptions"]))
-    assert set(en["exceptions"]) <= refusals, sorted(set(en["exceptions"]) - refusals)
+
+    all_exception_keys = set(re.findall(r'_refuse\("(\w+)"\)', sync))
+    translated_exc_names = {
+        "HomeAssistantError",
+        "ServiceValidationError",
+        "ConfigEntryAuthFailed",
+        "ConfigEntryNotReady",
+    }
+    untranslated: list[str] = []
+    for path in sorted(PACKAGE.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Raise) or not isinstance(node.exc, ast.Call):
+                continue
+            func = node.exc.func
+            name = func.id if isinstance(func, ast.Name) else None
+            if name not in translated_exc_names:
+                continue
+            kw = {k.arg: k.value for k in node.exc.keywords if k.arg is not None}
+            key_node = kw.get("translation_key")
+            domain_node = kw.get("translation_domain")
+            if (
+                domain_node is None
+                or not isinstance(key_node, ast.Constant)
+                or not isinstance(key_node.value, str)
+            ):
+                untranslated.append(f"{path.name}:{node.lineno} ({name})")
+            else:
+                all_exception_keys.add(key_node.value)
+    assert not untranslated, (
+        "All user-facing HA exceptions must set translation_domain and translation_key:\n"
+        + "\n".join(untranslated)
+    )
+    assert all_exception_keys, "no translated exceptions found"
+    assert all_exception_keys <= set(en["exceptions"]), sorted(
+        all_exception_keys - set(en["exceptions"])
+    )
+    assert set(en["exceptions"]) <= all_exception_keys, sorted(
+        set(en["exceptions"]) - all_exception_keys
+    )
 
     import yaml
 
@@ -145,3 +187,74 @@ def test_energy_history_keys_have_text() -> None:
         assert service in en["services"], service
         fields = set((spec or {}).get("fields", {}))
         assert set(en["services"][service]["fields"]) == fields
+
+
+def test_all_entities_use_translation_keys_and_have_text() -> None:
+    """Every entity platform uses translation_key (no hardcoded _attr_name) with matching text."""
+    en = _load(EN)
+    entity_platforms = (
+        "binary_sensor",
+        "climate",
+        "number",
+        "select",
+        "sensor",
+        "switch",
+        "water_heater",
+    )
+    hardcoded_names: list[str] = []
+    for platform in entity_platforms:
+        path = PACKAGE / f"{platform}.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "_attr_name":
+                        hardcoded_names.append(f"{platform}.py:{node.lineno}")
+                    elif isinstance(target, ast.Attribute) and target.attr == "_attr_name":
+                        hardcoded_names.append(f"{platform}.py:{node.lineno}")
+            elif isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if kw.arg == "name" and isinstance(kw.value, ast.Constant):
+                        hardcoded_names.append(f"{platform}.py:{node.lineno}")
+
+        # Verify every literal translation_key in the platform exists in translations/en.json.
+        platform_keys = set(en.get("entity", {}).get(platform, {}))
+        assert platform_keys, f"no entity translations for {platform}"
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if (
+                        isinstance(target, ast.Name)
+                        and target.id == "_attr_translation_key"
+                        and isinstance(node.value, ast.Constant)
+                        and isinstance(node.value.value, str)
+                    ):
+                        assert node.value.value in platform_keys, (
+                            f"{platform}.py: missing translation key {node.value.value!r}"
+                        )
+            elif isinstance(node, ast.Call):
+                func_name = node.func.id if isinstance(node.func, ast.Name) else None
+                if func_name in {
+                    "HomeAssistantError",
+                    "ServiceValidationError",
+                    "ConfigEntryAuthFailed",
+                    "ConfigEntryNotReady",
+                }:
+                    continue
+                for kw in node.keywords:
+                    if (
+                        kw.arg == "translation_key"
+                        and isinstance(kw.value, ast.Constant)
+                        and isinstance(kw.value.value, str)
+                    ):
+                        assert kw.value.value in platform_keys, (
+                            f"{platform}.py: missing translation key {kw.value.value!r}"
+                        )
+        for key, entry in en["entity"][platform].items():
+            assert isinstance(entry.get("name"), str) and entry["name"], (
+                f"entity.{platform}.{key} missing non-empty name"
+            )
+    assert not hardcoded_names, (
+        "Entities must use translation_key instead of hardcoded _attr_name/name:\n"
+        + "\n".join(hardcoded_names)
+    )

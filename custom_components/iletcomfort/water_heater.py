@@ -7,8 +7,8 @@ from typing import Any
 from homeassistant.components.water_heater import (
     STATE_HEAT_PUMP,
     WaterHeaterEntity,
-    WaterHeaterEntityFeature,
 )
+from homeassistant.components.water_heater.const import WaterHeaterEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, STATE_OFF, UnitOfTemperature
 from homeassistant.core import HomeAssistant
@@ -21,6 +21,8 @@ from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
 from .entity import async_add_supported, build_device_info, target_command
 from .protocols import HeatPumpState
+
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
@@ -48,7 +50,7 @@ class ILetComfortDhw(CoordinatorEntity[ILetComfortCoordinator], WaterHeaterEntit
     """
 
     _attr_has_entity_name = True
-    _attr_name = "Hot Water"
+    _attr_translation_key = "dhw"
     # Native names for HA 2026.11+, old names for older HA (#219). Keep each
     # pair in this class: HA 2026.11 warns about a class that has the old name
     # without the native name. Remove the old names when the minimum HA
@@ -139,7 +141,12 @@ class ILetComfortDhw(CoordinatorEntity[ILetComfortCoordinator], WaterHeaterEntit
 
     async def async_set_operation_mode(self, operation_mode: str) -> None:
         if operation_mode not in self._attr_operation_list:
-            raise HomeAssistantError(f"Unsupported operation mode {operation_mode}")
+            raise HomeAssistantError(
+                f"Unsupported operation mode {operation_mode}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_operation_mode",
+                translation_placeholders={"mode": operation_mode},
+            )
         await self.coordinator.async_send_command(
             SetDhwPowerCommand(on=operation_mode == STATE_HEAT_PUMP)
         )

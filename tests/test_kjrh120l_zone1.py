@@ -147,7 +147,7 @@ def test_zone1_number_keeps_previous_unique_id_and_name():
     entity = ILetComfortKjrh120lZone1Setpoint(_coordinator(KJRH120L_SNAPSHOT_A))
 
     assert entity.unique_id == "APPL1_kjrh120l_zone1_setpoint"
-    assert entity.name == "Zone 1 Target"
+    assert entity.translation_key == "kjrh120l_zone1_setpoint"
 
 
 # --- Mode select --------------------------------------------------------------
@@ -223,7 +223,7 @@ def test_mode_select_keeps_previous_unique_id_and_name():
     entity = ILetComfortKjrh120lModeSelect(_coordinator(KJRH120L_SNAPSHOT_A))
 
     assert entity.unique_id == "APPL1_kjrh120l_mode"
-    assert entity.name == "Mode"
+    assert entity.translation_key == "kjrh120l_mode"
 
 
 # --- Zone 1 power switch -------------------------------------------------------
@@ -251,7 +251,7 @@ def test_zone1_power_switch_keeps_previous_unique_id_and_name():
     entity = ILetComfortKjrh120lZone1PowerSwitch(_coordinator(KJRH120L_SNAPSHOT_A))
 
     assert entity.unique_id == "APPL1_kjrh120l_zone1_power"
-    assert entity.name == "Zone 1 Power"
+    assert entity.translation_key == "kjrh120l_zone1_power"
 
 
 # --- DHW power switch ---------------------------------------------------------
@@ -286,7 +286,7 @@ def test_dhw_power_switch_unique_id_and_name():
     entity = ILetComfortKjrh120lDhwPowerSwitch(_coordinator(KJRH120L_SNAPSHOT_A))
 
     assert entity.unique_id == "APPL1_kjrh120l_dhw_power"
-    assert entity.name == "DHW Power"
+    assert entity.translation_key == "kjrh120l_dhw_power"
 
 
 def test_client_kjrh120l_dhw_power_commands():

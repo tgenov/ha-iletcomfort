@@ -494,3 +494,91 @@ def test_wire_builder_allowlist_has_no_stale_entry() -> None:
     for name, allowed in WIRE_BUILDER_ALLOWLIST.items():
         used = _wire_builder_refs(_parse(PACKAGE_ROOT / name))
         assert allowed <= used, f"{name}: stale entries {sorted(allowed - used)}"
+
+
+def test_no_raw_aiohttp_client_session_instantiation() -> None:
+    """Integration code must never instantiate standalone aiohttp.ClientSession()."""
+    violations: list[str] = []
+    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+        tree = _parse(path)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Name) and func.id == "ClientSession":
+                violations.append(
+                    f"{path.relative_to(PACKAGE_ROOT)}:{node.lineno} calls ClientSession()"
+                )
+            elif (
+                isinstance(func, ast.Attribute)
+                and func.attr == "ClientSession"
+            ):
+                violations.append(
+                    f"{path.relative_to(PACKAGE_ROOT)}:{node.lineno} calls .{func.attr}()"
+                )
+    assert not violations, (
+        "Inject aiohttp.ClientSession via async_get_clientsession(hass) instead of "
+        "instantiating ClientSession() directly:\n" + "\n".join(violations)
+    )
+
+
+def test_entity_platforms_define_parallel_updates() -> None:
+    """Every Home Assistant entity platform module must explicitly define PARALLEL_UPDATES."""
+    missing: list[str] = []
+    for path in ENTITY_PLATFORM_FILES:
+        tree = _parse(path)
+        found = False
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "PARALLEL_UPDATES":
+                        if (
+                            isinstance(node.value, ast.Constant)
+                            and isinstance(node.value.value, int)
+                            and not isinstance(node.value.value, bool)
+                        ):
+                            found = True
+            elif (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id == "PARALLEL_UPDATES"
+                and isinstance(node.value, ast.Constant)
+                and isinstance(node.value.value, int)
+                and not isinstance(node.value.value, bool)
+            ):
+                found = True
+        if not found:
+            missing.append(path.name)
+    assert not missing, (
+        "Entity platform modules must define integer PARALLEL_UPDATES:\n"
+        + "\n".join(missing)
+    )
+
+
+def test_protocols_have_no_ha_or_io_imports() -> None:
+    """protocols/ must remain 100% sans-I/O with zero HA, HTTP, MQTT, or OS/network imports."""
+    forbidden = {
+        "homeassistant",
+        "aiohttp",
+        "requests",
+        "paho",
+        "socket",
+        "ssl",
+        "urllib",
+        "http",
+        "pathlib",
+        "os",
+        "subprocess",
+        "tempfile",
+        "shutil",
+        "io",
+    }
+    violations: list[str] = []
+    for path in sorted(PROTOCOLS_DIR.glob("*.py")):
+        modules, _ = _imported_roots_and_names(_parse(path))
+        bad = sorted(modules & forbidden)
+        if bad:
+            violations.append(f"protocols/{path.name}: imports {bad}")
+    assert not violations, (
+        "protocols/ must remain 100% pure sans-I/O:\n" + "\n".join(violations)
+    )

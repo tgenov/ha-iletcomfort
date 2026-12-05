@@ -24,7 +24,7 @@ Nothing here imports Home Assistant.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -185,6 +185,26 @@ def run_write_plan(
     return {"sent": command, "response": response_hex}
 
 
+async def async_run_write_plan(
+    plan: WritePlan,
+    send: Callable[[str], Awaitable[str]],
+    *,
+    read: Callable[[str], Awaitable[str]] | None = None,
+) -> dict[str, Any]:
+    """Async counterpart to :func:`run_write_plan` for native ``aiohttp`` transport."""
+    fresh_body: bytes | None = None
+    if plan.fresh_read is not None:
+        query = read if read is not None else send
+        fresh_body = read_fresh_body(
+            plan.fresh_read, await query(plan.fresh_read.command)
+        )
+    command = plan.resolve(fresh_body)
+    response_hex = await send(command)
+    if plan.verify is not None:
+        plan.verify(command, response_hex)
+    return {"sent": command, "response": response_hex}
+
+
 __all__ = [
     "C3_CONTROL_DISABLED",
     "KJRH120L_ONLY_ZONE1",
@@ -193,6 +213,7 @@ __all__ = [
     "WriteContext",
     "WritePlan",
     "WriteRefused",
+    "async_run_write_plan",
     "read_fresh_body",
     "run_write_plan",
 ]
