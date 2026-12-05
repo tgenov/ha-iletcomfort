@@ -46,8 +46,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..api import MODE_COOL, ITSSensors, ITSStatus
-from ..c3_basic import C3BasicStatus
-from ..c3_frame import build_c3_frame, build_c3_query, extract_c3_body, parse_hex_response
+from ..c3_frame import build_c3_frame
 from ..cloud import ApiError
 from ..commands import (
     HeatPumpCommand,
@@ -57,14 +56,19 @@ from ..commands import (
     SetZonePowerCommand,
     SetZoneTargetCommand,
 )
-from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .adapter import BaseProtocolAdapter
+from .codecs import (
+    build_page_query,
+    page_reply_matches,
+    parse_addressed_reply,
+    verify_addressed_write,
+)
+from .probes import OverlayContext
 from .profile import ModelProfile
-from .push_energy import PushEnergyRules
 from .read import ReadPlan
 from .views import (
     HEAT_OFF_MODES,
     HVAC_COOL,
-    NO_ZONE2_VIEW,
     ClimateView,
     EntityCapabilities,
     ViewContext,
@@ -211,8 +215,7 @@ def kjrh120l2_status(status: ITSStatus | None) -> Kjrh120l2Status:
 
 def build_kjrh120l2_page_query(page: int) -> str:
     """Return the read-only page query frame for ``page``."""
-    body = bytes([0x00, (page >> 8) & 0xFF, page & 0xFF, *KJRH120L2_QUERY_TAIL])
-    return build_c3_frame(0x03, body)
+    return build_page_query(page, KJRH120L2_QUERY_TAIL)
 
 
 def build_kjrh120l2_page_write(page: int, field: int, value: bytes) -> str:
@@ -257,45 +260,30 @@ def build_kjrh120l2_zone1_target_write(temperature: float) -> str:
 
 def verify_kjrh120l2_write(command_hex: str, response_hex: str) -> None:
     """Raise ``ApiError`` when the device echoed a write or returned no page 0x2010 reply."""
-    try:
-        raw_reply = parse_hex_response(response_hex)
-    except ValueError as err:
-        raise ApiError(f"The KJRH-120L2 write returned invalid hex: {err}") from err
-    if bytes(raw_reply) == bytes.fromhex(command_hex):
-        raise ApiError("The KJRH-120L2 rejected the write (command echoed back)")
-    try:
-        _body_type, body = extract_c3_body(raw_reply)
-    except ValueError as err:
-        raise ApiError(f"The KJRH-120L2 write returned an invalid reply: {err}") from err
-    if not kjrh120l2_page_matches(body, KJRH120L2_PAGE_CONFIG):
-        raise ApiError(
-            "The KJRH-120L2 write did not return an updated page 0x2010 reply"
-        )
+    verify_addressed_write(
+        command_hex,
+        response_hex,
+        KJRH120L2_PAGE_CONFIG,
+        kjrh120l2_page_matches,
+        dialect_name="KJRH-120L2",
+        expected_desc="page 0x2010",
+    )
 
 
 def kjrh120l2_page_matches(body: bytes | bytearray, page: int) -> bool:
     """Return whether ``body`` is a real reply for ``page`` (not an echo)."""
-    return (
-        len(body) >= KJRH120L2_MIN_PAGE_LEN
-        and body[0] == 0x00
-        and body[1] == (page >> 8) & 0xFF
-        and body[2] == page & 0xFF
-    )
+    return page_reply_matches(body, page, min_len=KJRH120L2_MIN_PAGE_LEN)
 
 
 def parse_kjrh120l2_page_reply(response_hex: str, page: int) -> bytes:
     """Parse one page reply; raise ``ApiError`` for an echo or another page."""
-    _body_type, body = extract_c3_body(parse_hex_response(response_hex))
-    if not kjrh120l2_page_matches(body, page):
-        # Never put the reply itself in the text: this message reaches the
-        # HA log and the setup-retry reason, and a page may hold the unit
-        # serial (KJR-86T3 table 1000 does, #130; #320).
-        raise ApiError(
-            f"Page 0x{page:04X} query returned no device data; device may be "
-            f"offline or unsupported ({len(body)} body bytes, "
-            f"starting {bytes(body[:3]).hex(',') or 'empty'})"
-        )
-    return bytes(body)
+    return parse_addressed_reply(
+        response_hex,
+        page,
+        kjrh120l2_page_matches,
+        kind="Page",
+        format_address=lambda p: f"0x{p:04X}",
+    )
 
 
 def parse_optional_kjrh120l2_page_reply(
@@ -596,7 +584,7 @@ def plan_kjrh120l2_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePl
     raise WriteRefused(KJRH120L2_UNSUPPORTED_WRITE)
 
 
-class Kjrh120l2Adapter:
+class Kjrh120l2Adapter(BaseProtocolAdapter):
     """Dialect adapter for the KJRH-120L2 page controller (#272)."""
 
     profile = ModelProfile.KJRH120L2
@@ -605,18 +593,8 @@ class Kjrh120l2Adapter:
     # The controller does not use the 0x01 layout, so a pushed 0x01 frame
     # cannot be decoded; the polled page state stays.
     accepts_status_push = False
-    push_energy: PushEnergyRules | None = None
-    offers_c3_basic_control = False
-    supports_primary_push = False
-    probe_catalogue: tuple[OptionalProbe, ...] = ()
-    dhw_default_target_range: tuple[float, float] | None = None
-    latches_zone1_capability = False
-    legacy_silent_flag = True
     # Each poll reads page 0x2F10 (EXV, flow, DC bus) and 0x2F12 (thermal energy).
     polls_extended_telemetry = True
-
-    def build_query(self, subtype: int) -> str:
-        return build_c3_query(subtype)
 
     def plan_status_read(self) -> ReadPlan[ITSStatus]:
         return ReadPlan(
@@ -653,24 +631,6 @@ class Kjrh120l2Adapter:
     def describe_variant(self, status: ITSStatus | None) -> str:
         return "kjrh120l2"
 
-    def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
-        return None
-
-    def observed_zone1(self, status: ITSStatus) -> bool:
-        return False
-
-    def optional_probes(
-        self,
-        status: ITSStatus,
-        raw_frames: Mapping[int, bytes],
-        *,
-        zone1_latched: bool,
-    ) -> tuple[OptionalProbe, ...]:
-        return ()
-
-    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
-        return ()
-
     def apply_overlays(
         self,
         status: ITSStatus,
@@ -683,15 +643,6 @@ class Kjrh120l2Adapter:
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return apply_kjrh120l2_telemetry(status, sensors), sensors
 
-
-    def counter_source_candidate(
-        self, probe_outcomes: Mapping[int, ProbeOutcome]
-    ) -> CounterSource | None:
-        return None
-
-    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
-        return False
-
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         if sensors is None:
             return None
@@ -702,16 +653,6 @@ class Kjrh120l2Adapter:
     ) -> tuple[float, float]:
         return kjrh120l2_temp_bounds(status, set_mode)
 
-    def is_kjrh120l_dual(self, status: ITSStatus | None, zone1_latched: bool) -> bool:
-        return False
-
-    def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
-        return None
-
-    def dhw_target_temp(self, status: ITSStatus) -> float | None:
-        # No DHW on the captured unit (page 0x2010 [30] = 0, DHW target unused).
-        return None
-
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext
     ) -> EntityCapabilities:
@@ -720,11 +661,6 @@ class Kjrh120l2Adapter:
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return kjrh120l2_climate_view(status)
-
-    def zone2_climate_view(
-        self, status: ITSStatus | None, ctx: ViewContext
-    ) -> ClimateView:
-        return NO_ZONE2_VIEW
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
         return plan_kjrh120l2_write(command, ctx)

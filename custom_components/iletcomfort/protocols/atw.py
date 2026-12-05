@@ -62,11 +62,12 @@ from ..commands import (
     SetZoneRunModeCommand,
     SetZoneTargetCommand,
 )
+from .adapter import BaseProtocolAdapter
+from .codecs import decode_signed_i8, mask_tail_bytes
 from .kjrh120l import zone1_run_mode_setpoint
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .push_energy import PushEnergyRules
-from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .standard import default_climate_temp_bounds
 from .views import (
     ATW_CONTROL_DISABLED,
@@ -430,9 +431,8 @@ def valid_energy_counter(value: int) -> bool:
 
 def _atw_unit_s8(raw_byte: int) -> float | None:
     """Decode a signed 8-bit °C byte from ATW subtype 0x10/0x04 (0x7F = absent)."""
-    if raw_byte == _ATW_UNIT_SENSOR_DISCONNECTED:
-        return None
-    return float(raw_byte - 256 if raw_byte > 127 else raw_byte)
+    val = decode_signed_i8(raw_byte, sentinel=_ATW_UNIT_SENSOR_DISCONNECTED)
+    return float(val) if val is not None else None
 
 
 def mask_atw_unit_params_serial(body: bytes | bytearray) -> bytes:
@@ -441,11 +441,7 @@ def mask_atw_unit_params_serial(body: bytes | bytearray) -> bytes:
     body[96:] holds string blocks with the unit serial. No decoded field is
     there. A body of 96 bytes or fewer is returned unchanged.
     """
-    masked = bytearray(body)
-    start = ATW_UNIT_PARAMS_MASK_START
-    if len(masked) > start:
-        masked[start:] = bytes(len(masked) - start)
-    return bytes(masked)
+    return mask_tail_bytes(body, ATW_UNIT_PARAMS_MASK_START)
 
 
 def apply_atw_unit_params(
@@ -1406,32 +1402,19 @@ def plan_atw_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
     raise WriteRefused(f"Unsupported command intent: {command!r}")
 
 
-class AtwAdapter:
+class AtwAdapter(BaseProtocolAdapter):
     """Dialect adapter for 171H120F air-to-water heat pumps."""
 
     profile = ModelProfile.ATW
     # 171H120F sends no periodic 0x01 status, only sporadic 0x04 change
     # notifications (#129), so availability follows the MQTT link alone.
     periodic_status_push = False
-    accepts_status_push = True
     push_energy: PushEnergyRules | None = ATW_PUSH_ENERGY
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True
     supports_primary_push = True
     probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
     dhw_default_target_range: tuple[float, float] | None = ATW_DHW_FALLBACK_RANGE
-    latches_zone1_capability = False
-    legacy_silent_flag = True
-    polls_extended_telemetry = False
-
-    def build_query(self, subtype: int) -> str:
-        return build_c3_query(subtype)
-
-    def plan_status_read(self) -> ReadPlan[ITSStatus]:
-        return c3_status_read_plan(self)
-
-    def plan_sensors_read(self) -> ReadPlan[ITSSensors]:
-        return c3_sensors_read_plan(self)
 
     def decode_status(self, status: ITSStatus) -> ITSStatus:
         return decode_atw_status(status.raw_body)
@@ -1453,9 +1436,6 @@ class AtwAdapter:
 
     def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
         return atw_sensors_are_placeholder(raw_0x02)
-
-    def observed_zone1(self, status: ITSStatus) -> bool:
-        return False
 
     def optional_probes(
         self,
@@ -1527,11 +1507,6 @@ class AtwAdapter:
         self, status: ITSStatus | None, ctx: ViewContext
     ) -> ClimateView:
         return atw_zone2_climate_view(status, ctx)
-
-    def is_kjrh120l_dual(
-        self, status: ITSStatus | None, zone1_latched: bool
-    ) -> bool:
-        return False
 
     def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
         return status.c3_basic if status is not None else None

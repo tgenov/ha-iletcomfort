@@ -3,35 +3,22 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
 from typing import Any
 
 from ..api import (
-    MODE_HEAT,
     MODE_OFF,
     TEMP_RANGES,
     ApiError,
     ITSSensors,
     ITSStatus,
 )
-from ..c3_basic import C3BasicStatus
 from ..c3_frame import DEVICE_TYPE_C3, TEMP_OFFSET, build_c3_query
 from ..commands import (
     HeatPumpCommand,
-    SetBoostCommand,
-    SetDhwPowerCommand,
-    SetDhwTargetCommand,
-    SetHvacModeCommand,
-    SetPowerCommand,
-    SetSilentModeCommand,
-    SetTargetTemperatureCommand,
 )
-from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .adapter import BaseProtocolAdapter
 from .profile import ModelProfile
-from .push_energy import PushEnergyRules
-from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .standard import (
-    LEGACY_HVAC_TO_SET_MODE,
     decode_c3_51byte_sensors,
     decode_c3_51byte_status,
     default_climate_temp_bounds,
@@ -40,7 +27,6 @@ from .standard import (
 )
 from .views import (
     LEGACY_BOOST_MUTE,
-    NO_ZONE2_VIEW,
     ClimateView,
     EntityCapabilities,
     ViewContext,
@@ -240,7 +226,7 @@ def _drop_null_filled_water_block(sensors: ITSSensors) -> ITSSensors:
     )
 
 
-class AquapuraAdapter:
+class AquapuraAdapter(BaseProtocolAdapter):
     """Dialect adapter for AQS Energie AQUAPURA split HPWH units.
 
     Standard status/sensor decode, except the tank temperature reads
@@ -255,25 +241,6 @@ class AquapuraAdapter:
     """
 
     profile = ModelProfile.AQUAPURA
-    periodic_status_push = True
-    accepts_status_push = True
-    push_energy: PushEnergyRules | None = None
-    offers_c3_basic_control = False
-    supports_primary_push = False
-    probe_catalogue: tuple[OptionalProbe, ...] = ()
-    dhw_default_target_range: tuple[float, float] | None = None
-    latches_zone1_capability = False
-    legacy_silent_flag = True
-    polls_extended_telemetry = False
-
-    def build_query(self, subtype: int) -> str:
-        return build_c3_query(subtype)
-
-    def plan_status_read(self) -> ReadPlan[ITSStatus]:
-        return c3_status_read_plan(self)
-
-    def plan_sensors_read(self) -> ReadPlan[ITSSensors]:
-        return c3_sensors_read_plan(self)
 
     def decode_status(self, status: ITSStatus) -> ITSStatus:
         body = status.raw_body
@@ -304,45 +271,6 @@ class AquapuraAdapter:
             )
         return sensors
 
-    def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
-        return None
-
-    def optional_probes(
-        self,
-        status: ITSStatus,
-        raw_frames: Mapping[int, bytes],
-        *,
-        zone1_latched: bool,
-    ) -> tuple[OptionalProbe, ...]:
-        return ()
-
-    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
-        return ()
-
-    def apply_overlays(
-        self,
-        status: ITSStatus,
-        sensors: ITSSensors | None,
-        raw_frames: Mapping[int, bytes],
-        *,
-        retained_subtypes: bool,
-        energy_notify: bytes | None,
-        context: OverlayContext | None = None,
-    ) -> tuple[ITSStatus, ITSSensors | None]:
-        return status, sensors
-
-
-    def counter_source_candidate(
-        self, probe_outcomes: Mapping[int, ProbeOutcome]
-    ) -> CounterSource | None:
-        return None
-
-    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
-        return False
-
-    def observed_zone1(self, status: ITSStatus) -> bool:
-        return False
-
     def describe_variant(self, status: ITSStatus | None) -> str:
         return "aquapura"
 
@@ -364,17 +292,6 @@ class AquapuraAdapter:
                 return live
         return default_climate_temp_bounds(set_mode)
 
-    def is_kjrh120l_dual(
-        self, status: ITSStatus | None, zone1_latched: bool
-    ) -> bool:
-        return False
-
-    def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
-        return None
-
-    def dhw_target_temp(self, status: ITSStatus) -> float | None:
-        return None
-
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext
     ) -> EntityCapabilities:
@@ -385,29 +302,12 @@ class AquapuraAdapter:
             status, lambda set_mode: self.climate_temp_bounds(status, set_mode)
         )
 
-    def zone2_climate_view(
-        self, status: ITSStatus | None, ctx: ViewContext
-    ) -> ClimateView:
-        return NO_ZONE2_VIEW
-
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
-        if isinstance(command, SetPowerCommand):
-            if command.on:
-                return _aquapura_plan(ctx, power_on=True)
-            return _aquapura_plan(ctx, mode=MODE_OFF)
-        if isinstance(command, SetHvacModeCommand):
-            return _aquapura_plan(ctx, mode=LEGACY_HVAC_TO_SET_MODE[command.mode])
-        if isinstance(command, SetTargetTemperatureCommand):
-            temp = self.climate_view(ctx.status, ViewContext()).clamp(
-                command.temperature
-            )
-            return _aquapura_plan(ctx, temperature=int(temp))
-        if isinstance(command, SetBoostCommand):
-            return _aquapura_plan(ctx, boost=command.enabled)
-        if isinstance(command, SetSilentModeCommand) and command.level is not None:
-            return _aquapura_plan(ctx, mute=command.level)
-        if isinstance(command, SetDhwPowerCommand):
-            return _aquapura_plan(ctx, mode=MODE_HEAT if command.on else MODE_OFF)
-        if isinstance(command, SetDhwTargetCommand):
-            return _aquapura_plan(ctx, temperature=int(command.temperature))
-        return plan_legacy_its_write(command, ctx)
+        return plan_legacy_its_write(
+            command,
+            ctx,
+            build_plan=_aquapura_plan,
+            clamp_temp=lambda c, temp: self.climate_view(c.status, ViewContext()).clamp(
+                temp
+            ),
+        )
