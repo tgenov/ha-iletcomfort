@@ -178,6 +178,50 @@ def test_75_byte_frames_outside_schedule_shape_are_not_placeholders(
     assert atw_sensors_are_placeholder(body) is False, label
 
 
+# Exact 0x02 and 0x01 bodies from #419 (171H120F, all-idle 38-byte schedule
+# with slot 1 at 0x18 and slots 2-6 at 0x1e, enable mask 0x00).
+ISSUE419_38_BYTE_IDLE_SCHEDULE = _bytes(
+    "02,00,03,18,00,00,00,00," + ",".join([_IDLE_1E] * 5)
+)
+ISSUE419_STATUS = _bytes(
+    "01,0d,17,a0,03,03,1e,1e,32,30,37,19,19,05,37,19,19,05,3c,22,3c,14,2e,00,00"
+)
+
+
+def test_issue419_idle_38_byte_mixed_temp_schedule_is_placeholder() -> None:
+    """All-idle 38-byte schedule with two slot temps (#419) suppresses bogus temps and enables 0x10 probe."""
+    assert len(ISSUE419_38_BYTE_IDLE_SCHEDULE) == 38
+    assert atw_sensors_are_placeholder(ISSUE419_38_BYTE_IDLE_SCHEDULE) is True
+
+    adapter = get_adapter(ATW_SN8)
+    status = adapter.decode_status(decode_its_status(bytearray(ISSUE419_STATUS)))
+    out = adapter.decode_sensors(
+        decode_its_sensors(ISSUE419_38_BYTE_IDLE_SCHEDULE), status
+    )
+
+    for field in ("twin_temp", "twout_temp", "t2_temp", "t2b_temp", "t4_temp"):
+        assert getattr(out, field) is None, field
+    assert out.th_temp == 46.0  # Status-derived DHW tank temperature.
+    # Climate current_temperature must not fall back to the DHW tank temp.
+    assert adapter.climate_current_temperature(out) is None
+
+    probes = adapter.optional_probes(
+        status,
+        {0x01: ISSUE419_STATUS, 0x02: ISSUE419_38_BYTE_IDLE_SCHEDULE},
+        zone1_latched=False,
+    )
+    assert [p.subtype for p in probes] == [0x10, 0x0A, 0x05, 0x07]
+
+
+def test_75_byte_all_idle_mixed_temp_schedule_with_zero_masks_is_placeholder() -> None:
+    body = (
+        ISSUE419_38_BYTE_IDLE_SCHEDULE
+        + _bytes("00," + ",".join([_IDLE_1E] * 6))
+    )
+    assert len(body) == 75
+    assert atw_sensors_are_placeholder(body) is True
+
+
 def _corpus_0x02_frames() -> list[tuple[str, bytes, bool]]:
     frames = []
     for path in sorted(CORPUS_DIR.glob("*.json")):

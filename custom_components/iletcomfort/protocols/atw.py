@@ -385,7 +385,7 @@ def _atw_schedule_block_is_valid(raw_body: bytes, mask_offset: int) -> bool | No
 
 
 def _atw_sensors_match_active_schedule_shape(raw_body: bytes) -> bool:
-    """Match ATW 0x02 schedule frames with active 02/03/05 timer slots."""
+    """Match ATW 0x02 schedule frames (active 02/03/05 slots or all-idle with mask 0x00)."""
     blocks = _atw_active_schedule_block_offsets(raw_body)
     if blocks is None or raw_body[0] != 0x02:
         return False
@@ -395,7 +395,10 @@ def _atw_sensors_match_active_schedule_shape(raw_body: bytes) -> bool:
         if block_active is None:
             return False
         has_active_slot = has_active_slot or block_active
-    return has_active_slot
+    # All-idle blocks with mask 0x00 (e.g. #419: slot 1 at 0x18, slots 2-6 at
+    # 0x1e, all times 00:00-00:00) are valid disabled schedules; a non-zero
+    # enable mask with no active slot remains rejected.
+    return has_active_slot or all(raw_body[m] == 0x00 for m in blocks)
 
 
 def atw_sensors_are_placeholder(raw_body: bytes) -> bool:
