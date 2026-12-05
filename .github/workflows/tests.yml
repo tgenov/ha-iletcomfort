@@ -3,15 +3,17 @@ name: tests
 on:
   pull_request:
     branches: [main]
-  # Pushes to main run this through release-please.yml, so that a release
-  # is created only after these checks pass on the same commit.
-  workflow_call:
 
-# The checks only read the code, also when release-please.yml calls them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
+  # Job name is kept as `pytest` to match the required status check on `main`.
+  # Runs ruff, mypy, and pytest in one runner so uv sync happens once per PR.
   pytest:
     name: pytest
     runs-on: ubuntu-latest
@@ -26,6 +28,12 @@ jobs:
 
       - name: Sync locked dev dependencies
         run: uv sync --frozen
+
+      - name: Run ruff
+        run: uv run --no-sync ruff check .
+
+      - name: Run mypy
+        run: uv run --no-sync mypy custom_components/iletcomfort/
 
       - name: Run pytest
         run: uv run --no-sync pytest tests/ -v -n auto
