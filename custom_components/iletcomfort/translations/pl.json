@@ -1,0 +1,485 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pompa ciepła iLetComfort",
+        "description": "Wprowadź dane logowania do chmury iLetComfort / Dollin i wybierz region, w którym zarejestrowane jest Twoje konto.",
+        "data": {
+          "email": "Adres e-mail",
+          "password": "Hasło",
+          "region": "Region"
+        }
+      },
+      "device": {
+        "title": "Wybierz urządzenie",
+        "description": "Wybierz urządzenie do dodania. Uruchom integrację ponownie, aby dodać kolejne urządzenia z tego samego konta.",
+        "data": {
+          "appliance_code": "Urządzenie"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Ponowne uwierzytelnienie iLetComfort",
+        "description": "Twoje dane logowania do chmury iLetComfort / Dollin zostały odrzucone. Wprowadź zaktualizowane dane logowania i region.",
+        "data": {
+          "email": "Adres e-mail",
+          "password": "Hasło",
+          "region": "Region"
+        }
+      },
+      "reconfigure": {
+        "title": "Ponowna konfiguracja iLetComfort",
+        "description": "Zaktualizuj dane logowania do chmury iLetComfort / Dollin, region lub tryb pracy bez usuwania tego wpisu.",
+        "data": {
+          "email": "Adres e-mail",
+          "password": "Hasło",
+          "region": "Region",
+          "operation_mode": "Tryb pracy"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Nieprawidłowy adres e-mail lub hasło.",
+      "cannot_connect": "Nie można połączyć się z API chmury Dollin. Jeśli Twoje konto jest zarejestrowane w Europie, zmień Region na Europa. Szczegóły znajdziesz w dziennikach Home Assistant.",
+      "no_devices": "Logowanie powiodło się, ale na tym koncie nie znaleziono żadnych urządzeń.",
+      "device_not_found": "Logowanie powiodło się, ale skonfigurowanej pompy ciepła nie znaleziono na tym koncie.",
+      "unknown": "Wystąpił nieoczekiwany błąd."
+    },
+    "abort": {
+      "already_configured": "To urządzenie jest już skonfigurowane.",
+      "already_in_progress": "Konfiguracja tej pompy ciepła jest już w toku.",
+      "reauth_successful": "Ponowne uwierzytelnienie powiodło się.",
+      "reconfigure_successful": "Ponowna konfiguracja powiodła się.",
+      "unique_id_mismatch": "Konto nie pasuje do skonfigurowanego wpisu pompy ciepła."
+    }
+  },
+  "selector": {
+    "region": {
+      "options": {
+        "us": "Stany Zjednoczone",
+        "eu": "Europa"
+      }
+    },
+    "operation_mode": {
+      "options": {
+        "ha_primary": "HA jako główny klient (odpytywanie i sterowanie)",
+        "phone_app": "Pozostaw aplikację mobilną połączoną (tylko odczyt push)"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "compressor_running": {
+        "name": "Praca sprężarki"
+      },
+      "ibh_running": {
+        "name": "Praca IBH"
+      },
+      "error": {
+        "name": "Błąd"
+      },
+      "dhw_active": {
+        "name": "CWU aktywne"
+      },
+      "heating_active": {
+        "name": "Ogrzewanie aktywne"
+      }
+    },
+    "climate": {
+      "heat_pump": {
+        "name": "Pompa ciepła"
+      },
+      "zone2": {
+        "name": "Strefa 2"
+      }
+    },
+    "number": {
+      "kjrh120l_dhw_setpoint": {
+        "name": "Temperatura zadana CWU"
+      },
+      "kjrh120l_zone1_setpoint": {
+        "name": "Temperatura zadana strefy 1"
+      }
+    },
+    "select": {
+      "mute": {
+        "name": "Tryb cichy"
+      },
+      "kjrh120l_mode": {
+        "name": "Tryb"
+      },
+      "kjrh120l_silent_level": {
+        "name": "Poziom trybu cichego"
+      }
+    },
+    "sensor": {
+      "water_inlet": {
+        "name": "Temperatura wody na powrocie"
+      },
+      "water_outlet": {
+        "name": "Temperatura wody na zasilaniu"
+      },
+      "dhw_tank": {
+        "name": "Temperatura zasobnika CWU"
+      },
+      "outdoor_ambient": {
+        "name": "Temperatura zewnętrzna"
+      },
+      "condenser": {
+        "name": "Temperatura skraplacza"
+      },
+      "evaporator": {
+        "name": "Temperatura parownika"
+      },
+      "refrigerant": {
+        "name": "Temperatura czynnika chłodniczego"
+      },
+      "plate_hx": {
+        "name": "Temperatura płytowego wymiennika ciepła"
+      },
+      "compressor_freq": {
+        "name": "Częstotliwość sprężarki"
+      },
+      "total_energy": {
+        "name": "Całkowita energia"
+      },
+      "comp_run_hours": {
+        "name": "Godziny pracy sprężarki"
+      },
+      "pressure_high": {
+        "name": "Wysokie ciśnienie"
+      },
+      "pressure_low": {
+        "name": "Niskie ciśnienie"
+      },
+      "error_code": {
+        "name": "Kod błędu"
+      },
+      "odu_voltage": {
+        "name": "Napięcie ODU"
+      },
+      "odu_current": {
+        "name": "Prąd ODU"
+      },
+      "water_flow": {
+        "name": "Przepływ wody"
+      },
+      "dc_voltage": {
+        "name": "Napięcie szyny DC"
+      },
+      "dc_current": {
+        "name": "Prąd DC"
+      },
+      "exv_steps": {
+        "name": "Otwarcie zaworu rozprężnego"
+      },
+      "heat_pump_capacity": {
+        "name": "Wydajność pompy ciepła"
+      },
+      "instant_power": {
+        "name": "Moc chwilowa"
+      },
+      "instant_renew_power": {
+        "name": "Chwilowa moc odnawialna"
+      },
+      "instant_thermal_power": {
+        "name": "Chwilowa moc cieplna"
+      },
+      "suction_temp": {
+        "name": "Temperatura ssania sprężarki"
+      },
+      "buffer_tank_temp": {
+        "name": "Temperatura zbiornika buforowego"
+      },
+      "compressor_target_freq": {
+        "name": "Docelowa częstotliwość sprężarki"
+      },
+      "comp_run_time": {
+        "name": "Czas pracy sprężarki"
+      },
+      "fan_speed": {
+        "name": "Prędkość wentylatora"
+      },
+      "compressor_current": {
+        "name": "Prąd sprężarki"
+      },
+      "total_thermal_energy": {
+        "name": "Całkowita energia cieplna"
+      },
+      "last_status_update": {
+        "name": "Ostatnia aktualizacja stanu"
+      },
+      "last_energy_update": {
+        "name": "Ostatnia aktualizacja energii"
+      },
+      "energy_history_status": {
+        "name": "Stan historii energii",
+        "state": {
+          "idle": "Bezczynny",
+          "running": "Uruchomiony",
+          "backfilling": "Importowanie starszych dni",
+          "error": "Błąd",
+          "stopped": "Zatrzymany",
+          "not_running": "Nie uruchomiono"
+        },
+        "state_attributes": {
+          "last_backfill_day": {
+            "name": "Ostatni zaimportowany starszy dzień"
+          },
+          "skipped_days": {
+            "name": "Pominięte dni"
+          },
+          "last_error_kind": {
+            "name": "Typ ostatniego błędu"
+          },
+          "last_error_code": {
+            "name": "Kod ostatniego błędu"
+          },
+          "reason": {
+            "name": "Przyczyna"
+          },
+          "host": {
+            "name": "Host"
+          },
+          "schedule": {
+            "name": "Harmonogram",
+            "state": {
+              "hourly": "Co godzinę",
+              "setup_only": "Tylko podczas uruchamiania"
+            }
+          }
+        }
+      },
+      "energy_history_last_success": {
+        "name": "Ostatni udany import historii energii"
+      }
+    },
+    "switch": {
+      "boost": {
+        "name": "Boost"
+      },
+      "kjrh120l_zone1_power": {
+        "name": "Zasilanie strefy 1"
+      },
+      "kjrh120l_dhw_power": {
+        "name": "Zasilanie CWU"
+      },
+      "kjrh120l_zone1_curve": {
+        "name": "Krzywa grzewcza strefy 1"
+      },
+      "kjrh120l_fast_dhw": {
+        "name": "Szybkie CWU"
+      },
+      "kjrh120l_tbh": {
+        "name": "TBH"
+      },
+      "kjrh120l_silent": {
+        "name": "Tryb cichy"
+      },
+      "zone1_curve": {
+        "name": "Krzywa grzewcza"
+      },
+      "zone2_curve": {
+        "name": "Krzywa grzewcza strefy 2"
+      },
+      "fast_dhw": {
+        "name": "Szybkie CWU"
+      },
+      "silent_mode": {
+        "name": "Tryb cichy"
+      },
+      "eco_mode": {
+        "name": "Tryb ECO"
+      }
+    },
+    "water_heater": {
+      "dhw": {
+        "name": "Ciepła woda"
+      }
+    }
+  },
+  "issues": {
+    "push_start_failed": {
+      "title": "MQTT push nie działa; odpytywanie jest kontynuowane",
+      "description": "Home Assistant nie mógł uruchomić MQTT push dla urządzenia `{appliance_code}` albo nie udało się odnowić jego wygasłego certyfikatu push, dlatego wartości pochodzące wyłącznie z push (CWU aktywne, Ogrzewanie aktywne, Ostatnia aktualizacja energii, Praca IBH oraz — w jednostkach bez zapytania 0x10 — liczniki energii) nie aktualizują się. Odpytywanie jest kontynuowane, a pozostałe encje działają bez zmian. Home Assistant ponawia próbę najwyżej raz na godzinę. Plik diagnostyczny zawiera typ i kod błędu w polu `coordinator.push`. To powiadomienie zniknie automatycznie, gdy push znów zacznie działać lub gdy wyłączysz opcję „Odbieraj również MQTT push” w opcjach integracji."
+    },
+    "device_offline": {
+      "title": "Pompa ciepła wygląda na offline",
+      "description": "Home Assistant od kilku minut otrzymuje puste odpowiedzi z urządzenia `{appliance_code}`, dlatego encje wyświetlają ostatnie znane wartości. Zwykle oznacza to, że pompa ciepła utraciła połączenie z chmurą iLetComfort lub została wyłączona z zasilania. Sprawdź urządzenie w oficjalnej aplikacji mobilnej iLetComfort / BTRI — jeśli tam również widnieje jako offline, problem leży po stronie urządzenia lub chmury producenta, a nie Home Assistant. To powiadomienie zniknie automatycznie, gdy urządzenie znów zacznie odpowiadać."
+    },
+    "energy_signature_rejected": {
+      "title": "Usługa energii odrzuciła podpis żądania",
+      "description": "Usługa energii iLetComfort odrzuciła podpisane żądania importu historii energii (kod 3014). Możliwe przyczyny: producent zmienił sposób podpisywania lub zegar systemowy Home Assistant jest nieprawidłowy. Upewnij się, że zegar jest poprawnie ustawiony. Import pozostaje zatrzymany do ponownego uruchomienia Home Assistant lub przeładowania wpisu integracji. Pozostałe encje nie są dotknięte tym problemem. Zaktualizuj integrację, gdy pojawi się nowa wersja."
+    },
+    "energy_region_rejected": {
+      "title": "Usługa energii odrzuciła region konta",
+      "description": "Żaden serwer usługi energii w regionie Twojego konta nie zaakceptował tokenu konta (kod 3114016). Import historii energii pozostaje zatrzymany do ponownego uruchomienia Home Assistant lub przeładowania wpisu integracji. Pozostałe encje nie są dotknięte tym problemem. Upewnij się, że region ustawiony w integracji odpowiada regionowi Twojego konta iLetComfort."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcje iLetComfort",
+        "description": "Wybierz, który klient utrzymuje sesję konta w chmurze. Tryb podstawowy HA zachowuje dotychczasowe odpytywanie i sterowanie. Współpraca z aplikacją mobilną działa tylko do odczytu: po początkowym logowaniu w celu wygenerowania certyfikatu MQTT, HA zatrzymuje odpytywanie konta i blokuje polecenia sterujące, dzięki czemu oficjalna aplikacja może pozostać zalogowana. Jeśli MQTT się rozłączy, encje staną się niedostępne zamiast przejmować sesję telefonu.",
+        "data": {
+          "operation_mode": "Tryb pracy",
+          "c3_basic_control": "Włącz standardowe sterowanie Midea C3 (sn8 171H120F)",
+          "energy_history_import": "Importuj historię energii",
+          "ha_primary_push": "Odbieraj również MQTT push (tryb podstawowy HA, 171H120F)"
+        },
+        "data_description": {
+          "c3_basic_control": "Eksperymentalne. Zweryfikowane na Rotenso Aquami: włączanie/wyłączanie ogrzewania strefy 1 (oraz strefy 2 w jednostkach dwustrefowych) i nastawa temperatury wody lub pomieszczenia (co 0,5 °C, tylko w trybie ogrzewania), włączanie/wyłączanie ciepłej wody, temperatura zadana i Szybkie CWU, krzywa grzewcza, Tryb cichy (Wył. / Poziom 1 / Poziom 2) oraz Tryb ECO. Włącz tę opcję tylko wtedy, gdy wyświetlana temperatura zadana ('zone1_water_target' w trybie wody lub 'room_target' w trybie pomieszczenia) zgadza się z oficjalną aplikacją. Chłodzenie i zmiana trybu pracy nie są obsługiwane. Opcja nie ma wpływu w trybie tylko do odczytu z aplikacją mobilną.",
+          "ha_primary_push": "Tylko dla trybu podstawowego HA i pomp powietrze-woda o kodzie modelu 171H120F. HA nadal odpytuje urządzenie co minutę (temperatura zasobnika, nastawy, kod błędu), a dodatkowo nasłuchuje ramek MQTT push wysyłanych przez jednostkę przy zmianie wartości. Ramki te aktualizują Praca IBH, CWU aktywne, Ogrzewanie aktywne oraz Ostatnia aktualizacja energii. W jednostkach, które nie odpowiadają na zapytanie 0x10, dostarczają również Całkowita energia, Całkowita energia cieplna i temperaturę zewnętrzną (temperaturę zewnętrzną także wtedy, gdy ramka 0x10 jej nie zawiera). Jeśli połączenie MQTT nie działa przez ponad 60 sekund, niedostępne stają się tylko Praca IBH, CWU aktywne, Ogrzewanie aktywne i Ostatnia aktualizacja energii; liczniki energii i temperatura zewnętrzna zachowują ostatnią wartość, a odpytywanie trwa nadal. Jeśli HA i oficjalna aplikacja używają tego samego konta, aplikacja nadal utraci sesję przy kolejnym odpytaniu HA — użyj drugiego konta, aby tego uniknąć. Tryb aplikacji mobilnej zawsze korzysta z push i ignoruje tę opcję.",
+          "energy_history_import": "Importuj godzinową historię energii z aplikacji iLetComfort do statystyk długoterminowych Home Assistant (energia elektryczna i cieplna dla każdej kategorii). Pierwszy import pobiera jeden dzień historii co 2 sekundy, począwszy od pierwszego dnia dostępnego w chmurze. Następnie HA co godzinę ponownie odczytuje ostatnie 3 dni. W trybie aplikacji mobilnej import uruchamia się tylko raz, podczas startu HA lub ładowania integracji. Jeśli dwa wpisy dotyczą tej samej pompy ciepła, import wykonuje tylko pierwszy wpis z tą opcją. Wyłączenie opcji powoduje wyczyszczenie postępu importu: ponowne włączenie uruchomi pełny import od początku (zapisane godziny zostaną zastąpione, a nie zsumowane)."
+        }
+      }
+    }
+  },
+  "services": {
+    "import_energy_history": {
+      "name": "Importuj historię energii",
+      "description": "Ponownie importuje godzinową historię energii z podanego zakresu dat z chmury iLetComfort i zastępuje zapisane godziny. Import działa w tle — jeden dzień co 2 sekundy.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Pompa ciepła",
+          "description": "Wpis integracji iLetComfort, dla którego ma zostać wykonany import."
+        },
+        "start": {
+          "name": "Data początkowa",
+          "description": "Pierwszy dzień do zaimportowania (w strefie czasowej chmury producenta)."
+        },
+        "end": {
+          "name": "Data końcowa",
+          "description": "Ostatni dzień do zaimportowania. Musi być wcześniejszy niż dzisiaj."
+        }
+      }
+    },
+    "capture_probe": {
+      "name": "Przechwyć sondę diagnostyczną",
+      "description": "Uruchamia sondę diagnostyczną tylko do odczytu z użyciem aktywnej sesji chmury i dołącza wynik z zanonimizowanym numerem seryjnym do pliku diagnostycznego.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Pompa ciepła",
+          "description": "Wpis integracji iLetComfort do zbadania."
+        },
+        "mode": {
+          "name": "Tryb sondy",
+          "description": "snapshot zapisuje bieżący stan w slocie a lub b; pages odpytuje 0x2010/0x2F10/0x2F12/0x2F17; subtypes przegląda podtypy C3; energy_temp_profile pobiera wyłącznie godzinowe temperatury zewnętrzne (bez wartości energii)."
+        },
+        "slot": {
+          "name": "Slot migawki",
+          "description": "Slot a lub b dla sparowanych migawek przed/po lub praca/bezczynność (tylko w trybie snapshot)."
+        },
+        "label": {
+          "name": "Etykieta",
+          "description": "Opcjonalna krótka notatka opisująca stan urządzenia podczas przechwytywania (np. 'sprężarka pracuje')."
+        },
+        "day": {
+          "name": "Dzień początkowy",
+          "description": "Pierwszy dzień dla energy_temp_profile (YYYY-MM-DD)."
+        },
+        "days": {
+          "name": "Liczba dni",
+          "description": "Kolejne dni (1-14) dla energy_temp_profile."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "time_rule_unknown": {
+      "message": "Import historii energii nie jest jeszcze dostępny: strefa czasowa danych producenta nie została potwierdzona."
+    },
+    "entry_not_loaded": {
+      "message": "Wpis integracji iLetComfort nie jest załadowany."
+    },
+    "phone_app_mode": {
+      "message": "Import historii energii nie jest dostępny w trybie aplikacji mobilnej. W tym trybie Home Assistant używa konta tylko podczas uruchamiania."
+    },
+    "energy_history_disabled": {
+      "message": "Najpierw włącz opcję „Importuj historię energii” w opcjach integracji."
+    },
+    "energy_history_not_started": {
+      "message": "Import historii energii jeszcze się nie rozpoczął. Poczekaj, aż wpis integracji zostanie załadowany, i spróbuj ponownie."
+    },
+    "energy_history_stopped": {
+      "message": "Import historii energii został zatrzymany po błędzie usługi energii. Sprawdź zgłoszenie naprawy, a następnie uruchom ponownie Home Assistant lub przeładuj wpis integracji."
+    },
+    "invalid_range": {
+      "message": "Data początkowa musi być wcześniejsza lub równa dacie końcowej."
+    },
+    "end_not_before_today": {
+      "message": "Data końcowa musi być wcześniejsza niż dzisiaj. Synchronizacja godzinowa aktualizuje dzień dzisiejszy oraz 2 poprzednie dni."
+    },
+    "range_too_long": {
+      "message": "Zakres dat jest zbyt długi. W jednym wywołaniu można zaimportować maksymalnie 366 dni."
+    },
+    "before_start_date": {
+      "message": "Data początkowa przypada przed pierwszym dniem historii energii dostępnym w chmurze."
+    },
+    "start_date_failed": {
+      "message": "Nie udało się odczytać pierwszego dnia historii energii z chmury. Spróbuj ponownie później."
+    },
+    "duplicate_appliance": {
+      "message": "Inny wpis integracji iLetComfort dla tej samej pompy ciepła importuje jej historię energii. Użyj tamtego wpisu."
+    },
+    "reauth_failed": {
+      "message": "Ponowne uwierzytelnienie nie powiodło się: {error}"
+    },
+    "setup_connection_failed": {
+      "message": "Nie można połączyć się z chmurą iLetComfort: {error}"
+    },
+    "command_failed": {
+      "message": "Polecenie dla pompy ciepła nie powiodło się: {error}"
+    },
+    "write_not_allowed": {
+      "message": "{reason}"
+    },
+    "write_refused": {
+      "message": "{reason}"
+    },
+    "invalid_target_temperature": {
+      "message": "{reason}"
+    },
+    "read_only_entity": {
+      "message": "{reason}"
+    },
+    "unsupported_hvac_mode": {
+      "message": "Nieobsługiwany tryb HVAC: {mode}."
+    },
+    "temperature_change_refused": {
+      "message": "{reason}"
+    },
+    "unsupported_zone2_hvac_mode": {
+      "message": "Tryb {mode} nie jest obsługiwany; można ustawić wyłącznie Ogrzewanie lub Wyłączony."
+    },
+    "unsupported_operation_mode": {
+      "message": "Nieobsługiwany tryb pracy: {mode}."
+    },
+    "zone1_range_unavailable": {
+      "message": "Pompa ciepła nie zgłosiła prawidłowego zakresu dla strefy 1 w bieżącym trybie."
+    },
+    "zone1_target_not_whole_degree": {
+      "message": "Temperatura zadana strefy 1 musi być liczbą całkowitą stopni, otrzymano {value}."
+    },
+    "unsupported_run_mode": {
+      "message": "Nieobsługiwany tryb KJRH-120L: {option}."
+    },
+    "unsupported_silent_level": {
+      "message": "Nieobsługiwany poziom trybu cichego KJRH-120L: {option}."
+    },
+    "unsupported_c3_feature": {
+      "message": "Nieobsługiwana funkcja C3: {feature}."
+    },
+    "probe_no_state": {
+      "message": "Pompa ciepła nie zgłosiła jeszcze żadnego stanu; poczekaj na pierwsze odpytanie lub komunikat push."
+    },
+    "probe_serial_unavailable": {
+      "message": "Numer seryjny urządzenia nie jest jeszcze dostępny; poczekaj na zakończenie konfiguracji integracji."
+    },
+    "probe_phone_app_mode": {
+      "message": "Sondy diagnostyczne chmury nie są dostępne w trybie współpracy z aplikacją mobilną (aby nie przerwać sesji aplikacji). Użyj trybu 'snapshot', aby przechwycić bieżący stan z pamięci podręcznej lub push."
+    },
+    "probe_unsupported_mode": {
+      "message": "Nieobsługiwany tryb sondy: {mode}."
+    }
+  }
+}

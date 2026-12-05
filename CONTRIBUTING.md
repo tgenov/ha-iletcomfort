@@ -91,6 +91,32 @@ cp custom_components/iletcomfort/strings.json custom_components/iletcomfort/tran
 error, step, form field, selector option, abort reason, placeholder or Repair issue
 key that has no text.
 
+### Contributing community localizations
+
+Community translations live in `custom_components/iletcomfort/translations/<lang>.json`
+(using standard Home Assistant BCP-47 / ISO 639-1 codes such as `de.json`, `pl.json`,
+`fr.json`, `it.json`, `es.json`, `pt.json`, `nl.json`, `bg.json`).
+
+To add or update a language:
+
+1. Copy `custom_components/iletcomfort/translations/en.json` to `translations/<lang>.json`
+   (or edit the existing locale file).
+2. Translate the string values while keeping:
+   - all JSON keys unchanged,
+   - every `{placeholder}` (such as `{appliance_code}`, `{error}`, `{reason}`, `{mode}`, `{value}`, `{option}`, `{feature}`) exact and untranslated,
+   - technical identifiers (`iLetComfort`, `Dollin`, `MQTT`, `171H120F`, `KJRH-120L`, `0x10`, `coordinator.push`, `snapshot`, `pages`, `subtypes`, `energy_temp_profile`) recognizable,
+   - no `[%key:...%]` references (HA core tooling only).
+3. Partial translations are supported (Home Assistant falls back to `en.json` for omitted keys).
+4. Validate locally before opening a PR:
+
+```bash
+uv run pytest tests/test_translations.py
+```
+
+`tests/test_translations.py` automatically verifies every `translations/<lang>.json` file
+for valid JSON, non-empty strings, no stale/unknown keys, no `[%key:...%]` references, and
+exact `{placeholder}` parity with `en.json`.
+
 ## Mandatory Pre-PR Self-Review (Clean Context)
 
 Before opening or pushing a PR for review, **always perform a self-review of the full diff in a fresh, clean context** (for AI agents: invoke an independent read-only subagent with zero shared session bias; for humans: review the complete `git diff main...HEAD` from scratch).

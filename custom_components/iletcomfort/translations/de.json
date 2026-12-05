@@ -1,0 +1,485 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "iLetComfort-Wärmepumpe",
+        "description": "Geben Sie Ihre iLetComfort- / Dollin-Cloud-Zugangsdaten ein und wählen Sie die Region, in der Ihr Konto registriert ist.",
+        "data": {
+          "email": "E-Mail",
+          "password": "Passwort",
+          "region": "Region"
+        }
+      },
+      "device": {
+        "title": "Gerät auswählen",
+        "description": "Wählen Sie das Gerät aus, das hinzugefügt werden soll. Führen Sie die Integration erneut aus, um weitere Geräte desselben Kontos hinzuzufügen.",
+        "data": {
+          "appliance_code": "Gerät"
+        }
+      },
+      "reauth_confirm": {
+        "title": "iLetComfort erneut authentifizieren",
+        "description": "Ihre iLetComfort- / Dollin-Cloud-Zugangsdaten wurden abgelehnt. Geben Sie Ihre aktualisierten Zugangsdaten und Region ein.",
+        "data": {
+          "email": "E-Mail",
+          "password": "Passwort",
+          "region": "Region"
+        }
+      },
+      "reconfigure": {
+        "title": "iLetComfort neu konfigurieren",
+        "description": "Aktualisieren Sie Ihre iLetComfort- / Dollin-Cloud-Zugangsdaten, die Region oder den Betriebsmodus, ohne diesen Eintrag zu löschen.",
+        "data": {
+          "email": "E-Mail",
+          "password": "Passwort",
+          "region": "Region",
+          "operation_mode": "Betriebsmodus"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Ungültige E-Mail-Adresse oder ungültiges Passwort.",
+      "cannot_connect": "Verbindung zur Dollin-Cloud-API nicht möglich. Wenn Ihr Konto in Europa registriert ist, stellen Sie die Region auf Europa um. Weitere Details finden Sie in den Home-Assistant-Protokollen.",
+      "no_devices": "Anmeldung erfolgreich, aber für dieses Konto wurden keine Geräte gefunden.",
+      "device_not_found": "Anmeldung erfolgreich, aber die konfigurierte Wärmepumpe wurde in diesem Konto nicht gefunden.",
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten."
+    },
+    "abort": {
+      "already_configured": "Dieses Gerät ist bereits konfiguriert.",
+      "already_in_progress": "Die Einrichtung für diese Wärmepumpe läuft bereits.",
+      "reauth_successful": "Die erneute Authentifizierung war erfolgreich.",
+      "reconfigure_successful": "Die Neukonfiguration war erfolgreich.",
+      "unique_id_mismatch": "Das Konto stimmt nicht mit dem konfigurierten Wärmepumpen-Eintrag überein."
+    }
+  },
+  "selector": {
+    "region": {
+      "options": {
+        "us": "Vereinigte Staaten",
+        "eu": "Europa"
+      }
+    },
+    "operation_mode": {
+      "options": {
+        "ha_primary": "HA ist der primäre Client (Abfrage und Steuerung)",
+        "phone_app": "Smartphone-App verbunden lassen (nur lesender Push)"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "compressor_running": {
+        "name": "Verdichter läuft"
+      },
+      "ibh_running": {
+        "name": "IBH läuft"
+      },
+      "error": {
+        "name": "Fehler"
+      },
+      "dhw_active": {
+        "name": "Warmwasser aktiv"
+      },
+      "heating_active": {
+        "name": "Heizen aktiv"
+      }
+    },
+    "climate": {
+      "heat_pump": {
+        "name": "Wärmepumpe"
+      },
+      "zone2": {
+        "name": "Zone 2"
+      }
+    },
+    "number": {
+      "kjrh120l_dhw_setpoint": {
+        "name": "Warmwasser-Sollwert"
+      },
+      "kjrh120l_zone1_setpoint": {
+        "name": "Zone-1-Sollwert"
+      }
+    },
+    "select": {
+      "mute": {
+        "name": "Flüstermodus"
+      },
+      "kjrh120l_mode": {
+        "name": "Modus"
+      },
+      "kjrh120l_silent_level": {
+        "name": "Flüsterstufe"
+      }
+    },
+    "sensor": {
+      "water_inlet": {
+        "name": "Rücklauftemperatur"
+      },
+      "water_outlet": {
+        "name": "Vorlauftemperatur"
+      },
+      "dhw_tank": {
+        "name": "Warmwasserspeicher-Temperatur"
+      },
+      "outdoor_ambient": {
+        "name": "Außentemperatur"
+      },
+      "condenser": {
+        "name": "Verflüssigertemperatur"
+      },
+      "evaporator": {
+        "name": "Verdampfertemperatur"
+      },
+      "refrigerant": {
+        "name": "Kältemitteltemperatur"
+      },
+      "plate_hx": {
+        "name": "Plattenwärmetauscher-Temperatur"
+      },
+      "compressor_freq": {
+        "name": "Verdichterfrequenz"
+      },
+      "total_energy": {
+        "name": "Gesamtenergie"
+      },
+      "comp_run_hours": {
+        "name": "Verdichter-Betriebsstunden"
+      },
+      "pressure_high": {
+        "name": "Hochdruck"
+      },
+      "pressure_low": {
+        "name": "Niederdruck"
+      },
+      "error_code": {
+        "name": "Fehlercode"
+      },
+      "odu_voltage": {
+        "name": "ODU-Spannung"
+      },
+      "odu_current": {
+        "name": "ODU-Strom"
+      },
+      "water_flow": {
+        "name": "Wasserdurchfluss"
+      },
+      "dc_voltage": {
+        "name": "DC-Zwischenkreisspannung"
+      },
+      "dc_current": {
+        "name": "DC-Strom"
+      },
+      "exv_steps": {
+        "name": "Expansionsventil-Öffnung"
+      },
+      "heat_pump_capacity": {
+        "name": "Wärmepumpenleistung"
+      },
+      "instant_power": {
+        "name": "Momentanleistung"
+      },
+      "instant_renew_power": {
+        "name": "Momentane erneuerbare Leistung"
+      },
+      "instant_thermal_power": {
+        "name": "Momentane thermische Leistung"
+      },
+      "suction_temp": {
+        "name": "Verdichter-Sauggastemperatur"
+      },
+      "buffer_tank_temp": {
+        "name": "Pufferspeicher-Temperatur"
+      },
+      "compressor_target_freq": {
+        "name": "Verdichter-Sollfrequenz"
+      },
+      "comp_run_time": {
+        "name": "Verdichter-Laufzeit"
+      },
+      "fan_speed": {
+        "name": "Lüfterdrehzahl"
+      },
+      "compressor_current": {
+        "name": "Verdichterstrom"
+      },
+      "total_thermal_energy": {
+        "name": "Gesamte thermische Energie"
+      },
+      "last_status_update": {
+        "name": "Letzte Statusaktualisierung"
+      },
+      "last_energy_update": {
+        "name": "Letzte Energieaktualisierung"
+      },
+      "energy_history_status": {
+        "name": "Energieverlaufs-Status",
+        "state": {
+          "idle": "Leerlauf",
+          "running": "Läuft",
+          "backfilling": "Alte Tage werden importiert",
+          "error": "Fehler",
+          "stopped": "Gestoppt",
+          "not_running": "Nicht aktiv"
+        },
+        "state_attributes": {
+          "last_backfill_day": {
+            "name": "Zuletzt importierter alter Tag"
+          },
+          "skipped_days": {
+            "name": "Übersprungene Tage"
+          },
+          "last_error_kind": {
+            "name": "Letzter Fehlertyp"
+          },
+          "last_error_code": {
+            "name": "Letzter Fehlercode"
+          },
+          "reason": {
+            "name": "Grund"
+          },
+          "host": {
+            "name": "Host"
+          },
+          "schedule": {
+            "name": "Zeitplan",
+            "state": {
+              "hourly": "Stündlich",
+              "setup_only": "Nur bei der Einrichtung"
+            }
+          }
+        }
+      },
+      "energy_history_last_success": {
+        "name": "Letzter erfolgreicher Energieimport"
+      }
+    },
+    "switch": {
+      "boost": {
+        "name": "Boost"
+      },
+      "kjrh120l_zone1_power": {
+        "name": "Zone 1 Ein/Aus"
+      },
+      "kjrh120l_dhw_power": {
+        "name": "Warmwasser Ein/Aus"
+      },
+      "kjrh120l_zone1_curve": {
+        "name": "Zone-1-Heizkurve"
+      },
+      "kjrh120l_fast_dhw": {
+        "name": "Schnelles Warmwasser"
+      },
+      "kjrh120l_tbh": {
+        "name": "TBH"
+      },
+      "kjrh120l_silent": {
+        "name": "Flüstermodus"
+      },
+      "zone1_curve": {
+        "name": "Heizkurve"
+      },
+      "zone2_curve": {
+        "name": "Zone-2-Heizkurve"
+      },
+      "fast_dhw": {
+        "name": "Schnelles Warmwasser"
+      },
+      "silent_mode": {
+        "name": "Flüstermodus"
+      },
+      "eco_mode": {
+        "name": "ECO-Modus"
+      }
+    },
+    "water_heater": {
+      "dhw": {
+        "name": "Warmwasser"
+      }
+    }
+  },
+  "issues": {
+    "push_start_failed": {
+      "title": "MQTT-Push läuft nicht; Abfrage wird fortgesetzt",
+      "description": "Home Assistant konnte den MQTT-Push für das Gerät `{appliance_code}` nicht starten, oder das abgelaufene Push-Zertifikat konnte nicht erneuert werden. Werte, die ausschließlich per Push kommen (Warmwasser aktiv, Heizen aktiv, Letzte Energieaktualisierung, IBH läuft und bei Geräten ohne 0x10-Abfrage die Energiezähler), werden daher nicht aktualisiert. Die regelmäßige Abfrage läuft weiter und die übrigen Entitäten sind nicht betroffen. Home Assistant versucht es höchstens einmal pro Stunde erneut. Die Diagnosedatei zeigt den Fehlertyp und -code unter `coordinator.push`. Dieser Hinweis verschwindet automatisch, sobald Push wieder läuft oder wenn Sie „Zusätzlich MQTT-Push empfangen“ in den Integrationsoptionen deaktivieren."
+    },
+    "device_offline": {
+      "title": "Wärmepumpe scheint offline zu sein",
+      "description": "Home Assistant erhält seit mehreren Minuten leere Antworten vom Gerät `{appliance_code}`, weshalb die Entitäten die zuletzt bekannten Werte anzeigen. Dies bedeutet normalerweise, dass die Wärmepumpe die Verbindung zur iLetComfort-Cloud verloren hat oder ausgeschaltet wurde. Prüfen Sie das Gerät in der offiziellen iLetComfort- / BTRI-App – wenn es dort ebenfalls offline angezeigt wird, liegt das Problem beim Gerät oder bei der Hersteller-Cloud, nicht bei Home Assistant. Dieser Hinweis verschwindet automatisch, sobald das Gerät wieder antwortet."
+    },
+    "energy_signature_rejected": {
+      "title": "Energiedienst hat die Anfragesignatur abgelehnt",
+      "description": "Der iLetComfort-Energiedienst hat die signierten Anfragen für den Energieverlaufs-Import abgelehnt (Code 3014). Mögliche Ursachen: Der Hersteller hat die Signatur geändert oder die Systemuhr von Home Assistant geht falsch. Stellen Sie sicher, dass die Uhrzeit korrekt ist. Der Import pausiert, bis Home Assistant neu gestartet oder der Integrationseintrag neu geladen wird. Die anderen Entitäten sind nicht betroffen. Aktualisieren Sie die Integration, sobald eine neue Version verfügbar ist."
+    },
+    "energy_region_rejected": {
+      "title": "Energiedienst hat die Kontoregion abgelehnt",
+      "description": "Kein Energiedienst-Host Ihrer Kontoregion hat das Kontotoken akzeptiert (Code 3114016). Der Energieverlaufs-Import pausiert, bis Home Assistant neu gestartet oder der Integrationseintrag neu geladen wird. Die anderen Entitäten sind nicht betroffen. Stellen Sie sicher, dass die eingestellte Region der Integration mit der Region Ihres iLetComfort-Kontos übereinstimmt."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "iLetComfort-Optionen",
+        "description": "Wählen Sie aus, welcher Client die Cloud-Kontositzung hält. Im Modus „HA primär“ bleibt das bestehende Abfrage- und Steuerungsverhalten aktiv. Der Koexistenzmodus für die Smartphone-App ist rein lesend: Nach einer einmaligen Anmeldung zum Ausstellen des MQTT-Zertifikats stoppt HA die Kontoabfragen und blockiert Steuerbefehle, sodass die offizielle App angemeldet bleiben kann. Wenn die MQTT-Verbindung abbricht, werden die Entitäten nicht verfügbar, statt dass HA die Sitzung der App übernimmt.",
+        "data": {
+          "operation_mode": "Betriebsmodus",
+          "c3_basic_control": "Standard-Midea C3-Steuerung aktivieren (sn8 171H120F)",
+          "energy_history_import": "Energieverlauf importieren",
+          "ha_primary_push": "Zusätzlich MQTT-Push empfangen (HA-Primärmodus, 171H120F)"
+        },
+        "data_description": {
+          "c3_basic_control": "Experimentell. Getestet an einer Rotenso Aquami: Zone 1 (und Zone 2 bei Zweizonengeräten) Heizen Ein/Aus sowie Wasser- oder Raum-Sollwert (0,5 °C, nur Heizmodus), Warmwasser Ein/Aus, Sollwert und Schnelles Warmwasser, Heizkurve, Flüstermodus (Aus / Stufe 1 / Stufe 2) und ECO-Modus. Aktivieren Sie diese Option nur, wenn der angezeigte Sollwert ('zone1_water_target' im Wassermodus bzw. 'room_target' im Raummodus) mit der offiziellen App übereinstimmt. Kühlen und das Umschalten der Betriebsart werden nicht unterstützt. Im rein lesenden Smartphone-App-Modus hat diese Option keine Wirkung.",
+          "ha_primary_push": "Nur im HA-Primärmodus für Luft-Wasser-Wärmepumpen mit Modellcode 171H120F. HA fragt weiterhin jede Minute ab (Speichertemperatur, Sollwerte, Fehlercode) und empfängt zusätzlich die MQTT-Push-Frames, die das Gerät bei Wertänderungen sendet. Diese Frames aktualisieren IBH läuft, Warmwasser aktiv, Heizen aktiv und Letzte Energieaktualisierung. Bei Geräten, die nicht auf die 0x10-Abfrage antworten, liefern sie außerdem Gesamtenergie, Gesamte thermische Energie und die Außentemperatur (die Außentemperatur auch dann, wenn der 0x10-Frame keine enthält). Ist die MQTT-Verbindung länger als 60 Sekunden unterbrochen, werden nur IBH läuft, Warmwasser aktiv, Heizen aktiv und Letzte Energieaktualisierung nicht verfügbar; die Energiezähler und die Außentemperatur behalten ihren letzten Wert, und die Abfrage läuft weiter. Verwenden HA und die offizielle App dasselbe Konto, verliert die App bei der nächsten HA-Abfrage dennoch ihre Sitzung; nutzen Sie ein zweites Konto, um dies zu vermeiden. Der Smartphone-App-Modus nutzt immer Push und ignoriert diese Option.",
+          "energy_history_import": "Importiert den stündlichen Energieverlauf der iLetComfort-App in die Langzeitstatistiken von Home Assistant (elektrische und thermische Energie je Kategorie). Der Erstimport liest alle 2 Sekunden einen Tag aus der Vergangenheit, beginnend mit dem ersten in der Cloud verfügbaren Tag. Danach liest HA jede Stunde die letzten 3 Tage erneut ein. Im Smartphone-App-Modus läuft der Import nur einmalig beim Starten von HA oder beim Laden der Integration. Wenn zwei Einträge für dieselbe Wärmepumpe existieren, importiert nur der erste Eintrag mit dieser Option. Wenn Sie die Option deaktivieren, vergisst HA den Importfortschritt: Beim erneuten Aktivieren wird der gesamte Verlauf neu importiert (gespeicherte Stunden werden ersetzt, nicht addiert)."
+        }
+      }
+    }
+  },
+  "services": {
+    "import_energy_history": {
+      "name": "Energieverlauf importieren",
+      "description": "Importiert den stündlichen Energieverlauf eines Datumsbereichs erneut aus der iLetComfort-Cloud und ersetzt die gespeicherten Stunden. Der Import läuft im Hintergrund mit einem Tag alle 2 Sekunden.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Wärmepumpe",
+          "description": "Der iLetComfort-Integrationseintrag, für den importiert werden soll."
+        },
+        "start": {
+          "name": "Startdatum",
+          "description": "Der erste zu importierende Tag (in der Zeitzone der Hersteller-Cloud)."
+        },
+        "end": {
+          "name": "Enddatum",
+          "description": "Der letzte zu importierende Tag. Muss vor dem heutigen Tag liegen."
+        }
+      }
+    },
+    "capture_probe": {
+      "name": "Diagnose-Probe erfassen",
+      "description": "Führt eine rein lesende Diagnose-Abfrage über die aktive Cloud-Sitzung aus und hängt das Ergebnis mit geschwärzter Seriennummer an „Diagnose herunterladen“ an.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Wärmepumpe",
+          "description": "Der iLetComfort-Integrationseintrag, der abgefragt werden soll."
+        },
+        "mode": {
+          "name": "Probe-Modus",
+          "description": "snapshot erfasst den aktuellen Zustand in Slot a oder b; pages fragt 0x2010/0x2F10/0x2F12/0x2F17 ab; subtypes durchsucht C3-Untertypen; energy_temp_profile ruft ausschließlich stündliche Außentemperaturen ab (keine Energiewerte)."
+        },
+        "slot": {
+          "name": "Snapshot-Slot",
+          "description": "Slot a oder b für paarweise Vorher/Nachher- oder Betrieb/Leerlauf-Snapshots (nur im Modus snapshot)."
+        },
+        "label": {
+          "name": "Bezeichnung",
+          "description": "Optionale kurze Notiz zum Gerätezustand während der Erfassung (z. B. „Verdichter läuft“)."
+        },
+        "day": {
+          "name": "Starttag",
+          "description": "Erster Tag für energy_temp_profile (YYYY-MM-DD)."
+        },
+        "days": {
+          "name": "Anzahl der Tage",
+          "description": "Aufeinanderfolgende Tage (1–14) für energy_temp_profile."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "time_rule_unknown": {
+      "message": "Der Energieverlaufs-Import ist noch nicht verfügbar: Die Zeitzone der Herstellerdaten ist noch nicht bestätigt."
+    },
+    "entry_not_loaded": {
+      "message": "Der iLetComfort-Eintrag ist nicht geladen."
+    },
+    "phone_app_mode": {
+      "message": "Der Energieverlaufs-Import ist im Smartphone-App-Modus nicht verfügbar. In diesem Modus nutzt Home Assistant das Konto nur beim Start."
+    },
+    "energy_history_disabled": {
+      "message": "Aktivieren Sie zuerst „Energieverlauf importieren“ in den Integrationsoptionen."
+    },
+    "energy_history_not_started": {
+      "message": "Der Energieverlaufs-Import wurde noch nicht gestartet. Warten Sie, bis der Integrationseintrag geladen ist, und versuchen Sie es dann erneut."
+    },
+    "energy_history_stopped": {
+      "message": "Der Energieverlaufs-Import wurde nach einem Fehler des Energiedienstes gestoppt. Prüfen Sie den Reparaturhinweis und starten Sie Home Assistant anschließend neu oder laden Sie den Integrationseintrag neu."
+    },
+    "invalid_range": {
+      "message": "Das Startdatum muss vor oder am Enddatum liegen."
+    },
+    "end_not_before_today": {
+      "message": "Das Enddatum muss vor dem heutigen Tag liegen. Die stündliche Synchronisierung aktualisiert heute und die 2 vorherigen Tage."
+    },
+    "range_too_long": {
+      "message": "Der Datumsbereich ist zu lang. Importieren Sie höchstens 366 Tage pro Aufruf."
+    },
+    "before_start_date": {
+      "message": "Das Startdatum liegt vor dem ersten Tag des Energieverlaufs in der Cloud."
+    },
+    "start_date_failed": {
+      "message": "Der erste Tag des Energieverlaufs konnte nicht aus der Cloud gelesen werden. Versuchen Sie es später erneut."
+    },
+    "duplicate_appliance": {
+      "message": "Ein anderer iLetComfort-Eintrag für dieselbe Wärmepumpe importiert bereits deren Energieverlauf. Verwenden Sie jenen Eintrag."
+    },
+    "reauth_failed": {
+      "message": "Erneute Authentifizierung fehlgeschlagen: {error}"
+    },
+    "setup_connection_failed": {
+      "message": "Verbindung zur iLetComfort-Cloud fehlgeschlagen: {error}"
+    },
+    "command_failed": {
+      "message": "Wärmepumpen-Befehl fehlgeschlagen: {error}"
+    },
+    "write_not_allowed": {
+      "message": "{reason}"
+    },
+    "write_refused": {
+      "message": "{reason}"
+    },
+    "invalid_target_temperature": {
+      "message": "{reason}"
+    },
+    "read_only_entity": {
+      "message": "{reason}"
+    },
+    "unsupported_hvac_mode": {
+      "message": "Nicht unterstützter HVAC-Modus {mode}."
+    },
+    "temperature_change_refused": {
+      "message": "{reason}"
+    },
+    "unsupported_zone2_hvac_mode": {
+      "message": "{mode} wird nicht unterstützt; nur Heizen und Aus können eingestellt werden."
+    },
+    "unsupported_operation_mode": {
+      "message": "Nicht unterstützter Betriebsmodus {mode}."
+    },
+    "zone1_range_unavailable": {
+      "message": "Die Wärmepumpe hat für den aktuellen Modus keinen gültigen Zone-1-Bereich gemeldet."
+    },
+    "zone1_target_not_whole_degree": {
+      "message": "Der Zone-1-Sollwert muss ein ganzes Grad sein, erhalten: {value}."
+    },
+    "unsupported_run_mode": {
+      "message": "Nicht unterstützter KJRH-120L-Modus {option}."
+    },
+    "unsupported_silent_level": {
+      "message": "Nicht unterstützte KJRH-120L-Flüsterstufe {option}."
+    },
+    "unsupported_c3_feature": {
+      "message": "Nicht unterstützte C3-Funktion {feature}."
+    },
+    "probe_no_state": {
+      "message": "Die Wärmepumpe hat noch keinen Zustand gemeldet; warten Sie auf die erste Abfrage oder den ersten Push."
+    },
+    "probe_serial_unavailable": {
+      "message": "Die Geräteseriennummer ist noch nicht verfügbar; warten Sie, bis die Integration die Einrichtung abgeschlossen hat."
+    },
+    "probe_phone_app_mode": {
+      "message": "Cloud-Diagnose-Probes sind im Smartphone-App-Koexistenzmodus nicht verfügbar (um die Sitzung der mobilen App nicht zu unterbrechen). Verwenden Sie den Modus 'snapshot', um den aktuellen zwischengespeicherten bzw. per Push empfangenen Zustand zu erfassen."
+    },
+    "probe_unsupported_mode": {
+      "message": "Nicht unterstützter Probe-Modus: {mode}."
+    }
+  }
+}

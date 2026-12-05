@@ -1,0 +1,485 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "iLetComfort-warmtepomp",
+        "description": "Voer je iLetComfort- / Dollin-cloudgegevens in en kies de regio waarin je account is geregistreerd.",
+        "data": {
+          "email": "E-mailadres",
+          "password": "Wachtwoord",
+          "region": "Regio"
+        }
+      },
+      "device": {
+        "title": "Apparaat selecteren",
+        "description": "Kies het apparaat om toe te voegen. Voer de integratie opnieuw uit om extra apparaten van hetzelfde account toe te voegen.",
+        "data": {
+          "appliance_code": "Apparaat"
+        }
+      },
+      "reauth_confirm": {
+        "title": "iLetComfort opnieuw verifiëren",
+        "description": "Je iLetComfort- / Dollin-cloudgegevens zijn geweigerd. Voer je bijgewerkte gegevens en regio in.",
+        "data": {
+          "email": "E-mailadres",
+          "password": "Wachtwoord",
+          "region": "Regio"
+        }
+      },
+      "reconfigure": {
+        "title": "iLetComfort opnieuw configureren",
+        "description": "Werk je iLetComfort- / Dollin-cloudgegevens, regio of bedrijfsmodus bij zonder deze integratie te verwijderen.",
+        "data": {
+          "email": "E-mailadres",
+          "password": "Wachtwoord",
+          "region": "Regio",
+          "operation_mode": "Bedrijfsmodus"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Ongeldig e-mailadres of wachtwoord.",
+      "cannot_connect": "Kan geen verbinding maken met de Dollin-cloud-API. Als je account in Europa is geregistreerd, zet de regio dan op Europa. Controleer de Home Assistant-logboeken voor details.",
+      "no_devices": "Inloggen is gelukt, maar er zijn geen apparaten gevonden op dit account.",
+      "device_not_found": "Inloggen is gelukt, maar de geconfigureerde warmtepomp is niet gevonden op dit account.",
+      "unknown": "Er is een onverwachte fout opgetreden."
+    },
+    "abort": {
+      "already_configured": "Dit apparaat is al geconfigureerd.",
+      "already_in_progress": "De configuratie voor deze warmtepomp is al bezig.",
+      "reauth_successful": "Opnieuw verifiëren is geslaagd.",
+      "reconfigure_successful": "Opnieuw configureren is geslaagd.",
+      "unique_id_mismatch": "Het account komt niet overeen met de geconfigureerde warmtepomp."
+    }
+  },
+  "selector": {
+    "region": {
+      "options": {
+        "us": "Verenigde Staten",
+        "eu": "Europa"
+      }
+    },
+    "operation_mode": {
+      "options": {
+        "ha_primary": "HA is de primaire client (polling en bediening)",
+        "phone_app": "Telefoon-app verbonden laten (alleen-lezen push)"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "compressor_running": {
+        "name": "Compressor actief"
+      },
+      "ibh_running": {
+        "name": "IBH actief"
+      },
+      "error": {
+        "name": "Storing"
+      },
+      "dhw_active": {
+        "name": "Warm water actief"
+      },
+      "heating_active": {
+        "name": "Verwarming actief"
+      }
+    },
+    "climate": {
+      "heat_pump": {
+        "name": "Warmtepomp"
+      },
+      "zone2": {
+        "name": "Zone 2"
+      }
+    },
+    "number": {
+      "kjrh120l_dhw_setpoint": {
+        "name": "Streefwaarde warm water"
+      },
+      "kjrh120l_zone1_setpoint": {
+        "name": "Streefwaarde zone 1"
+      }
+    },
+    "select": {
+      "mute": {
+        "name": "Stille modus"
+      },
+      "kjrh120l_mode": {
+        "name": "Modus"
+      },
+      "kjrh120l_silent_level": {
+        "name": "Stilteniveau"
+      }
+    },
+    "sensor": {
+      "water_inlet": {
+        "name": "Retourtemperatuur"
+      },
+      "water_outlet": {
+        "name": "Aanvoertemperatuur"
+      },
+      "dhw_tank": {
+        "name": "Temperatuur warmwatervat"
+      },
+      "outdoor_ambient": {
+        "name": "Buitentemperatuur"
+      },
+      "condenser": {
+        "name": "Condensortemperatuur"
+      },
+      "evaporator": {
+        "name": "Verdampertemperatuur"
+      },
+      "refrigerant": {
+        "name": "Koudemiddeltemperatuur"
+      },
+      "plate_hx": {
+        "name": "Temperatuur platenwarmtewisselaar"
+      },
+      "compressor_freq": {
+        "name": "Compressorfrequentie"
+      },
+      "total_energy": {
+        "name": "Totale energie"
+      },
+      "comp_run_hours": {
+        "name": "Bedrijfsuren compressor"
+      },
+      "pressure_high": {
+        "name": "Hoge druk"
+      },
+      "pressure_low": {
+        "name": "Lage druk"
+      },
+      "error_code": {
+        "name": "Foutcode"
+      },
+      "odu_voltage": {
+        "name": "ODU-spanning"
+      },
+      "odu_current": {
+        "name": "ODU-stroom"
+      },
+      "water_flow": {
+        "name": "Waterdebiet"
+      },
+      "dc_voltage": {
+        "name": "DC-busspanning"
+      },
+      "dc_current": {
+        "name": "DC-stroom"
+      },
+      "exv_steps": {
+        "name": "Opening expansieventiel"
+      },
+      "heat_pump_capacity": {
+        "name": "Warmtepompcapaciteit"
+      },
+      "instant_power": {
+        "name": "Actueel vermogen"
+      },
+      "instant_renew_power": {
+        "name": "Actueel hernieuwbaar vermogen"
+      },
+      "instant_thermal_power": {
+        "name": "Actueel thermisch vermogen"
+      },
+      "suction_temp": {
+        "name": "Zuiggastemperatuur compressor"
+      },
+      "buffer_tank_temp": {
+        "name": "Temperatuur buffervat"
+      },
+      "compressor_target_freq": {
+        "name": "Doelfrequentie compressor"
+      },
+      "comp_run_time": {
+        "name": "Looptijd compressor"
+      },
+      "fan_speed": {
+        "name": "Ventilatorsnelheid"
+      },
+      "compressor_current": {
+        "name": "Compressorstroom"
+      },
+      "total_thermal_energy": {
+        "name": "Totale thermische energie"
+      },
+      "last_status_update": {
+        "name": "Laatste statusupdate"
+      },
+      "last_energy_update": {
+        "name": "Laatste energie-update"
+      },
+      "energy_history_status": {
+        "name": "Status energiegeschiedenis",
+        "state": {
+          "idle": "Inactief",
+          "running": "Actief",
+          "backfilling": "Oude dagen importeren",
+          "error": "Fout",
+          "stopped": "Gestopt",
+          "not_running": "Niet actief"
+        },
+        "state_attributes": {
+          "last_backfill_day": {
+            "name": "Laatst geïmporteerde oude dag"
+          },
+          "skipped_days": {
+            "name": "Overgeslagen dagen"
+          },
+          "last_error_kind": {
+            "name": "Laatste fouttype"
+          },
+          "last_error_code": {
+            "name": "Laatste foutcode"
+          },
+          "reason": {
+            "name": "Reden"
+          },
+          "host": {
+            "name": "Host"
+          },
+          "schedule": {
+            "name": "Schema",
+            "state": {
+              "hourly": "Elk uur",
+              "setup_only": "Alleen bij installatie"
+            }
+          }
+        }
+      },
+      "energy_history_last_success": {
+        "name": "Laatste geslaagde energie-import"
+      }
+    },
+    "switch": {
+      "boost": {
+        "name": "Boost"
+      },
+      "kjrh120l_zone1_power": {
+        "name": "Zone 1 aan/uit"
+      },
+      "kjrh120l_dhw_power": {
+        "name": "Warm water aan/uit"
+      },
+      "kjrh120l_zone1_curve": {
+        "name": "Stooklijn zone 1"
+      },
+      "kjrh120l_fast_dhw": {
+        "name": "Snel warm water"
+      },
+      "kjrh120l_tbh": {
+        "name": "TBH"
+      },
+      "kjrh120l_silent": {
+        "name": "Stille modus"
+      },
+      "zone1_curve": {
+        "name": "Stooklijn"
+      },
+      "zone2_curve": {
+        "name": "Stooklijn zone 2"
+      },
+      "fast_dhw": {
+        "name": "Snel warm water"
+      },
+      "silent_mode": {
+        "name": "Stille modus"
+      },
+      "eco_mode": {
+        "name": "ECO-modus"
+      }
+    },
+    "water_heater": {
+      "dhw": {
+        "name": "Warm water"
+      }
+    }
+  },
+  "issues": {
+    "push_start_failed": {
+      "title": "MQTT-push draait niet; polling gaat door",
+      "description": "Home Assistant kon MQTT-push niet starten voor apparaat `{appliance_code}`, of het verlopen push-certificaat kon niet worden vernieuwd. Waarden die alleen via push binnenkomen (Warm water actief, Verwarming actief, Laatste energie-update, IBH actief en, bij toestellen zonder 0x10-opvraging, de energietellers) worden daarom niet bijgewerkt. Polling gaat door en de overige entiteiten worden niet beïnvloed. Home Assistant probeert het maximaal één keer per uur opnieuw. Het diagnosebestand toont het fouttype en de foutcode onder `coordinator.push`. Deze melding verdwijnt automatisch zodra push weer werkt of wanneer je \"Ook MQTT-push ontvangen\" uitschakelt in de integratie-opties."
+    },
+    "device_offline": {
+      "title": "Warmtepomp lijkt offline",
+      "description": "Home Assistant ontvangt al enkele minuten lege antwoorden van apparaat `{appliance_code}`, waardoor entiteiten de laatst bekende waarden tonen. Dit betekent meestal dat de warmtepomp de verbinding met de iLetComfort-cloud heeft verloren of is uitgeschakeld. Controleer het apparaat in de officiële iLetComfort- / BTRI-app — als het daar ook offline staat, ligt het probleem bij het apparaat of de cloud van de fabrikant, niet bij Home Assistant. Deze melding verdwijnt automatisch zodra het apparaat weer reageert."
+    },
+    "energy_signature_rejected": {
+      "title": "Energiedienst heeft de aanvraaghandtekening geweigerd",
+      "description": "De iLetComfort-energiedienst heeft de ondertekende aanvragen van de energiegeschiedenis-import geweigerd (code 3014). Mogelijke oorzaken: de fabrikant heeft de handtekening gewijzigd of de systeemklok van Home Assistant staat verkeerd. Controleer of de klok juist staat. De import stopt totdat Home Assistant opnieuw opstart of de integratie opnieuw wordt geladen. De overige entiteiten worden niet beïnvloed. Werk de integratie bij zodra er een nieuwe versie beschikbaar is."
+    },
+    "energy_region_rejected": {
+      "title": "Energiedienst heeft de accountregio geweigerd",
+      "description": "Geen enkele energiedienst-host van je accountregio heeft het accounttoken geaccepteerd (code 3114016). De energiegeschiedenis-import stopt totdat Home Assistant opnieuw opstart of de integratie opnieuw wordt geladen. De overige entiteiten worden niet beïnvloed. Controleer of de regio van de integratie overeenkomt met de regio van je iLetComfort-account."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "iLetComfort-opties",
+        "description": "Kies welke client de cloud-accountsessie beheert. HA primair behoudt het bestaande polling- en bedieningsgedrag. De co-existentiemodus voor de telefoon-app is alleen-lezen: na een eenmalige aanmelding om het MQTT-certificaat aan te maken, stopt HA met account-polling en blokkeert bedieningsopdrachten, zodat de officiële app aangemeld kan blijven. Als MQTT de verbinding verbreekt, worden entiteiten onbeschikbaar in plaats van dat HA de sessie van de telefoon overneemt.",
+        "data": {
+          "operation_mode": "Bedrijfsmodus",
+          "c3_basic_control": "Standaard Midea C3-bediening inschakelen (sn8 171H120F)",
+          "energy_history_import": "Energiegeschiedenis importeren",
+          "ha_primary_push": "Ook MQTT-push ontvangen (HA-primaire modus, 171H120F)"
+        },
+        "data_description": {
+          "c3_basic_control": "Experimenteel. Gevalideerd op een Rotenso Aquami: Zone 1 (en Zone 2 bij toestellen met twee zones) verwarming aan/uit en water- of kamer-streefwaarde (0,5 °C, alleen verwarmingsmodus), warm water aan/uit, streefwaarde en Snel warm water, stooklijn, Stille modus (Uit / Niveau 1 / Niveau 2) en ECO-modus. Schakel dit alleen in als de weergegeven streefwaarde ('zone1_water_target' in watermodus of 'room_target' in kamermodus) overeenkomt met de officiële app. Koelen en het wijzigen van de bedrijfsmodus worden niet ondersteund. In de alleen-lezen telefoon-appmodus heeft deze optie geen effect.",
+          "ha_primary_push": "Alleen in HA-primaire modus voor lucht-waterwarmtepompen met modelcode 171H120F. HA blijft elke minuut pollen (vattemperatuur, streefwaarden, foutcode) en luistert daarnaast naar de MQTT-push-frames die het toestel verstuurt wanneer een waarde verandert. Deze frames werken IBH actief, Warm water actief, Verwarming actief en Laatste energie-update bij. Bij toestellen die niet op de 0x10-opvraging reageren, leveren ze ook Totale energie, Totale thermische energie en de buitentemperatuur (de buitentemperatuur ook wanneer het 0x10-frame die niet bevat). Als de MQTT-verbinding langer dan 60 seconden wegvalt, worden alleen IBH actief, Warm water actief, Verwarming actief en Laatste energie-update onbeschikbaar; de energietotalen en de buitentemperatuur behouden hun laatste waarde en polling gaat door. Als HA en de officiële app hetzelfde account gebruiken, verliest de app bij de volgende HA-poll nog steeds zijn sessie; gebruik een tweede account om dit te voorkomen. De telefoon-appmodus gebruikt altijd push en negeert deze optie.",
+          "energy_history_import": "Importeert de uurlijkse energiegeschiedenis van de iLetComfort-app in de langetermijnstatistieken van Home Assistant (elektriciteit en thermische energie per categorie). De eerste import leest elke 2 seconden één dag uit het verleden, vanaf de eerste dag die in de cloud beschikbaar is. Daarna leest HA elk uur de laatste 3 dagen opnieuw in. In de telefoon-appmodus draait de import slechts één keer, wanneer HA start of de integratie laadt. Als er twee integratie-items voor dezelfde warmtepomp zijn, importeert alleen het eerste item met deze optie. Wanneer je de optie uitschakelt, vergeet HA de importvoortgang: als je deze weer inschakelt, importeert HA de volledige geschiedenis opnieuw (opgeslagen uren worden vervangen, niet opgeteld)."
+        }
+      }
+    }
+  },
+  "services": {
+    "import_energy_history": {
+      "name": "Energiegeschiedenis importeren",
+      "description": "Importeert de uurlijkse energiegeschiedenis van een datumbereik opnieuw uit de iLetComfort-cloud en vervangt de opgeslagen uren. De import draait op de achtergrond, één dag per 2 seconden.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Warmtepomp",
+          "description": "Het iLetComfort-integratie-item waarvoor geïmporteerd moet worden."
+        },
+        "start": {
+          "name": "Startdatum",
+          "description": "De eerste dag om te importeren (in de tijdzone van de fabrikant-cloud)."
+        },
+        "end": {
+          "name": "Einddatum",
+          "description": "De laatste dag om te importeren. Moet vóór vandaag liggen."
+        }
+      }
+    },
+    "capture_probe": {
+      "name": "Diagnostische probe vastleggen",
+      "description": "Voert een alleen-lezen diagnostische probe uit via de actieve cloudsessie en voegt het resultaat met weggelakt serienummer toe aan Diagnose downloaden.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Warmtepomp",
+          "description": "Het iLetComfort-integratie-item om te onderzoeken."
+        },
+        "mode": {
+          "name": "Probe-modus",
+          "description": "snapshot legt de huidige status vast in slot a of b; pages bevraagt 0x2010/0x2F10/0x2F12/0x2F17; subtypes doorloopt C3-subtypes; energy_temp_profile haalt alleen uurlijkse buitentemperaturen op (geen energiewaarden)."
+        },
+        "slot": {
+          "name": "Snapshot-slot",
+          "description": "Slot a of b voor gepaarde voor/na- of actief/inactief-snapshots (alleen in modus snapshot)."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Optionele korte notitie over de toestand van het toestel tijdens de opname (bijv. 'compressor actief')."
+        },
+        "day": {
+          "name": "Startdag",
+          "description": "Eerste dag voor energy_temp_profile (YYYY-MM-DD)."
+        },
+        "days": {
+          "name": "Aantal dagen",
+          "description": "Opeenvolgende dagen (1-14) voor energy_temp_profile."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "time_rule_unknown": {
+      "message": "De energiegeschiedenis-import is nog niet beschikbaar: de tijdzone van de fabrikantgegevens is nog niet bevestigd."
+    },
+    "entry_not_loaded": {
+      "message": "Het iLetComfort-item is niet geladen."
+    },
+    "phone_app_mode": {
+      "message": "De energiegeschiedenis-import is niet beschikbaar in de telefoon-appmodus. In deze modus gebruikt Home Assistant het account alleen bij het opstarten."
+    },
+    "energy_history_disabled": {
+      "message": "Schakel eerst \"Energiegeschiedenis importeren\" in bij de integratie-opties."
+    },
+    "energy_history_not_started": {
+      "message": "De energiegeschiedenis-import is nog niet gestart. Wacht tot het integratie-item is geladen en probeer het opnieuw."
+    },
+    "energy_history_stopped": {
+      "message": "De energiegeschiedenis-import is gestopt na een fout van de energiedienst. Bekijk de reparatiemelding en herstart daarna Home Assistant of laad het integratie-item opnieuw."
+    },
+    "invalid_range": {
+      "message": "De startdatum moet op of vóór de einddatum liggen."
+    },
+    "end_not_before_today": {
+      "message": "De einddatum moet vóór vandaag liggen. De uurlijkse synchronisatie werkt vandaag en de 2 voorgaande dagen bij."
+    },
+    "range_too_long": {
+      "message": "Het datumbereik is te lang. Importeer maximaal 366 dagen per aanroep."
+    },
+    "before_start_date": {
+      "message": "De startdatum ligt vóór de eerste dag van de energiegeschiedenis in de cloud."
+    },
+    "start_date_failed": {
+      "message": "Kon de eerste dag van de energiegeschiedenis niet uit de cloud lezen. Probeer het later opnieuw."
+    },
+    "duplicate_appliance": {
+      "message": "Een ander iLetComfort-item voor dezelfde warmtepomp importeert de energiegeschiedenis al. Gebruik dat item."
+    },
+    "reauth_failed": {
+      "message": "Opnieuw verifiëren mislukt: {error}"
+    },
+    "setup_connection_failed": {
+      "message": "Kon geen verbinding maken met de iLetComfort-cloud: {error}"
+    },
+    "command_failed": {
+      "message": "Warmtepomp-opdracht mislukt: {error}"
+    },
+    "write_not_allowed": {
+      "message": "{reason}"
+    },
+    "write_refused": {
+      "message": "{reason}"
+    },
+    "invalid_target_temperature": {
+      "message": "{reason}"
+    },
+    "read_only_entity": {
+      "message": "{reason}"
+    },
+    "unsupported_hvac_mode": {
+      "message": "Niet-ondersteunde HVAC-modus {mode}."
+    },
+    "temperature_change_refused": {
+      "message": "{reason}"
+    },
+    "unsupported_zone2_hvac_mode": {
+      "message": "{mode} wordt niet ondersteund; alleen Verwarmen en Uit kunnen worden ingesteld."
+    },
+    "unsupported_operation_mode": {
+      "message": "Niet-ondersteunde bedrijfsmodus {mode}."
+    },
+    "zone1_range_unavailable": {
+      "message": "De warmtepomp heeft geen geldig bereik voor zone 1 gerapporteerd voor de huidige modus."
+    },
+    "zone1_target_not_whole_degree": {
+      "message": "De streefwaarde voor zone 1 moet een hele graad zijn, ontvangen: {value}."
+    },
+    "unsupported_run_mode": {
+      "message": "Niet-ondersteunde KJRH-120L-modus {option}."
+    },
+    "unsupported_silent_level": {
+      "message": "Niet-ondersteund KJRH-120L-stilteniveau {option}."
+    },
+    "unsupported_c3_feature": {
+      "message": "Niet-ondersteunde C3-functie {feature}."
+    },
+    "probe_no_state": {
+      "message": "De warmtepomp heeft nog geen status gerapporteerd; wacht op de eerste poll of push."
+    },
+    "probe_serial_unavailable": {
+      "message": "Het serienummer van het apparaat is nog niet beschikbaar; wacht tot de integratie klaar is met laden."
+    },
+    "probe_phone_app_mode": {
+      "message": "Cloud-diagnostische probes zijn niet beschikbaar in de co-existentiemodus voor de telefoon-app (om de sessie van de mobiele app niet te onderbreken). Gebruik modus 'snapshot' om de huidige gecachte/push-status vast te leggen."
+    },
+    "probe_unsupported_mode": {
+      "message": "Niet-ondersteunde probe-modus: {mode}."
+    }
+  }
+}

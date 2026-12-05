@@ -258,3 +258,56 @@ def test_all_entities_use_translation_keys_and_have_text() -> None:
         "Entities must use translation_key instead of hardcoded _attr_name/name:\n"
         + "\n".join(hardcoded_names)
     )
+
+
+def _flatten_strings(node: object, prefix: str = "") -> dict[str, str]:
+    """Flatten a translation JSON tree into ``dotted.key -> leaf string``."""
+    if isinstance(node, dict):
+        out: dict[str, str] = {}
+        for key, value in node.items():
+            assert isinstance(key, str), f"non-string key under {prefix!r}: {key!r}"
+            path = f"{prefix}.{key}" if prefix else key
+            out.update(_flatten_strings(value, path))
+        return out
+    assert isinstance(node, str), f"non-string leaf at {prefix!r}: {type(node).__name__}"
+    return {prefix: node}
+
+
+def test_all_locale_translations_are_valid() -> None:
+    """Every ``translations/<lang>.json`` must be valid, stale-key-free, and placeholder-safe.
+
+    Partial community translations are allowed (Home Assistant falls back to
+    ``en.json`` for omitted keys), so adding a new key to ``strings.json`` does
+    not block feature PRs. Every key that *is* present must exist in ``en.json``,
+    be a non-empty string, avoid ``[%key:...]`` references, and preserve the exact
+    ``{placeholder}`` set from ``en.json``.
+    """
+    translations_dir = PACKAGE / "translations"
+    en_flat = _flatten_strings(_load(EN))
+    locale_files = sorted(translations_dir.glob("*.json"))
+    assert len(locale_files) >= 1
+
+    for path in locale_files:
+        raw = path.read_text(encoding="utf-8")
+        assert "[%key:" not in raw, f"{path.name}: contains HA-core-only [%key:...] reference"
+        data = json.loads(raw)
+        assert isinstance(data, dict), f"{path.name}: top-level JSON must be an object"
+        flat = _flatten_strings(data)
+
+        unknown = sorted(set(flat) - set(en_flat))
+        assert not unknown, f"{path.name}: unknown/stale keys not in en.json: {unknown}"
+
+        empty = sorted(k for k, v in flat.items() if not v.strip())
+        assert not empty, f"{path.name}: empty translation values: {empty}"
+
+        mismatched_placeholders: list[str] = []
+        for key, value in flat.items():
+            expected_ph = set(re.findall(r"\{(\w+)\}", en_flat[key]))
+            actual_ph = set(re.findall(r"\{(\w+)\}", value))
+            if actual_ph != expected_ph:
+                mismatched_placeholders.append(
+                    f"{key}: expected {sorted(expected_ph)}, got {sorted(actual_ph)}"
+                )
+        assert not mismatched_placeholders, (
+            f"{path.name}: placeholder mismatches:\n" + "\n".join(mismatched_placeholders)
+        )
