@@ -21,8 +21,10 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "c3_frame.py",
     PACKAGE_ROOT / "capabilities.py",
     PACKAGE_ROOT / "commands.py",
+    PACKAGE_ROOT / "const.py",
     PACKAGE_ROOT / "counter_source.py",
     PACKAGE_ROOT / "energy_history.py",
+    PACKAGE_ROOT / "error_codes.py",
     PACKAGE_ROOT / "health.py",
     PACKAGE_ROOT / "mqtt_credentials.py",
     PACKAGE_ROOT / "probe_runner.py",
@@ -117,14 +119,9 @@ def test_protocols_do_not_import_runtime_adapters() -> None:
 
 def test_no_model_profile_branching_outside_protocols() -> None:
     """Callers outside protocols/ must ask ProtocolAdapter, never branch on ModelProfile (#110)."""
-    allowed = {
-        PACKAGE_ROOT / "model_profiles.py",  # backwards-compatible re-export facade
-    }
     forbidden_symbols = {"ModelProfile", "resolve_profile"}
     violations: list[str] = []
     for path in sorted(PACKAGE_ROOT.glob("*.py")):
-        if path in allowed:
-            continue
         _, names = _imported_roots_and_names(_parse(path))
         bad = sorted(names & forbidden_symbols)
         if bad:
@@ -133,6 +130,14 @@ def test_no_model_profile_branching_outside_protocols() -> None:
         "Do not branch on ModelProfile outside protocols/ — add a behavior method "
         "or flag to ProtocolAdapter instead:\n" + "\n".join(violations)
     )
+
+
+def test_entity_platform_files_match_const_platforms() -> None:
+    """ENTITY_PLATFORM_FILES must cover every platform listed in const.PLATFORMS (#427)."""
+    from custom_components.iletcomfort.const import PLATFORMS
+
+    expected = {PACKAGE_ROOT / f"{platform}.py" for platform in PLATFORMS}
+    assert set(ENTITY_PLATFORM_FILES) == expected
 
 
 def _dotted(node: ast.expr) -> list[str] | None:

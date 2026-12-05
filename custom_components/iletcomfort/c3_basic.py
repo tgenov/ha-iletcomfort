@@ -65,10 +65,6 @@ BODY_ECO = 0x07
 # Switchable features written with their own SET body type.
 FEATURE_SILENT = "silent"
 FEATURE_ECO = "eco"
-FEATURE_BODY_TYPES: dict[str, int] = {
-    FEATURE_SILENT: BODY_SILENCE,
-    FEATURE_ECO: BODY_ECO,
-}
 
 # Feature SET payload sizes after the body-type byte (midea-local
 # MessageSetSilent / MessageSetECO), and how many of those bytes a query
@@ -451,7 +447,6 @@ __all__ = [
     "C3_MODE_AUTO",
     "C3_MODE_COOL",
     "C3_MODE_HEAT",
-    "FEATURE_BODY_TYPES",
     "FEATURE_ECO",
     "FEATURE_SILENT",
     "UnsupportedC3Write",
