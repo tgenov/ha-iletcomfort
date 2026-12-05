@@ -1419,6 +1419,7 @@ class AtwAdapter:
     offers_c3_basic_control = True
     supports_primary_push = True
     probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
+    dhw_default_target_range: tuple[float, float] | None = ATW_DHW_FALLBACK_RANGE
     latches_zone1_capability = False
     legacy_silent_flag = True
     polls_extended_telemetry = False

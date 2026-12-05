@@ -25,10 +25,7 @@ from .entity import (
     build_device_info,
     target_command,
 )
-from .protocols.kjrh120l import (
-    KJRH120L_DHW_TEMP_MAX,
-    KJRH120L_DHW_TEMP_MIN,
-)
+from .protocols import get_adapter
 
 PARALLEL_UPDATES = 1
 
@@ -77,16 +74,21 @@ class ILetComfortKjrh120lDhwSetpoint(
         self._attr_device_info = build_device_info(coordinator)
 
     @property
-    def native_min_value(self) -> float:
+    def _limits(self) -> tuple[float, float] | None:
         state = self.coordinator.data
-        limits = state.dhw_target_range if state is not None else None
-        return float(limits[0]) if limits is not None else float(KJRH120L_DHW_TEMP_MIN)
+        if state is not None and state.dhw_target_range is not None:
+            return state.dhw_target_range
+        return get_adapter(self.coordinator.sn8).dhw_default_target_range
+
+    @property
+    def native_min_value(self) -> float:
+        limits = self._limits
+        return float(limits[0]) if limits is not None else DEFAULT_MIN_VALUE
 
     @property
     def native_max_value(self) -> float:
-        state = self.coordinator.data
-        limits = state.dhw_target_range if state is not None else None
-        return float(limits[1]) if limits is not None else float(KJRH120L_DHW_TEMP_MAX)
+        limits = self._limits
+        return float(limits[1]) if limits is not None else DEFAULT_MAX_VALUE
 
     @property
     def native_value(self) -> float | None:

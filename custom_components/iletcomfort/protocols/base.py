@@ -597,6 +597,9 @@ class ProtocolAdapter(Protocol):
     # of each one after every poll (``counter_source_candidate``), also when
     # this poll did not ask for it. Empty when the dialect has no probes.
     probe_catalogue: tuple[OptionalProbe, ...]
+    # Fallback DHW target ``(min, max)`` in °C when the live frame carries no
+    # valid range, or None when the dialect has no DHW fallback range (#428).
+    dhw_default_target_range: tuple[float, float] | None
 
     def build_query(self, subtype: int) -> str:
         """Build the wire hex query command for ``subtype``."""
