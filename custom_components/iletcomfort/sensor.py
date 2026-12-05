@@ -166,6 +166,11 @@ SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
         name="Error Code",
         icon="mdi:alert-circle-outline",
         value_fn=lambda state: state.error_code,
+        attributes_fn=lambda state: (
+            ERROR_CODES.get(state.error_code, {}).copy()
+            if state.error_code is not None
+            else {}
+        ),
     ),
     ILetComfortSensorDescription(
         key="odu_voltage",
@@ -442,15 +447,12 @@ class ILetComfortSensor(CapabilityGatedEntity, SensorEntity):
     def extra_state_attributes(  # pyright: ignore[reportIncompatibleVariableOverride]
         self,
     ) -> dict[str, str] | None:
-        """Expose panel fault details without changing the numeric sensor state."""
+        """Expose description-provided attributes (e.g. panel fault details)."""
         attributes_fn = self.entity_description.attributes_fn
-        if attributes_fn is not None:
-            data = self.coordinator.data
-            return attributes_fn(data) if data is not None else None
-        if self.entity_description.key != "error_code":
+        if attributes_fn is None:
             return None
-        error_code = self.native_value
-        return ERROR_CODES.get(error_code, {}).copy()
+        data = self.coordinator.data
+        return attributes_fn(data) if data is not None else None
 
 
 class _EnergyHistorySensor(SensorEntity):
