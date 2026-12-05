@@ -889,7 +889,7 @@ _ATW_UNIT_PARAMS_PROBE = OptionalProbe(
     label="unit parameters",
     min_len=ATW_UNIT_PARAMS_MIN_LEN,
     sanitize=mask_atw_unit_params_serial,
-    fetcher="query_atw_unit_params",
+    query_label="ATW unit_params (0x10)",
     capability="atw_unit_params",
     diagnostics_key="0x10_unit_params",
 )
@@ -898,7 +898,7 @@ _ATW_HMI_PARAMS_PROBE = OptionalProbe(
     label="HMI parameters",
     min_len=ATW_HMI_PARAMS_MIN_LEN,
     requires=ATW_UNIT_PARAMS_SUBTYPE,
-    fetcher="query_atw_hmi_params",
+    query_label="ATW hmi_params (0x0A)",
     capability="atw_hmi_params",
     diagnostics_key="0x0a_hmi_params",
 )
@@ -906,7 +906,7 @@ _ATW_SILENT_PROBE = OptionalProbe(
     subtype=ATW_SILENT_SUBTYPE,
     label="silent",
     min_len=ATW_SILENT_MIN_LEN,
-    fetcher="query_atw_silent",
+    query_label="ATW silent (0x05)",
     capability="atw_silent",
     diagnostics_key="0x05_silent",
 )
@@ -914,7 +914,8 @@ _ATW_ECO_PROBE = OptionalProbe(
     subtype=ATW_ECO_SUBTYPE,
     label="eco",
     min_len=ATW_ECO_MIN_LEN,
-    fetcher="query_atw_eco",
+    expected_types=(ATW_ECO_SUBTYPE, ATW_SILENT_SUBTYPE),
+    query_label="ATW eco (0x07)",
     capability="atw_eco",
     diagnostics_key="0x07_eco",
 )

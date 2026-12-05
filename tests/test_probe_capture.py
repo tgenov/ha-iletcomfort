@@ -42,6 +42,7 @@ from custom_components.iletcomfort.protocols.kjrh120l2 import (
     decode_kjrh120l2_status,
 )
 from custom_components.iletcomfort.protocols.profile import KJRH120L2_SN8, ModelProfile
+from tests.probe_helpers import bind_optional_probes
 from tests.test_kjrh120l2 import (
     CONFIG as KJRH120L2_CONFIG,
 )
@@ -408,7 +409,7 @@ async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_
         ]
         client.query_status.return_value = decode_kjrh120l_status(bytes(kjrh_status_body))
         client.query_sensors.return_value = ITSSensors(raw_body=bytes([0x02, 0xFE] + [0] * 97))
-        client.query_kjrh120l_silent.side_effect = ApiError("code=1214")
+        bind_optional_probes(client, {0x05: ApiError("code=1214")})
 
         def _reply_frame(body: bytes) -> str:
             frame = bytes([0xAA, (len(body) + 10) & 0xFF, 0xC3, 0, 0, 0, 0, 0, 0, 0x03])

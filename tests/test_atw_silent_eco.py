@@ -28,6 +28,7 @@ from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.diagnostics import async_get_config_entry_diagnostics
 from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.protocols.atw import (
+    ATW_PROBE_CATALOGUE,
     apply_atw_eco,
     apply_atw_silent,
     atw_features,
@@ -35,6 +36,7 @@ from custom_components.iletcomfort.protocols.atw import (
 )
 from custom_components.iletcomfort.protocols.profile import ATW_SN8, ModelProfile
 from custom_components.iletcomfort.select import ILetComfortMuteSelect
+from tests.probe_helpers import bind_optional_probes
 from tests.snapshot_helpers import make_state
 
 
@@ -120,31 +122,34 @@ def test_0x05_short_payload_length_discriminator_decodes_eco_fallback() -> None:
 
 def test_client_query_atw_silent_and_eco() -> None:
     client = ILetComfortClient(api_base="https://eu.dollin.net")
+    probes_by_subtype = {p.subtype: p for p in ATW_PROBE_CATALOGUE}
+    silent_probe = probes_by_subtype[0x05]
+    eco_probe = probes_by_subtype[0x07]
     silent_body = _bytes("05,09,06,1e,09,1e,16,00,07,00")
     eco_body = _bytes("07,03,10,00,16,1e,07")
 
     with patch.object(
         client, "send_hex_command", return_value=_c3_frame(silent_body)
     ) as mock_send:
-        assert client.query_atw_silent("APPL1") == silent_body
+        assert client.query_optional_probe("APPL1", silent_probe) == silent_body
     mock_send.assert_called_once_with("APPL1", build_c3_query(0x05))
 
     with patch.object(
         client, "send_hex_command", return_value=_c3_frame(eco_body)
     ) as mock_send:
-        assert client.query_atw_eco("APPL1") == eco_body
+        assert client.query_optional_probe("APPL1", eco_probe) == eco_body
     mock_send.assert_called_once_with("APPL1", build_c3_query(0x07))
 
-    # Shared-0x05 ECO fallback reply accepted by query_atw_eco.
+    # Shared-0x05 ECO fallback reply accepted by the ECO probe.
     shared_eco = _bytes("05,01,00,00,00,00")
     with patch.object(client, "send_hex_command", return_value=_c3_frame(shared_eco)):
-        assert client.query_atw_eco("APPL1") == shared_eco
+        assert client.query_optional_probe("APPL1", eco_probe) == shared_eco
 
     with (
         patch.object(client, "send_hex_command", return_value=_c3_frame(b"\x05")),
         pytest.raises(ApiError, match="0x05"),
     ):
-        client.query_atw_silent("APPL1")
+        client.query_optional_probe("APPL1", silent_probe)
 
 
 def _atw_coordinator(hass: HomeAssistant) -> tuple[ILetComfortCoordinator, MagicMock]:
@@ -178,9 +183,12 @@ async def test_coordinator_probes_silent_and_eco_and_wires_entities_and_diagnost
     hass: HomeAssistant,
 ) -> None:
     coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.side_effect = ApiError("code=1214")
-    client.query_atw_silent.return_value = _bytes("05,09,06,1e,09,1e,16,00,07,00")
-    client.query_atw_eco.return_value = _bytes("07,03,10,00,16,1e,07")
+    replies: dict[int, bytes | BaseException] = {
+        0x10: ApiError("code=1214"),
+        0x05: _bytes("05,09,06,1e,09,1e,16,00,07,00"),
+        0x07: _bytes("07,03,10,00,16,1e,07"),
+    }
+    bind_optional_probes(client, replies)
 
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         data = await coord._poll()
@@ -195,7 +203,7 @@ async def test_coordinator_probes_silent_and_eco_and_wires_entities_and_diagnost
     assert mute.current_option == "Level 2"
 
     # Switching to Silent OFF with bit 3 still set reports Off, not Level 2.
-    client.query_atw_silent.return_value = _bytes("05,08,06,1e,09,1e,16,00,07,00")
+    replies[0x05] = _bytes("05,08,06,1e,09,1e,16,00,07,00")
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         data = await coord._poll()
     coord.async_set_updated_data(data)

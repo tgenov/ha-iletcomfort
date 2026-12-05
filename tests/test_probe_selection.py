@@ -47,7 +47,7 @@ from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from custom_components.iletcomfort.protocols import get_adapter
+from custom_components.iletcomfort.protocols import OptionalProbe, get_adapter
 from tests.push_helpers import push_energy
 
 CORPUS_DIR = Path(__file__).parent / "corpus"
@@ -58,15 +58,15 @@ CASES: list[dict[str, Any]] = [
 ]
 CASE_IDS = [case["id"] for case in CASES]
 
-# Optional-subtype fetchers on the client, keyed by the subtype they query.
-FETCHERS = {
-    0x10: "query_atw_unit_params",
-    0x0A: "query_atw_hmi_params",
-    0x05: "query_atw_silent",
-    0x07: "query_atw_eco",
+# Optional-subtype capability keys for the ATW corpus probes.
+ATW_CAPABILITIES = {
+    0x10: "atw_unit_params",
+    0x0A: "atw_hmi_params",
+    0x05: "atw_silent",
+    0x07: "atw_eco",
 }
 # The KJRH-120L asks for 0x05 with its own short query and session state.
-COMMAND_FETCHER = "query_kjrh120l_silent"
+KJRH120L_CAPABILITY = "kjrh120l_silent"
 # The KJRH-120L unit's real 0x05 reply body of 2026-12-01 (Silent off, Super
 # silent, timers off, 12:00-15:00 and 22:00-07:00).
 KJRH120L_SILENT_REPLY = bytes.fromhex(
@@ -90,8 +90,11 @@ def _first_frame(subtype: int) -> bytes:
     raise AssertionError(f"no corpus frame for subtype 0x{subtype:02x}")
 
 
-# Valid replies for every optional subtype, taken from real captures.
-REPLIES = {subtype: _first_frame(subtype) for subtype in FETCHERS}
+# Valid replies for every optional subtype, keyed by probe capability.
+REPLIES: dict[str, bytes] = {
+    **{cap: _first_frame(subtype) for subtype, cap in ATW_CAPABILITIES.items()},
+    KJRH120L_CAPABILITY: KJRH120L_SILENT_REPLY,
+}
 ENERGY_0X04 = bytes([0x04, 0x00, 0, 0, 0x03, 0xE8, 0, 0, 0x0B, 0xB8, 0x0A])
 
 # Probe call order per poll with every optional subtype answering, captured on
@@ -131,11 +134,11 @@ EXPECTED_ALL_OK: dict[str, list[str]] = {
 }
 
 _SHORT = {
-    "query_atw_unit_params": "unit",
-    "query_atw_hmi_params": "hmi",
-    "query_atw_silent": "silent",
-    "query_atw_eco": "eco",
-    COMMAND_FETCHER: "kjrh_silent",
+    "atw_unit_params": "unit",
+    "atw_hmi_params": "hmi",
+    "atw_silent": "silent",
+    "atw_eco": "eco",
+    KJRH120L_CAPABILITY: "kjrh_silent",
 }
 _PROBED_SUBTYPES = {
     "unit": 0x10, "hmi": 0x0A, "silent": 0x05, "eco": 0x07, "kjrh_silent": 0x05,
@@ -144,7 +147,7 @@ _PROBED_SUBTYPES = {
 
 def _make_coordinator(
     hass: HomeAssistant, case: dict[str, Any], sn8: str | None = "__case__"
-) -> tuple[ILetComfortCoordinator, MagicMock, MagicMock]:
+) -> tuple[ILetComfortCoordinator, MagicMock, dict[str, bytes | BaseException]]:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="HP",
@@ -173,19 +176,25 @@ def _make_coordinator(
         if 0x02 in frames
         else decode_its_sensors(bytearray())
     )
-    manager = MagicMock()
-    for subtype, name in FETCHERS.items():
-        fetcher = getattr(client, name)
-        fetcher.return_value = REPLIES[subtype]
-        manager.attach_mock(fetcher, name)
-    client.query_kjrh120l_silent.return_value = KJRH120L_SILENT_REPLY
-    manager.attach_mock(client.query_kjrh120l_silent, COMMAND_FETCHER)
+    replies: dict[str, bytes | BaseException] = dict(REPLIES)
+
+    def _query_optional_probe(_appliance_code: str, spec: OptionalProbe) -> bytes:
+        outcome = replies[spec.capability]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    client.query_optional_probe.side_effect = _query_optional_probe
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
-    return coord, client, manager
+    return coord, client, replies
 
 
-def _probe_calls(manager: MagicMock) -> list[str]:
-    return [_SHORT[call[0]] for call in manager.mock_calls if call[0] in _SHORT]
+def _probe_calls(client: MagicMock) -> list[str]:
+    return [
+        _SHORT[call.args[1].capability]
+        for call in client.query_optional_probe.call_args_list
+        if call.args[1].capability in _SHORT
+    ]
 
 
 async def _poll(coord: ILetComfortCoordinator) -> Any:
@@ -199,13 +208,13 @@ async def _poll(coord: ILetComfortCoordinator) -> Any:
 async def test_probe_sequence_with_every_subtype_answering(
     hass: HomeAssistant, case: dict[str, Any]
 ) -> None:
-    coord, _client, manager = _make_coordinator(hass, case)
+    coord, client, _replies = _make_coordinator(hass, case)
 
     state = await _poll(coord)
-    first = _probe_calls(manager)
-    manager.reset_mock()
+    first = _probe_calls(client)
+    client.query_optional_probe.reset_mock()
     await _poll(coord)
-    second = _probe_calls(manager)
+    second = _probe_calls(client)
 
     expected = EXPECTED_ALL_OK[case["id"]]
     assert first == expected
@@ -219,14 +228,14 @@ async def test_probe_sequence_with_every_subtype_answering(
 async def test_rejected_0x10_disables_it_and_never_queries_0x0a(
     hass: HomeAssistant, case: dict[str, Any]
 ) -> None:
-    coord, client, manager = _make_coordinator(hass, case)
-    client.query_atw_unit_params.side_effect = ApiError("code=1214")
+    coord, client, replies = _make_coordinator(hass, case)
+    replies["atw_unit_params"] = ApiError("code=1214")
 
     await _poll(coord)
-    first = _probe_calls(manager)
-    manager.reset_mock()
+    first = _probe_calls(client)
+    client.query_optional_probe.reset_mock()
     await _poll(coord)
-    second = _probe_calls(manager)
+    second = _probe_calls(client)
 
     expected = EXPECTED_ALL_OK[case["id"]]
     assert "hmi" not in first + second
@@ -242,18 +251,18 @@ async def test_rejected_0x10_disables_it_and_never_queries_0x0a(
 async def test_every_probe_rejected_disables_all_for_the_session(
     hass: HomeAssistant, case: dict[str, Any]
 ) -> None:
-    coord, client, manager = _make_coordinator(hass, case)
-    for name in (*FETCHERS.values(), COMMAND_FETCHER):
-        getattr(client, name).side_effect = ApiError("code=1214")
+    coord, client, replies = _make_coordinator(hass, case)
+    for key in replies:
+        replies[key] = ApiError("code=1214")
 
     await _poll(coord)
-    first = _probe_calls(manager)
-    manager.reset_mock()
+    first = _probe_calls(client)
+    client.query_optional_probe.reset_mock()
     await _poll(coord)
 
     expected = EXPECTED_ALL_OK[case["id"]]
     assert first == [name for name in expected if name != "hmi"]
-    assert _probe_calls(manager) == []
+    assert _probe_calls(client) == []
     probes = coord.capabilities.probes_as_dict()
     assert probes["0x0a_hmi_params"]["supported"] is None
     for key, names in (
@@ -270,19 +279,19 @@ async def test_every_probe_rejected_disables_all_for_the_session(
 async def test_transient_error_after_support_keeps_cached_frame(
     hass: HomeAssistant, case: dict[str, Any]
 ) -> None:
-    coord, client, manager = _make_coordinator(hass, case)
+    coord, client, replies = _make_coordinator(hass, case)
     first = await _poll(coord)
     coord.data = first
-    for name in (*FETCHERS.values(), COMMAND_FETCHER):
-        getattr(client, name).side_effect = ApiError("transient")
-    manager.reset_mock()
+    for key in replies:
+        replies[key] = ApiError("transient")
+    client.query_optional_probe.reset_mock()
 
     second = await _poll(coord)
 
     expected = EXPECTED_ALL_OK[case["id"]]
     # A transient error on a confirmed probe falls back to the last frame, so
     # 0x0A (gated on a 0x10 frame in this poll) is still queried.
-    assert _probe_calls(manager) == expected
+    assert _probe_calls(client) == expected
     for subtype in (0x10, 0x0A, 0x05, 0x07):
         if any(_PROBED_SUBTYPES[name] == subtype for name in expected):
             assert second.raw_frames[subtype] == first.raw_frames[subtype]
@@ -304,9 +313,9 @@ async def test_transient_error_after_support_keeps_cached_frame(
 async def test_unknown_sn8_never_probes(
     hass: HomeAssistant, case: dict[str, Any]
 ) -> None:
-    coord, _client, manager = _make_coordinator(hass, case, sn8=None)
+    coord, client, _replies = _make_coordinator(hass, case, sn8=None)
     await _poll(coord)
-    assert _probe_calls(manager) == []
+    assert _probe_calls(client) == []
 
 
 # Latched KJRH-120L Zone-1 capability after one poll, per corpus capture.
@@ -493,6 +502,7 @@ def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None
     )
     from custom_components.iletcomfort.protocols import _ADAPTERS
 
+    assert callable(ILetComfortClient.query_optional_probe)
     capabilities = DeviceCapabilities()
     seen: set[int] = set()
     for adapter in _ADAPTERS.values():
@@ -501,8 +511,11 @@ def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None
         for regular in (False, True):
             assert set(adapter.reusable_subtypes(regular_polling=regular)) <= catalogued
         for spec in catalogue:
-            assert callable(getattr(ILetComfortClient, spec.fetcher))
             assert isinstance(capabilities.probe(spec.capability), ProbeState)
+            if spec.validate is not None:
+                assert callable(spec.validate)
+            if spec.sanitize is not None:
+                assert callable(spec.sanitize)
         for case in CASES:
             frames = _frames(case)
             status = adapter.decode_status(decode_its_status(bytearray(frames[0x01])))
@@ -518,4 +531,4 @@ def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None
                 earlier.add(spec.subtype)
                 seen.add(spec.subtype)
     # The corpus exercises every optional subtype the coordinator maps.
-    assert seen == set(FETCHERS)
+    assert seen == set(ATW_CAPABILITIES)

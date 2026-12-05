@@ -441,8 +441,8 @@ def kjrh120l_silent_block(body: bytes) -> dict[int, int]:
     ``05 fe 02 3a 02 45 00 0c``, the enables and the level are 0 or 1, and the
     timer bytes are a valid hour (0-23) and minute (0-59). A write is never
     built from a reply that fails this, so no timer byte is ever invented. The
-    0x05 probe (``ILetComfortClient.query_kjrh120l_silent``) uses the same
-    check, so an invalid block disables it for the session.
+    0x05 probe (``_KJRH120L_SILENT_PROBE`` via ``query_optional_probe``) uses
+    the same check, so an invalid block disables it for the session.
     """
     if len(body) < KJRH120L_SILENT_MIN_LEN or body[0] != KJRH120L_SILENT_SUBTYPE:
         raise ValueError(
@@ -849,7 +849,9 @@ _KJRH120L_SILENT_PROBE = OptionalProbe(
     subtype=KJRH120L_SILENT_SUBTYPE,
     label="KJRH-120L silent",
     min_len=KJRH120L_SILENT_MIN_LEN,
-    fetcher="query_kjrh120l_silent",
+    command=build_kjrh120l_query(KJRH120L_SILENT_SUBTYPE),
+    validate=kjrh120l_silent_block,
+    query_label="KJRH-120L silent (0x05)",
     capability="kjrh120l_silent",
     diagnostics_key="0x05_kjrh120l_silent",
 )

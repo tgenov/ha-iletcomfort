@@ -12,33 +12,21 @@ from typing import TYPE_CHECKING
 
 from .c3_basic import C3BasicStatus
 from .c3_frame import (
-    DEVICE_TYPE_C3,
     SENSOR_DISCONNECTED,
     TEMP_OFFSET,
     _temp_offset,
-    build_c3_frame,
     build_c3_query,
-    build_c3_set,
     extract_c3_body,
     parse_hex_response,
 )
 from .cloud import (
-    API_BASE,
-    APP_ID,
-    APP_KEY,
     APP_SECRET,
-    CLIENT_ID,
-    CLIENT_SECRET,
-    ENCRYPT_KEY,
     IOT_KEY,
     ApiError,
     AppCert,
     AuthError,
     DollinCloudClient,
-    encrypt_password,
     mask_identifier,
-    sign_v1,
-    sign_v2,
 )
 
 if TYPE_CHECKING:
@@ -49,18 +37,12 @@ if TYPE_CHECKING:
     from .protocols.atw import AtwFeatureStatus
     from .protocols.kjrh120l import Kjrh120lStatus
     from .protocols.kjrh120l2 import Kjrh120l2Status
+    from .protocols.probes import OptionalProbe
 
 _LOGGER = logging.getLogger(__name__)
 
 __all__ = [
-    "API_BASE",
-    "APP_ID",
-    "APP_KEY",
     "APP_SECRET",
-    "CLIENT_ID",
-    "CLIENT_SECRET",
-    "DEVICE_TYPE_C3",
-    "ENCRYPT_KEY",
     "IOT_KEY",
     "MODE_COOL",
     "MODE_HEAT",
@@ -79,22 +61,15 @@ __all__ = [
     "ApiError",
     "AppCert",
     "AuthError",
-    "DollinCloudClient",
     "ILetComfortClient",
     "ITSSensors",
     "ITSStatus",
-    "_temp_offset",
-    "build_c3_frame",
     "build_c3_query",
-    "build_c3_set",
     "decode_its_sensors",
     "decode_its_status",
-    "encrypt_password",
     "extract_c3_body",
     "mask_identifier",
     "parse_hex_response",
-    "sign_v1",
-    "sign_v2",
 ]
 
 # A substantive C3 query response body must be long enough for the decoder to
@@ -534,97 +509,39 @@ class ILetComfortClient(DollinCloudClient):
             )
         return bytes(body)
 
-    def query_kjrh120l_silent(self, appliance_code: str) -> bytes:
-        """Query the KJRH-120L subtype 0x05 Silent block with the short query (#69).
+    def query_optional_probe(
+        self, appliance_code: str, spec: OptionalProbe
+    ) -> bytes:
+        """Query one dialect-specified optional C3 subtype (#430).
 
-        The reply must be the full group 02 block 0x3a..0x45
-        (``kjrh120l_silent_block``); any other reply is an ``ApiError``, so the
-        probe runner disables the probe for the session before a first valid
-        reply. The text gives only the body length, never the reply.
+        Applies any dialect-provided wire command, expected body types, reply
+        validator, and serial sanitizer without coupling ``api.py`` to dialect
+        modules.
         """
-        from .protocols.kjrh120l import (
-            KJRH120L_SILENT_MIN_LEN,
-            KJRH120L_SILENT_SUBTYPE,
-            build_kjrh120l_query,
-            kjrh120l_silent_block,
-        )
-
-        label = "KJRH-120L silent (0x05)"
+        label = spec.query_label or spec.label
         body = self._query_c3_subtype(
             appliance_code,
-            KJRH120L_SILENT_SUBTYPE,
-            expected_types=(KJRH120L_SILENT_SUBTYPE,),
-            min_len=KJRH120L_SILENT_MIN_LEN,
+            spec.subtype,
+            expected_types=spec.expected_types or (spec.subtype,),
+            min_len=spec.min_len,
             label=label,
-            command=build_kjrh120l_query(KJRH120L_SILENT_SUBTYPE),
+            command=spec.command,
         )
-        try:
-            kjrh120l_silent_block(body)
-        except ValueError as err:
-            raise ApiError(
-                f"{label} returned a reply that is not the Silent block "
-                f"({len(body)} body bytes)"
-            ) from err
-        return body
+        return self._finalize_optional_probe(body, spec, label)
 
-    def query_atw_unit_params(self, appliance_code: str) -> bytes:
-        """Query ATW subtype 0x10 unit parameters for live telemetry (#120)."""
-        from .protocols.atw import (
-            ATW_UNIT_PARAMS_MIN_LEN,
-            ATW_UNIT_PARAMS_SUBTYPE,
-            mask_atw_unit_params_serial,
-        )
-
-        # The reply holds the unit serial from body[96]; never return it.
-        return mask_atw_unit_params_serial(
-            self._query_c3_subtype(
-                appliance_code,
-                ATW_UNIT_PARAMS_SUBTYPE,
-                expected_types=(ATW_UNIT_PARAMS_SUBTYPE,),
-                min_len=ATW_UNIT_PARAMS_MIN_LEN,
-                label="ATW unit_params (0x10)",
-            )
-        )
-
-    def query_atw_hmi_params(self, appliance_code: str) -> bytes:
-        """Query ATW subtype 0x0A HMI parameters for compressor run hours (#120)."""
-        from .protocols.atw import ATW_HMI_PARAMS_MIN_LEN, ATW_HMI_PARAMS_SUBTYPE
-
-        return self._query_c3_subtype(
-            appliance_code,
-            ATW_HMI_PARAMS_SUBTYPE,
-            expected_types=(ATW_HMI_PARAMS_SUBTYPE,),
-            min_len=ATW_HMI_PARAMS_MIN_LEN,
-            label="ATW hmi_params (0x0A)",
-        )
-
-    def query_atw_silent(self, appliance_code: str) -> bytes:
-        """Query ATW subtype 0x05 Silent / Super-Silent state (#139/#188)."""
-        from .protocols.atw import ATW_SILENT_MIN_LEN, ATW_SILENT_SUBTYPE
-
-        return self._query_c3_subtype(
-            appliance_code,
-            ATW_SILENT_SUBTYPE,
-            expected_types=(ATW_SILENT_SUBTYPE,),
-            min_len=ATW_SILENT_MIN_LEN,
-            label="ATW silent (0x05)",
-        )
-
-    def query_atw_eco(self, appliance_code: str) -> bytes:
-        """Query ATW subtype 0x07 (or shared 0x05) ECO state (#139/#188)."""
-        from .protocols.atw import (
-            ATW_ECO_MIN_LEN,
-            ATW_ECO_SUBTYPE,
-            ATW_SILENT_SUBTYPE,
-        )
-
-        return self._query_c3_subtype(
-            appliance_code,
-            ATW_ECO_SUBTYPE,
-            expected_types=(ATW_ECO_SUBTYPE, ATW_SILENT_SUBTYPE),
-            min_len=ATW_ECO_MIN_LEN,
-            label="ATW eco (0x07)",
-        )
+    @staticmethod
+    def _finalize_optional_probe(
+        body: bytes, spec: OptionalProbe, label: str
+    ) -> bytes:
+        if spec.validate is not None:
+            try:
+                spec.validate(body)
+            except ValueError as err:
+                raise ApiError(
+                    f"{label} returned a reply that is not valid "
+                    f"({len(body)} body bytes)"
+                ) from err
+        return spec.sanitize(body) if spec.sanitize is not None else body
 
     # -- native async aiohttp C3 queries (injected websession) ---------------
 
@@ -681,87 +598,17 @@ class ILetComfortClient(DollinCloudClient):
             )
         return bytes(body)
 
-    async def async_query_kjrh120l_silent(self, appliance_code: str) -> bytes:
-        """Async counterpart to :meth:`query_kjrh120l_silent`."""
-        from .protocols.kjrh120l import (
-            KJRH120L_SILENT_MIN_LEN,
-            KJRH120L_SILENT_SUBTYPE,
-            build_kjrh120l_query,
-            kjrh120l_silent_block,
-        )
-
-        label = "KJRH-120L silent (0x05)"
+    async def async_query_optional_probe(
+        self, appliance_code: str, spec: OptionalProbe
+    ) -> bytes:
+        """Async counterpart to :meth:`query_optional_probe` (#430)."""
+        label = spec.query_label or spec.label
         body = await self._async_query_c3_subtype(
             appliance_code,
-            KJRH120L_SILENT_SUBTYPE,
-            expected_types=(KJRH120L_SILENT_SUBTYPE,),
-            min_len=KJRH120L_SILENT_MIN_LEN,
+            spec.subtype,
+            expected_types=spec.expected_types or (spec.subtype,),
+            min_len=spec.min_len,
             label=label,
-            command=build_kjrh120l_query(KJRH120L_SILENT_SUBTYPE),
+            command=spec.command,
         )
-        try:
-            kjrh120l_silent_block(body)
-        except ValueError as err:
-            raise ApiError(
-                f"{label} returned a reply that is not the Silent block "
-                f"({len(body)} body bytes)"
-            ) from err
-        return body
-
-    async def async_query_atw_unit_params(self, appliance_code: str) -> bytes:
-        """Async counterpart to :meth:`query_atw_unit_params`."""
-        from .protocols.atw import (
-            ATW_UNIT_PARAMS_MIN_LEN,
-            ATW_UNIT_PARAMS_SUBTYPE,
-            mask_atw_unit_params_serial,
-        )
-
-        return mask_atw_unit_params_serial(
-            await self._async_query_c3_subtype(
-                appliance_code,
-                ATW_UNIT_PARAMS_SUBTYPE,
-                expected_types=(ATW_UNIT_PARAMS_SUBTYPE,),
-                min_len=ATW_UNIT_PARAMS_MIN_LEN,
-                label="ATW unit_params (0x10)",
-            )
-        )
-
-    async def async_query_atw_hmi_params(self, appliance_code: str) -> bytes:
-        """Async counterpart to :meth:`query_atw_hmi_params`."""
-        from .protocols.atw import ATW_HMI_PARAMS_MIN_LEN, ATW_HMI_PARAMS_SUBTYPE
-
-        return await self._async_query_c3_subtype(
-            appliance_code,
-            ATW_HMI_PARAMS_SUBTYPE,
-            expected_types=(ATW_HMI_PARAMS_SUBTYPE,),
-            min_len=ATW_HMI_PARAMS_MIN_LEN,
-            label="ATW hmi_params (0x0A)",
-        )
-
-    async def async_query_atw_silent(self, appliance_code: str) -> bytes:
-        """Async counterpart to :meth:`query_atw_silent`."""
-        from .protocols.atw import ATW_SILENT_MIN_LEN, ATW_SILENT_SUBTYPE
-
-        return await self._async_query_c3_subtype(
-            appliance_code,
-            ATW_SILENT_SUBTYPE,
-            expected_types=(ATW_SILENT_SUBTYPE,),
-            min_len=ATW_SILENT_MIN_LEN,
-            label="ATW silent (0x05)",
-        )
-
-    async def async_query_atw_eco(self, appliance_code: str) -> bytes:
-        """Async counterpart to :meth:`query_atw_eco`."""
-        from .protocols.atw import (
-            ATW_ECO_MIN_LEN,
-            ATW_ECO_SUBTYPE,
-            ATW_SILENT_SUBTYPE,
-        )
-
-        return await self._async_query_c3_subtype(
-            appliance_code,
-            ATW_ECO_SUBTYPE,
-            expected_types=(ATW_ECO_SUBTYPE, ATW_SILENT_SUBTYPE),
-            min_len=ATW_ECO_MIN_LEN,
-            label="ATW eco (0x07)",
-        )
+        return self._finalize_optional_probe(body, spec, label)

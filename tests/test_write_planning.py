@@ -24,11 +24,11 @@ import pytest
 
 from custom_components.iletcomfort.api import (
     ApiError,
-    build_c3_frame,
     build_c3_query,
     decode_its_status,
 )
 from custom_components.iletcomfort.c3_basic import UnsupportedC3Write
+from custom_components.iletcomfort.c3_frame import build_c3_frame
 from custom_components.iletcomfort.commands import (
     HeatPumpCommand,
     SetBoostCommand,

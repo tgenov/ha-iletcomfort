@@ -225,24 +225,6 @@ DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {
         "protocols.atw.AtwFeatureStatus",
         "protocols.kjrh120l.Kjrh120lStatus",
         "protocols.kjrh120l2.Kjrh120l2Status",
-        # The ATW subtype fetchers that ``OptionalProbe.fetcher`` names
-        # (query_atw_*): subtype, minimum length and the 0x10 serial mask.
-        "protocols.atw.ATW_UNIT_PARAMS_SUBTYPE",
-        "protocols.atw.ATW_UNIT_PARAMS_MIN_LEN",
-        "protocols.atw.mask_atw_unit_params_serial",
-        "protocols.atw.ATW_HMI_PARAMS_SUBTYPE",
-        "protocols.atw.ATW_HMI_PARAMS_MIN_LEN",
-        "protocols.atw.ATW_SILENT_SUBTYPE",
-        "protocols.atw.ATW_SILENT_MIN_LEN",
-        "protocols.atw.ATW_ECO_SUBTYPE",
-        "protocols.atw.ATW_ECO_MIN_LEN",
-        # The KJRH-120L Silent fetcher (query_kjrh120l_silent, #69): subtype,
-        # minimum length, the short KJRH query and the Silent block check, so
-        # a reply that is not the Silent block disables the probe.
-        "protocols.kjrh120l.KJRH120L_SILENT_SUBTYPE",
-        "protocols.kjrh120l.KJRH120L_SILENT_MIN_LEN",
-        "protocols.kjrh120l.build_kjrh120l_query",
-        "protocols.kjrh120l.kjrh120l_silent_block",
     },
 }
 
@@ -451,7 +433,7 @@ WIRE_BUILDER_SYMBOLS = {"build_c3_query", "build_c3_frame", "build_c3_set"}
 WIRE_BUILDER_ALLOWLIST: dict[str, set[str]] = {
     "c3_frame.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
     "c3_basic.py": {"build_c3_frame"},
-    "api.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
+    "api.py": {"build_c3_query"},
 }
 
 

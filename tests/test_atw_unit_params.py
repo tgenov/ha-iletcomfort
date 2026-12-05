@@ -23,14 +23,16 @@ from custom_components.iletcomfort.const import (
     REGION_EU,
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
-from custom_components.iletcomfort.protocols import get_adapter
+from custom_components.iletcomfort.protocols import OptionalProbe, get_adapter
 from custom_components.iletcomfort.protocols.atw import (
+    ATW_PROBE_CATALOGUE,
     apply_atw_hmi_params,
     apply_atw_unit_params,
     decode_atw_status,
 )
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
 from custom_components.iletcomfort.protocols.profile import ATW_SN8, KJRH120L_SN8, ModelProfile
+from tests.probe_helpers import bind_optional_probes
 from tests.snapshot_helpers import make_state
 from tests.test_dialect_profiles import (
     ATW_PLACEHOLDER_SENSORS_BODY,
@@ -147,10 +149,11 @@ def test_apply_atw_unit_params_ignores_short_or_wrong_subtype():
 
 def test_client_query_atw_unit_params_sends_0x10_and_validates():
     client = ILetComfortClient(api_base="https://eu.dollin.net")
+    unit_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x10)
     with patch.object(
         client, "send_hex_command", return_value=_c3_frame(NORDIS_UNIT_PARAMS_0X10)
     ) as mock_send:
-        body = client.query_atw_unit_params("APPL1")
+        body = client.query_optional_probe("APPL1", unit_probe)
 
     mock_send.assert_called_once_with("APPL1", build_c3_query(0x10))
     assert body == NORDIS_UNIT_PARAMS_0X10
@@ -158,11 +161,12 @@ def test_client_query_atw_unit_params_sends_0x10_and_validates():
 
 def test_client_query_atw_unit_params_rejects_short_reply():
     client = ILetComfortClient(api_base="https://eu.dollin.net")
+    unit_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x10)
     with (
         patch.object(client, "send_hex_command", return_value=_c3_frame(b"\x10\x00")),
         pytest.raises(ApiError, match="0x10"),
     ):
-        client.query_atw_unit_params("APPL1")
+        client.query_optional_probe("APPL1", unit_probe)
 
 
 def test_climate_uses_live_water_outlet_when_0x10_telemetry_present():
@@ -266,10 +270,11 @@ def test_apply_atw_hmi_params_ignores_short_or_wrong_subtype():
 
 def test_client_query_atw_hmi_params_sends_0x0a_and_validates():
     client = ILetComfortClient(api_base="https://eu.dollin.net")
+    hmi_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x0A)
     with patch.object(
         client, "send_hex_command", return_value=_c3_frame(NORDIS_HMI_PARAMS_0X0A)
     ) as mock_send:
-        body = client.query_atw_hmi_params("APPL1")
+        body = client.query_optional_probe("APPL1", hmi_probe)
 
     mock_send.assert_called_once_with("APPL1", build_c3_query(0x0A))
     assert body == NORDIS_HMI_PARAMS_0X0A
@@ -277,11 +282,12 @@ def test_client_query_atw_hmi_params_sends_0x0a_and_validates():
 
 def test_client_query_atw_hmi_params_rejects_short_reply():
     client = ILetComfortClient(api_base="https://eu.dollin.net")
+    hmi_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x0A)
     with (
         patch.object(client, "send_hex_command", return_value=_c3_frame(b"\x0a\x00")),
         pytest.raises(ApiError, match="0x0A"),
     ):
-        client.query_atw_hmi_params("APPL1")
+        client.query_optional_probe("APPL1", hmi_probe)
 
 
 def test_extended_0x10_sensor_descriptions_disabled_by_default_and_scaled():
@@ -371,8 +377,10 @@ async def test_coordinator_sensors_cache_fallback_preserves_0x02_and_keeps_0x10_
 ):
     """A transient query_sensors failure after 0x10 must not overwrite raw_frames[0x02]."""
     coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.return_value = NORDIS_UNIT_PARAMS_0X10
-    client.query_atw_hmi_params.return_value = NORDIS_HMI_PARAMS_0X0A
+    bind_optional_probes(
+        client,
+        {0x10: NORDIS_UNIT_PARAMS_0X10, 0x0A: NORDIS_HMI_PARAMS_0X0A},
+    )
 
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         coord.data = await coord._poll()
@@ -382,7 +390,14 @@ async def test_coordinator_sensors_cache_fallback_preserves_0x02_and_keeps_0x10_
     assert data2.raw_frames[0x02].startswith(b"\x02\x00\x03\x1e")
     assert 0x10 in data2.raw_frames
     assert 0x0A in data2.raw_frames
-    assert client.query_atw_unit_params.call_count == 2
+    assert (
+        sum(
+            1
+            for call in client.query_optional_probe.call_args_list
+            if call.args[1].subtype == 0x10
+        )
+        == 2
+    )
 
 
 def test_atw_status_without_0x10_leaves_cumulative_counters_none():
@@ -432,16 +447,33 @@ async def test_coordinator_transient_0x10_failure_uses_cached_body_without_zero_
 ):
     """A transient 0x10 error/short reply must reuse cached 0x10 instead of dropping to 0/None (#118)."""
     coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.side_effect = [
-        NORDIS_UNIT_PARAMS_0X10,
-        ApiError("transient cloud timeout"),
-        b"\x10\x00",  # truncated reply
-    ]
-    client.query_atw_hmi_params.side_effect = [
-        NORDIS_HMI_PARAMS_0X0A,
-        ApiError("transient hmi error"),
-        NORDIS_HMI_PARAMS_0X0A,
-    ]
+    outcomes = {
+        0x10: iter(
+            [
+                NORDIS_UNIT_PARAMS_0X10,
+                ApiError("transient cloud timeout"),
+                b"\x10\x00",  # truncated reply
+            ]
+        ),
+        0x0A: iter(
+            [
+                NORDIS_HMI_PARAMS_0X0A,
+                ApiError("transient hmi error"),
+                NORDIS_HMI_PARAMS_0X0A,
+            ]
+        ),
+    }
+
+    def _probe(_appliance_code: str, spec: OptionalProbe) -> bytes:
+        seq = outcomes.get(spec.subtype)
+        if seq is None:
+            return b""
+        outcome = next(seq)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    client.query_optional_probe.side_effect = _probe
 
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         data1 = await coord._poll()

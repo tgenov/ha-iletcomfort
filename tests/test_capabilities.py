@@ -106,7 +106,6 @@ def test_device_capabilities_from_explicit_specs() -> None:
         subtype=0x42,
         label="test",
         min_len=1,
-        fetcher="query_test",
         capability="test_probe",
         diagnostics_key="0x42_test",
     )
