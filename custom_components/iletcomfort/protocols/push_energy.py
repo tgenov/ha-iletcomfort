@@ -58,6 +58,9 @@ class PushEnergyRules(Protocol):
         each ignored counter.
         """
 
+    def flags_contradict_status(self, merged: bytes, status: ITSStatus) -> bool:
+        """Return True when ``merged`` operating flags contradict fresh ``status`` (#385)."""
+
 
 class EnergyLedger:
     """Session state of the push energy frames (#129, #314, #334, #348)."""
