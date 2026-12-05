@@ -185,9 +185,23 @@ user to do hard work — re-read the whole thread and check the new signal again
   `0x04` change notifications are **best-effort**: in a 5.5 h #129 log (2026-12-02, v0.46.0, zero
   MQTT disconnects or errors), the unit/cloud dropped both `0x11 → 0x01` (IBH off) and `0x01 → 0x00`
   (heating off) for 55 min (15m 22s after polled Zone-1 power went off and house power fell to
-  267 W) until the periodic `12:00:25` push resynced flags to `0x00` (tracked in #385). In the same
-  log, no byte in `0x01` or `0x04` changed during a 6-minute power dip (09:53–09:59, suspected
-  defrost), so neither frame carries a defrost flag on `171H120F`.
+  267 W) until the periodic `12:00:25` push resynced flags to `0x00`; a second recurrence on
+  2026-12-05 (v0.51.0) lasted 19m 49s (`17:40:14` POLL OFF to `18:00:03` periodic `0x04` `0x00`,
+  house power 306 W). Physical observations on #129 (2026-12-03..05, Hyundai HPSI All-in-One 16 kW)
+  confirmed that Heating Active (`0x04` `body[1] & 0x01`) switches OFF with the compressor before
+  the circulation pump overrun ends, and arrived before polled `zone1_power=False` on 9 of 9 normal
+  shutdowns; internal compressor pauses (12–16 min) legitimately have `zone1_power=True` with
+  `heating_active=False`, and healthy overnight steady heating can go ~3 hours between `0x04`
+  frames. In combined mode, `health.py` therefore applies a **sustained contradiction guard (#385)**:
+  after `ENERGY_FLAG_CONTRADICTION_THRESHOLD` (3) consecutive fresh polls whose `0x01` status
+  contradicts the cached `0x04` flags (`AtwPushEnergy.flags_contradict_status`: all heating zones
+  OFF while `heating_active` is ON), `energy_flags_stale` is set so `0x04` operating flags read
+  unknown until the next live `0x04` frame while counters/t4/voltage stay intact. Never cross-check
+  heating demand ON vs `heating_active=False` (internal pauses/startup) or `dhw_power=False` vs
+  `dhw_active`/`ibh_running` (scheduled DHW disinfection). Physically observed defrost cycles on
+  2026-12-03 and 2026-12-04 (and the 2026-12-02 6-minute power dip) left `Heating Active` ON, IBH
+  OFF, and emitted no new `0x04` push while the outdoor fan stopped and the compressor kept running,
+  confirming neither `0x01` nor `0x04` carries a defrost flag on `171H120F`.
   `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
   `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
   `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
@@ -1084,19 +1098,21 @@ live late duplicate.
 
 ## 7. Dev & release workflow
 
-- **`main` is protected:** required status checks `pytest` + `Validate Conventional Commits
-  title`, and `enforce_admins=true`. **No direct pushes** — they're rejected. Land changes via a PR
-  (CI auto-runs, ~30s) and merge.
+- **`main` is protected:** required status checks `pytest` (which runs `ruff`, `mypy`, and `pytest`
+  in one runner via `tests.yml`) + `Validate Conventional Commits title`, and `enforce_admins=true`.
+  **No direct pushes** — they're rejected. Land changes via a PR (CI auto-runs, ~30s) and merge.
 - **release-please** drives versioning from Conventional Commits on `main` (`feat:` → minor, `fix:`/
-  `docs:` → patch/none). Its release PRs are **bot-authored, so CI does not fire** on them and
-  `enforce_admins` blocks override → **close+reopen the release PR as a real user** to trigger checks,
-  then merge. Repo **auto-merge is disabled**.
-- **Release gate:** pushes to `main` run `validate.yml` and `tests.yml` through `release-please.yml`
-  (`workflow_call`, read-only token). release-please runs only after they pass, and only if that
-  commit is still the head of `main` (a newer push hands the release to the newer run). So a
-  release is created after a successful HACS + hassfest run on its commit (the HACS default
-  submission asks for this). On `main` the checks show as `validate / HACS`, `tests / pytest`
-  and so on, under the release-please workflow.
+  `docs:` → patch/none). When using the default `GITHUB_TOKEN`, its release PRs are **bot-authored,
+  so CI does not fire** on them and `enforce_admins` blocks override → **close+reopen the release PR
+  as a real user** to trigger checks, then merge (or set the `RELEASE_PLEASE_TOKEN` repo secret so
+  release PRs trigger CI automatically). Repo **auto-merge is disabled**.
+- **Release gate:** normal pushes to `main` run `release-please` immediately to open/update the
+  release PR (PR checks already passed). Release commits (`chore(main): release ...`) run
+  `validate.yml` (`hassfest` + `HACS`, `workflow_call`, read-only token) through `release-please.yml`
+  first; release-please creates the release only after they pass and only if that commit is still the
+  head of `main` (a newer push hands release-please to the newer run). So a release is created after a
+  successful HACS + hassfest run on its commit (the HACS default submission asks for this). On `main`
+  those checks show as `validate / HACS` and `validate / hassfest` under the release-please workflow.
   `hacs-zip.yml` then uploads `iletcomfort.zip`; run it by hand with a tag if that job fails.
 - **Conventional Commits** required (PR title is checked). Squash-merge keeps the conventional message on
   `main`.

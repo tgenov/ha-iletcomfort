@@ -444,9 +444,9 @@ def test_atw_template_sensor_variants_are_unavailable(name):
 @pytest.mark.parametrize(
     "body",
     [
-        # Group constants differ.
+        # More than two distinct idle headers with all slots idle.
         _bytes(
-            "02,00,03,1e,00,00,00,00,03,28,00,00,00,00,03,1e,00,00,00,00,"
+            "02,00,03,18,00,00,00,00,03,28,00,00,00,00,03,1e,00,00,00,00,"
             "03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00"
         ),
         # Idle slot tag (0x05) is not an allowed idle mode tag (0x02/0x03).

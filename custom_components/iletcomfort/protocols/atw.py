@@ -385,7 +385,7 @@ def _atw_schedule_block_is_valid(raw_body: bytes, mask_offset: int) -> bool | No
 
 
 def _atw_sensors_match_active_schedule_shape(raw_body: bytes) -> bool:
-    """Match ATW 0x02 schedule frames with active 02/03/05 timer slots."""
+    """Match ATW 0x02 schedule frames (active 02/03/05 slots or all-idle with mask 0x00)."""
     blocks = _atw_active_schedule_block_offsets(raw_body)
     if blocks is None or raw_body[0] != 0x02:
         return False
@@ -395,7 +395,10 @@ def _atw_sensors_match_active_schedule_shape(raw_body: bytes) -> bool:
         if block_active is None:
             return False
         has_active_slot = has_active_slot or block_active
-    return has_active_slot
+    # All-idle blocks with mask 0x00 (e.g. #419: slot 1 at 0x18, slots 2-6 at
+    # 0x1e, all times 00:00-00:00) are valid disabled schedules; a non-zero
+    # enable mask with no active slot remains rejected.
+    return has_active_slot or all(raw_body[m] == 0x00 for m in blocks)
 
 
 def atw_sensors_are_placeholder(raw_body: bytes) -> bool:
@@ -814,6 +817,34 @@ class AtwPushEnergy:
             total_thermal_kwh=status.total_thermal_kwh,
             merged=merged,
         )
+
+    def flags_contradict_status(self, merged: bytes, status: ITSStatus) -> bool:
+        """Return True when 0x04 reports Heating Active while all heating zones are OFF (#385).
+
+        Evidence (#129, Hyundai HPSI All-in-One 171H120F):
+        - Physical controller observation (2026-12-03): Heating Active (0x04
+          body[1] & 0x01) switches OFF with the compressor, before the
+          circulation pump overrun ends.
+        - 9 of 9 normal shutdowns (2026-12-03..05): 0x04 flags=0x00 arrived
+          before the polled 0x01 reported zone1_power=False.
+        - Dropped shutdown notifications (2026-12-02 and 2026-12-05): fresh
+          0x01 polls showed zone1_power=False for 15m 22s and 19m 49s while
+          0x04 stayed 0x01, until the next periodic top-of-hour 0x04 resynced.
+
+        Does NOT cross-check:
+        - heating zones ON + heating_active OFF: normal during startup (~3-4 min)
+          and internal compressor pauses (12-16 min observed on 2026-12-05).
+        - dhw_power OFF + dhw_active / ibh_running ON: scheduled DHW disinfection
+          runs with normal dhw_power OFF (#129).
+        """
+        if len(merged) < self.min_len or merged[0] != self.subtype:
+            return False
+        if not (merged[ATW_ENERGY_NOTIFY_FLAGS_INDEX] & ATW_ENERGY_FLAG_HEATING):
+            return False
+        basic = status.c3_basic
+        if not isinstance(basic, C3BasicStatus):
+            return False
+        return not basic.zone1_power and not basic.zone2_power
 
 
 ATW_PUSH_ENERGY = AtwPushEnergy()

@@ -12,7 +12,8 @@ This integration is distributed via **HACS** to Home Assistant installations tha
 ## Standard Releases (`release-please`)
 
 - Conventional Commits on `main` drive versioning automatically (`feat:` → minor, `fix:` → patch, `refactor:`/`test:`/`ci:`/`docs:` → no bump).
-- Because `release-please` opens bot-authored PRs under `GITHUB_TOKEN`, branch protection (`enforce_admins`) requires closing and reopening the release PR as a maintainer to trigger CI checks before merging (or configuring a GitHub App token for `release-please.yml`).
+- Because `release-please` opens bot-authored PRs under `GITHUB_TOKEN`, branch protection (`enforce_admins`) requires closing and reopening the release PR as a maintainer to trigger CI checks before merging — unless a fine-grained PAT is configured in the `RELEASE_PLEASE_TOKEN` repository secret.
+- On release PR merges (`chore(main): release ...`), `release-please.yml` runs `hassfest` and `HACS` validation on the release commit before creating the GitHub Release and uploading `iletcomfort.zip`. Normal merges to `main` skip those re-checks and update the release PR directly.
 
 ## HACS Pre-Release (`beta`) Flow for Hardware-Touching Changes
 
