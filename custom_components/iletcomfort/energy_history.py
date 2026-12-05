@@ -605,31 +605,10 @@ class LatestEnergyPower:
 
 def _parse_power_kw(raw: Any) -> float | None:
     """Parse one non-negative kW reading, returning None on sentinel/bad data."""
-    if raw is None or isinstance(raw, bool):
+    parsed = _parse_value(raw, MAX_INSTANT_POWER_KW, _POWER_SENTINELS)
+    if isinstance(parsed, IssueKind):
         return None
-    if isinstance(raw, str):
-        text = raw.strip()
-        if not text or _NUMBER.fullmatch(text) is None:
-            return None
-        try:
-            dec = Decimal(text)
-        except InvalidOperation:
-            return None
-    elif isinstance(raw, (int, float)):
-        if isinstance(raw, float) and not math.isfinite(raw):
-            return None
-        try:
-            dec = Decimal(str(raw))
-        except InvalidOperation:
-            return None
-    else:
-        return None
-    if not dec.is_finite() or dec < 0 or dec > MAX_INSTANT_POWER_KW:
-        return None
-    if dec in _POWER_SENTINELS:
-        return None
-    value = float(dec)
-    return value if math.isfinite(value) else None
+    return float(parsed)
 
 
 def _parse_power_dto(dto: Any, field_name: str) -> float | None:
