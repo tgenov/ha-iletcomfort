@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import dataclasses
+from collections.abc import Mapping
 from typing import Any
 
 from ..api import (
@@ -39,8 +39,8 @@ from ..commands import (
 )
 from .kjrh120l import zone1_run_mode_setpoint
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
-from .push_energy import PushEnergyRules
 from .profile import ModelProfile
+from .push_energy import PushEnergyRules
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
     LEGACY_BOOST_MUTE,

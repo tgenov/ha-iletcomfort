@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
-import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
@@ -295,3 +295,4 @@ async def test_coordinator_disables_energy_latest_for_unknown_region(
 
     assert state.instant_power_kw is None
     assert coord._energy_latest_disabled is True
+    assert coord._energy_latest_client is None

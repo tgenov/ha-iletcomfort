@@ -40,8 +40,8 @@ from custom_components.iletcomfort.protocols.kjrh120l import (
     decode_kjrh120l_status as _decode_kjrh120l_status,
 )
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A as _KJRH120L_SNAPSHOT_A
-from tests.snapshot_helpers import make_state
 from tests.push_helpers import push_link, push_status, start_push_callbacks
+from tests.snapshot_helpers import make_state
 
 
 def _entry(region: str | None) -> MockConfigEntry:
@@ -1246,8 +1246,10 @@ async def test_async_send_command_reauths_then_retries_zone1_write(hass: HomeAss
     ]
 
 
+@pytest.mark.parametrize("failing_method", ["query_status", "query_sensors"])
 async def test_poll_does_not_swallow_programming_errors_as_cache_fallback(
     hass: HomeAssistant,
+    failing_method: str,
 ) -> None:
     """TypeError in status/sensors decoding propagates instead of masking as cache fallback (#425)."""
     entry = _entry(REGION_US)
@@ -1256,7 +1258,9 @@ async def test_poll_does_not_swallow_programming_errors_as_cache_fallback(
         coord = ILetComfortCoordinator(hass, entry)
     coord.data = make_state(ITSStatus(mode=1), ITSSensors())
     coord.appliance_meta = {"applianceCode": "APPL1", "sn8": "00000000"}
-    coord.client.query_status = MagicMock(side_effect=TypeError("decoder bug"))
+    coord.client.query_status = MagicMock(return_value=ITSStatus(mode=1))
+    coord.client.query_sensors = MagicMock(return_value=ITSSensors())
+    setattr(coord.client, failing_method, MagicMock(side_effect=TypeError("decoder bug")))
 
     with (
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),

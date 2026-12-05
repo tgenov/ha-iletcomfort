@@ -2,22 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import logging
+from collections.abc import Mapping
 from typing import Any, cast
 
 import aiohttp
 import requests
 import voluptuous as vol
-
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.core import callback
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     SelectSelector,
@@ -27,7 +26,6 @@ from homeassistant.helpers.selector import (
 
 from . import const, energy_sync
 from .api import ApiError, AuthError, ILetComfortClient
-from .session import DollinSessionManager, MemoryTokenStore
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_C3_BASIC_CONTROL,
@@ -50,6 +48,7 @@ from .const import (
     REGION_US,
 )
 from .protocols import get_adapter
+from .session import DollinSessionManager, MemoryTokenStore
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -211,7 +210,7 @@ class ILetComfortConfigFlow(ConfigFlow, domain=DOMAIN):
                     return await self.async_step_device()
 
         # HA 2026.10+ types data_schema as probatio.Schema, while this
-        # integration supports HA 2024.1+ where voluptuous.Schema is required.
+        # integration supports HA 2025.11+ where voluptuous.Schema is required.
         return self.async_show_form(
             step_id="user",
             data_schema=cast(Any, STEP_USER_DATA_SCHEMA),
@@ -447,8 +446,8 @@ class ILetComfortOptionsFlow(OptionsFlow):
     def _offers_energy_history(self) -> bool:
         """Offer the energy-history import only where it can run (#278).
 
-        The account region must have energy hosts, and the vendor label time
-        rule must be known (it is not yet, #281).
+        The account region must have energy hosts and a configured vendor label
+        time rule (#281).
         """
         region = self.config_entry.data.get(CONF_REGION, DEFAULT_REGION)
         return energy_sync.energy_history_available(region)

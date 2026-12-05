@@ -10,9 +10,9 @@ disinfection.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
@@ -37,7 +37,7 @@ _CASE = next(
     )
     if case["id"] == HYUNDAI
 )
-_T0 = datetime(2026, 12, 5, 17, 40, tzinfo=timezone.utc)
+_T0 = datetime(2026, 12, 5, 17, 40, tzinfo=UTC)
 _TEMPLATE_0x02 = bytes.fromhex(
     "02" + "0003280000000003280000000003280000000003280000000003280000000003280000"
 )

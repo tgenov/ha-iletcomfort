@@ -485,7 +485,10 @@ class ILetComfortEnergyHistoryStatusSensor(_EnergyHistorySensor):
 
     _key = "energy_history_status"
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = list(SYNC_STATES)
+
+    def __init__(self, coordinator: ILetComfortCoordinator, sync: EnergyHistorySync) -> None:
+        super().__init__(coordinator, sync)
+        self._attr_options = list(SYNC_STATES)
     # The backfill saves its progress once per day (up to MAX_BACKFILL_DAYS),
     # and each save updates the attributes. Keep them out of the history.
     _unrecorded_attributes = frozenset(

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import json
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
@@ -38,8 +38,8 @@ from custom_components.iletcomfort.session import (
     DollinSessionManager,
     MemoryTokenStore,
 )
-from tests.snapshot_helpers import make_state
 from tests.push_helpers import push_energy, push_link
+from tests.snapshot_helpers import make_state
 
 ATW_SN8 = "171H120F"
 APPLIANCE_CODE = "153931629126443"
@@ -199,7 +199,7 @@ async def test_diagnostics_push_block_after_failed_start_has_no_secret(
     assert push["running"] is False
     assert push["last_start_error"] == {"type": "_RejectedMint", "code": 14005}
     retry = datetime.fromisoformat(push["next_start_retry_at"])
-    assert timedelta(minutes=59) < retry - datetime.now(timezone.utc) <= timedelta(hours=1)
+    assert timedelta(minutes=59) < retry - datetime.now(UTC) <= timedelta(hours=1)
     assert push["certificate_expires_at"] is None
     dumped = json.dumps(result)
     assert SECRET not in dumped
@@ -208,7 +208,7 @@ async def test_diagnostics_push_block_after_failed_start_has_no_secret(
 
 async def test_diagnostics_push_block_while_running(hass: HomeAssistant) -> None:
     coordinator, entry = _coordinator(hass)
-    expires = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    expires = datetime(2027, 1, 1, tzinfo=UTC)
     with patch(PUSH_CLS) as push_cls:
         client = push_cls.return_value
         client.async_start = AsyncMock()
@@ -254,7 +254,7 @@ async def test_diagnostics_push_block_without_push(hass: HomeAssistant) -> None:
 
 
 async def test_rotator_reports_certificate_expiry_and_clears_it_on_stop() -> None:
-    expires = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    expires = datetime(2027, 1, 1, tzinfo=UTC)
     cert = AppCert(private_key="k", certificate_pem="pem", endpoint="e", port=8883)
     creds = MagicMock()
     rotator: MqttCredentialRotator[object] = MqttCredentialRotator(
@@ -266,7 +266,7 @@ async def test_rotator_reports_certificate_expiry_and_clears_it_on_stop() -> Non
         materialize=AsyncMock(return_value=creds),
         cleanup_credentials=AsyncMock(),
         expiry_fn=lambda _pem: expires,
-        now_fn=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc),
+        now_fn=lambda: datetime(2026, 12, 1, tzinfo=UTC),
     )
     assert rotator.certificate_expires_at is None
     await rotator.async_start()
@@ -347,7 +347,7 @@ def _rotator(
     get_certificate: AsyncMock,
     connect: AsyncMock | None = None,
     on_renewal_failed: MagicMock | None = None,
-    expires: datetime = datetime(2027, 1, 1, tzinfo=timezone.utc),
+    expires: datetime = datetime(2027, 1, 1, tzinfo=UTC),
 ) -> MqttCredentialRotator[object]:
     return MqttCredentialRotator(
         get_certificate=get_certificate,
@@ -358,7 +358,7 @@ def _rotator(
         materialize=AsyncMock(return_value=MagicMock()),
         cleanup_credentials=AsyncMock(),
         expiry_fn=lambda _pem: expires,
-        now_fn=lambda: datetime(2026, 12, 1, tzinfo=timezone.utc),
+        now_fn=lambda: datetime(2026, 12, 1, tzinfo=UTC),
         on_renewal_failed=on_renewal_failed,
     )
 
@@ -401,7 +401,9 @@ async def test_error_code_is_kept_only_when_int_or_str() -> None:
     await rotator.async_start()
 
     class _Odd(Exception):
-        code = {"token": SECRET}
+        def __init__(self, msg: str) -> None:
+            super().__init__(msg)
+            self.code = {"token": SECRET}
 
     mint.side_effect = _Odd("x")
     await rotator.async_renew()
@@ -434,7 +436,7 @@ def _running_client(push_cls: MagicMock, *, expires: datetime) -> MagicMock:
         return_value={"type": "AuthError", "code": 14005}
     )
     type(client).last_renewal_failed_at = PropertyMock(
-        return_value=datetime(2026, 12, 1, tzinfo=timezone.utc)
+        return_value=datetime(2026, 12, 1, tzinfo=UTC)
     )
     return client
 
@@ -443,7 +445,7 @@ async def test_expired_certificate_and_failed_renewal_raise_repair_until_push_ru
     hass: HomeAssistant,
 ) -> None:
     coordinator, entry = _coordinator(hass)
-    past = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    past = datetime(2020, 1, 1, tzinfo=UTC)
     with patch(PUSH_CLS) as push_cls:
         _running_client(push_cls, expires=past)
         await coordinator.async_sync_push()
@@ -464,7 +466,7 @@ async def test_failed_renewal_with_valid_certificate_is_diagnostics_only(
     hass: HomeAssistant,
 ) -> None:
     coordinator, entry = _coordinator(hass)
-    future = datetime.now(timezone.utc) + timedelta(days=5)
+    future = datetime.now(UTC) + timedelta(days=5)
     with patch(PUSH_CLS) as push_cls:
         _running_client(push_cls, expires=future)
         await coordinator.async_sync_push()
@@ -475,7 +477,7 @@ async def test_failed_renewal_with_valid_certificate_is_diagnostics_only(
 
 async def test_phone_app_expired_renewal_creates_no_repair(hass: HomeAssistant) -> None:
     coordinator, entry = _coordinator(hass, OPERATION_MODE_PHONE_APP, push=None)
-    past = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    past = datetime(2020, 1, 1, tzinfo=UTC)
     with patch(PUSH_CLS) as push_cls:
         _running_client(push_cls, expires=past)
         await coordinator.async_sync_push()
@@ -556,7 +558,7 @@ async def test_push_block_golden_while_running_with_renewal_error(
     coordinator, entry = _coordinator(hass)
     now = [5000.0]
     with patch(PUSH_CLS) as push_cls, patch(MONOTONIC, side_effect=lambda: now[0]):
-        _running_client(push_cls, expires=datetime(2027, 1, 1, tzinfo=timezone.utc))
+        _running_client(push_cls, expires=datetime(2027, 1, 1, tzinfo=UTC))
         await coordinator.async_sync_push()
         push_link(coordinator, True)
         push_energy(coordinator, bytes([0x04]) + bytes(20), False)

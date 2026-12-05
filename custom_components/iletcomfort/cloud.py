@@ -9,10 +9,10 @@ import json
 import logging
 import random as random_module
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 import requests
 from cryptography.hazmat.primitives import padding as crypto_padding
@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 from .session import (
     AuthError as AuthError,
+)
+from .session import (
     FileTokenStore,
     is_login_auth_error_code,
     is_token_rejected_code,
@@ -30,10 +32,7 @@ from .session import (
 
 _LOGGER = logging.getLogger(__name__)
 
-_T = TypeVar("_T")
-
-
-def call_with_stale_retry(action: Callable[[], _T]) -> _T:
+def call_with_stale_retry[T](action: Callable[[], T]) -> T:
     """Run a read ``action``; repeat it once after a stale keep-alive connection (#306).
 
     The cloud closes an idle keep-alive connection after about 60 s, and the
@@ -58,7 +57,7 @@ def call_with_stale_retry(action: Callable[[], _T]) -> _T:
         return action()
 
 
-async def async_call_with_stale_retry(action: Callable[[], Awaitable[_T]]) -> _T:
+async def async_call_with_stale_retry[T](action: Callable[[], Awaitable[T]]) -> T:
     """Async counterpart to :func:`call_with_stale_retry` for ``aiohttp`` reads (#306).
 
     Repeats a read-only request once on ``aiohttp.ClientConnectionError`` /

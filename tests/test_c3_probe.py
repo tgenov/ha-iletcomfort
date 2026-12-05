@@ -202,7 +202,7 @@ def test_mask_ascii_runs_keeps_short_runs_and_binary_data(probe) -> None:
     # "/" is a run of 1; ">ABCD" is a run of 5 (less than 6): both stay.
     body = bytes([0x00, 0x2F, 0x10, 0x01, 0x3E, 0x41, 0x42, 0x43, 0x44, 0x00])
     assert probe.mask_ascii_runs(body) == body
-    binary = bytes(range(0x00, 0x20)) + bytes(range(0x7F, 0x100))
+    binary = bytes(range(0x20)) + bytes(range(0x7F, 0x100))
     assert probe.mask_ascii_runs(binary) == binary
     assert probe.mask_ascii_runs(b"") == b""
 

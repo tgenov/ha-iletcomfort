@@ -47,7 +47,6 @@ import asyncio
 import functools
 import logging
 import re
-import sys
 import threading
 import time
 from collections import Counter
@@ -60,7 +59,6 @@ from zoneinfo import ZoneInfo
 
 import requests
 import voluptuous as vol
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -392,10 +390,10 @@ class RecorderStatisticsStore:
         adjust_from: datetime | None,
         delta: Decimal,
     ) -> None:
-        from homeassistant.helpers.recorder import get_instance
         from homeassistant.components.recorder.statistics import (
             async_add_external_statistics,
         )
+        from homeassistant.helpers.recorder import get_instance
 
         data = [row.as_statistic_data() for row in rows]
         if data:
@@ -591,12 +589,6 @@ def is_import_owner(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if other.options.get(CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY):
             return other.entry_id == entry.entry_id
     return True
-
-
-def _classify_current() -> tuple[str, int | None]:
-    """Classify the exception that is being handled."""
-    err = sys.exc_info()[1]
-    return _classify(err) if isinstance(err, Exception) else ("unexpected", None)
 
 
 def _classify(err: Exception) -> tuple[str, int | None]:
@@ -903,7 +895,7 @@ class EnergyHistorySync:
             _LOGGER.warning(
                 "Energy history sync failed (%s, code=%s); the next run tries again", kind, code,
             )
-        except Exception as err:  # noqa: BLE001 - keep the background task alive
+        except Exception as err:
             self.status.last_error = ("unexpected", None)
             _LOGGER.error("Unexpected energy history sync error: %s", type(err).__name__)
         else:
@@ -954,11 +946,11 @@ class EnergyHistorySync:
                 await self._async_import_days([day], rule, serial)
             except AuthError:
                 raise
-            except EnergyCloudError:
+            except EnergyCloudError as err:
                 count = self._record_day_failure(day)
                 if count < MAX_DAY_FAILURES:
                     raise
-                kind, code = _classify_current()
+                kind, code = _classify(err)
                 _LOGGER.warning(
                     "One day of the energy history failed in %d runs (%s, code=%s); "
                     "the backfill skips it",

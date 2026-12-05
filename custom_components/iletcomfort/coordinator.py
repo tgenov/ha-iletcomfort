@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
+import requests
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HassJob, HassJobType, HomeAssistant, callback
@@ -26,8 +27,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
-import requests
 
+from . import const
 from .api import (
     ApiError,
     AppCert,
@@ -41,7 +42,6 @@ from .c3_basic import C3BasicStatus
 from .capabilities import DeviceCapabilities
 from .cloud import async_call_with_stale_retry, call_with_stale_retry
 from .commands import HeatPumpCommand
-from . import const
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_C3_BASIC_CONTROL,
@@ -58,17 +58,9 @@ from .const import (
     DEFAULT_REGION,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    MQTT_STATUS_STALE_AFTER,
     OPERATION_MODE_PHONE_APP,
     REGION_URLS,
-    MQTT_STATUS_STALE_AFTER,
-)
-from .health import (
-    OFFLINE_REPAIR_THRESHOLD as OFFLINE_REPAIR_THRESHOLD,
-    SUSTAINED_FAILURE_THRESHOLD as SUSTAINED_FAILURE_THRESHOLD,
-    AcquisitionHealthStateMachine,
-    AcquisitionTransition,
-    HealthSnapshot,
-    MergeSnapshot,
 )
 from .counter_source import counter_source_record, stored_counter_source
 from .energy_cloud import (
@@ -78,29 +70,47 @@ from .energy_cloud import (
     EnergySignatureError,
 )
 from .energy_history import LatestEnergyPower, parse_energy_latest
-from .probe_runner import OptionalProbeRunner
-from .push_supervisor import (
-    PRIMARY_PUSH_RETRY_SECONDS as PRIMARY_PUSH_RETRY_SECONDS,
-    PUSH_OUTAGE_GRACE_SECONDS as PUSH_OUTAGE_GRACE_SECONDS,
-    PUSH_START_REPAIR_ID as PUSH_START_REPAIR_ID,
-    PrimaryPushSupervisor,
+from .health import (
+    OFFLINE_REPAIR_THRESHOLD as OFFLINE_REPAIR_THRESHOLD,
 )
+from .health import (
+    SUSTAINED_FAILURE_THRESHOLD as SUSTAINED_FAILURE_THRESHOLD,
+)
+from .health import (
+    AcquisitionHealthStateMachine,
+    AcquisitionTransition,
+    HealthSnapshot,
+    MergeSnapshot,
+)
+from .probe_runner import OptionalProbeRunner
 from .protocols import (
     ClimateView,
     EntityCapabilities,
     HeatPumpState,
     ViewContext,
+    WriteContext,
+    WritePlan,
+    WriteRefused,
+    appliance_sn8,
     async_run_write_plan,
+    dialect_label,
     get_adapter,
     project_climate_view,
     project_entity_capabilities,
     project_zone2_climate_view,
     run_write_plan,
-    WriteContext,
-    WritePlan,
-    appliance_sn8,
-    dialect_label,
-    WriteRefused,
+)
+from .push_supervisor import (
+    PRIMARY_PUSH_RETRY_SECONDS as PRIMARY_PUSH_RETRY_SECONDS,
+)
+from .push_supervisor import (
+    PUSH_OUTAGE_GRACE_SECONDS as PUSH_OUTAGE_GRACE_SECONDS,
+)
+from .push_supervisor import (
+    PUSH_START_REPAIR_ID as PUSH_START_REPAIR_ID,
+)
+from .push_supervisor import (
+    PrimaryPushSupervisor,
 )
 from .session import DollinSessionManager, SessionPolicyError
 
@@ -828,7 +838,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
                 type(err).__name__,
             )
             return None
-        except Exception as err:  # noqa: BLE001 — optional telemetry
+        except Exception as err:
             _LOGGER.debug(
                 "Cloud getEnergyLatest query failed (%s)", type(err).__name__
             )
@@ -908,7 +918,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
                 if str(appliance.get("applianceCode", "")) == str(self.appliance_code):
                     self.appliance_meta = appliance
                     return
-        except Exception as err:  # noqa: BLE001 — retry on the next poll
+        except Exception as err:
             _LOGGER.debug("Could not fetch appliance metadata: %s", err)
 
     async def async_first_refresh_with_login(self) -> None:

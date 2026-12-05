@@ -11,15 +11,14 @@ in **Download diagnostics**.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
-from functools import partial
 import logging
 import math
 import re
+from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 import voluptuous as vol
-
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
@@ -296,7 +295,7 @@ async def _run_pages_probe(
             except ApiError as err:
                 results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
                 continue
-            except Exception as err:  # noqa: BLE001
+            except Exception as err:
                 results[key] = {"outcome": "error", "error_type": type(err).__name__}
                 continue
             try:
@@ -343,7 +342,7 @@ async def _run_subtypes_probe(
             except ApiError as err:
                 results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
                 continue
-            except Exception as err:  # noqa: BLE001
+            except Exception as err:
                 results[key] = {"outcome": "error", "error_type": type(err).__name__}
                 continue
             try:
@@ -424,7 +423,7 @@ async def _run_energy_temp_profile_probe(
                     }
                 )
                 day_entries.append((target_day, None))
-            except Exception as err:  # noqa: BLE001
+            except Exception as err:
                 errors.append(
                     {
                         "date": target_day.isoformat(),
@@ -470,7 +469,7 @@ async def async_run_probe(
             translation_domain=DOMAIN,
             translation_key="probe_phone_app_mode",
         )
-    captured_at = datetime.now(timezone.utc)
+    captured_at = datetime.now(UTC)
     if mode == PROBE_MODE_SNAPSHOT:
         if not coordinator._phone_app:
             await coordinator.async_refresh()

@@ -34,15 +34,13 @@ from typing import TYPE_CHECKING, Any
 import paho.mqtt.client as mqtt
 
 from .api import (
-    ITSStatus,
     AppCert,
+    ITSStatus,
     decode_its_status,
     extract_c3_body,
     mask_identifier,
     parse_hex_response,
 )
-from .protocols import is_push_energy_frame
-from .protocols.redact import redact_frame_for_log, redact_frame_hex_for_log
 from .mqtt_credentials import (
     CERT_RENEW_BEFORE,
     CERT_RENEW_RETRY,
@@ -51,6 +49,8 @@ from .mqtt_credentials import (
     MqttCredentialRotator,
     certificate_expiry,
 )
+from .protocols import is_push_energy_frame
+from .protocols.redact import redact_frame_for_log, redact_frame_hex_for_log
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -257,7 +257,7 @@ class MqttBrokerTransport:
             try:
                 c.loop_stop()
                 c.disconnect()
-            except Exception:  # noqa: BLE001 — best-effort cleanup on failed connect
+            except Exception:
                 pass
             self.client = None
             raise

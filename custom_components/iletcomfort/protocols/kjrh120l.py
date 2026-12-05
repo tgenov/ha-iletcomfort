@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import dataclasses
 import math
+from collections.abc import Mapping
 from typing import Any
 
 from ..api import ITSSensors, ITSStatus
@@ -29,8 +29,8 @@ from ..commands import (
     ZoneRunModeIntent,
 )
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
-from .push_energy import PushEnergyRules
 from .profile import ModelProfile
+from .push_energy import PushEnergyRules
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
     KJRH120L_ZONE1_READ_ONLY,
@@ -144,7 +144,6 @@ KJRH120L_DHW_ENABLE_INDEX = 24
 KJRH120L_DHW_TANK_TEMP_INDEX = 49
 KJRH120L_OUTDOOR_TEMP_INDEX = 57
 KJRH120L_TEMP_SENTINEL = 0x7F
-KJRH120L_OUTDOOR_TEMP_OFFSET = 196
 KJRH120L_OUTDOOR_TEMP_MIN = -50
 KJRH120L_OUTDOOR_TEMP_MAX = 58
 KJRH120L_TANK_TEMP_MIN = -20
@@ -402,12 +401,12 @@ def build_kjrh120l_query(subtype: int) -> str:
     1214); the app sends this form for every subtype it reads.
     """
     byte = _kjrh120l_byte(subtype, "query subtype")
-    return "ffff%02x%02x%02xff" % (byte, byte, byte)
+    return f"ffff{byte:02x}{byte:02x}{byte:02x}ff"
 
 
 def build_kjrh120l_set_temperature(temp: int) -> str:
     """Return the KJRH-120L short DHW-setpoint write command for ``temp`` °C."""
-    return "000701%02xff" % temp
+    return f"000701{temp:02x}ff"
 
 
 def _kjrh120l_byte(value: object, what: str) -> int:
@@ -418,14 +417,14 @@ def _kjrh120l_byte(value: object, what: str) -> int:
 
 def build_kjrh120l_zone1_setpoint(temp: int) -> str:
     """Return the Zone 1 setpoint write ``0004 01 <temp> ff``."""
-    return "000401%02xff" % _kjrh120l_byte(temp, "Zone 1 setpoint")
+    return "000401{:02x}ff".format(_kjrh120l_byte(temp, "Zone 1 setpoint"))
 
 
 def build_kjrh120l_run_mode(run_mode: int, zone1_setpoint: int) -> str:
     """Return the run mode write paired with the Zone 1 setpoint."""
     if isinstance(run_mode, bool) or run_mode not in _KJRH120L_CAPTURED_RUN_MODES:
         raise ValueError(f"KJRH-120L run mode must be 2, 3 or 5, got {run_mode!r}")
-    return ("000301%02xff" % run_mode) + build_kjrh120l_zone1_setpoint(zone1_setpoint)
+    return (f"000301{run_mode:02x}ff") + build_kjrh120l_zone1_setpoint(zone1_setpoint)
 
 
 def build_kjrh120l_flag(field: int, on: bool) -> str:
@@ -439,7 +438,7 @@ def build_kjrh120l_flag(field: int, on: bool) -> str:
         raise ValueError(f"KJRH-120L field 0x{field:02x} is not a captured on/off field")
     if not isinstance(on, bool):
         raise ValueError(f"KJRH-120L field 0x{field:02x} value must be a bool, got {on!r}")
-    return "00%02x01%02xff" % (field, 1 if on else 0)
+    return f"00{field:02x}01{1 if on else 0:02x}ff"
 
 
 def kjrh120l_silent_block(body: bytes) -> dict[int, int]:
@@ -499,7 +498,7 @@ def build_kjrh120l_silent(body: bytes, changes: Mapping[int, int]) -> str:
         if field not in block or value not in (0, 1):
             raise ValueError(f"Unsupported KJRH-120L Silent change 0x{field:02x}={value!r}")
         block[field] = value
-    return "".join("02%02x01%02xff" % (field, block[field]) for field in KJRH120L_SILENT_FIELDS)
+    return "".join(f"02{field:02x}01{block[field]:02x}ff" for field in KJRH120L_SILENT_FIELDS)
 
 
 def kjrh120l_silent_changes(command: SetSilentModeCommand | SetSilentLevelCommand) -> dict[int, int]:

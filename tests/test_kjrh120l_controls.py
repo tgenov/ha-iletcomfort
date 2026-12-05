@@ -40,8 +40,8 @@ from custom_components.iletcomfort.protocols.kjrh120l import (
     build_kjrh120l_query,
     decode_kjrh120l_status,
 )
-from custom_components.iletcomfort.protocols.views import PHONE_APP_READ_ONLY, ViewContext
 from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
+from custom_components.iletcomfort.protocols.views import PHONE_APP_READ_ONLY, ViewContext
 from custom_components.iletcomfort.select import (
     ILetComfortKjrh120lModeSelect,
     ILetComfortKjrh120lSilentLevelSelect,

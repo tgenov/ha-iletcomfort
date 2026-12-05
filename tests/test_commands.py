@@ -32,17 +32,17 @@ from custom_components.iletcomfort.const import (
     DOMAIN,
     REGION_EU,
 )
-from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
+from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.protocols.atw import decode_atw_status
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
 from custom_components.iletcomfort.protocols.profile import ATW_SN8, KJRH120L_SN8
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A
+from tests.snapshot_helpers import make_state
 from tests.test_api import ISSUE_11_STATUS_BODY
 from tests.test_c3_basic import (
     KAISAI_DUAL_ZONE,
 )
-from tests.snapshot_helpers import make_state
 
 Q01 = build_c3_query(0x01)
 Q05 = build_c3_query(0x05)

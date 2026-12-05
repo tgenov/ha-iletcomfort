@@ -135,10 +135,10 @@ class ILetComfortKjrh120lModeSelect(
     _attr_has_entity_name = True
     _attr_translation_key = "kjrh120l_mode"
     _attr_icon = "mdi:sun-snowflake-variant"
-    _attr_options = list(_KJRH120L_RUN_MODE_OPTIONS)
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
         super().__init__(coordinator)
+        self._attr_options = list(_KJRH120L_RUN_MODE_OPTIONS)
         self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_mode"
         self._attr_device_info = build_device_info(coordinator)
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from typing import TypeVar
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
@@ -19,7 +18,6 @@ from .coordinator import ILetComfortCoordinator
 from .protocols import REMOVABLE_CAPABILITIES, EntityCapabilities, EntitySupport
 
 SupportSelector = Callable[[EntityCapabilities], EntitySupport]
-_CommandT = TypeVar("_CommandT")
 
 
 class CapabilityGatedEntity(CoordinatorEntity[ILetComfortCoordinator]):
@@ -44,7 +42,7 @@ class CapabilityGatedEntity(CoordinatorEntity[ILetComfortCoordinator]):
         )
 
 
-def target_command(factory: Callable[[float], _CommandT], value: float) -> _CommandT:
+def target_command[CommandT](factory: Callable[[float], CommandT], value: float) -> CommandT:
     """Build a target-temperature command from an HA service value.
 
     Entities pass the requested value unclamped; the dialect clamps or refuses

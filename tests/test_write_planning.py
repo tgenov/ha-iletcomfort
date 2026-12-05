@@ -47,9 +47,6 @@ from custom_components.iletcomfort.commands import (
     SetZoneRunModeCommand,
     SetZoneTargetCommand,
 )
-from custom_components.iletcomfort.protocols.atw import decode_atw_status
-from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
-from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8
 from custom_components.iletcomfort.protocols import (
     WriteContext,
     WritePlan,
@@ -57,10 +54,12 @@ from custom_components.iletcomfort.protocols import (
     get_adapter,
     run_write_plan,
 )
+from custom_components.iletcomfort.protocols.atw import decode_atw_status
+from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
+from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B
 from tests.test_api import ISSUE_11_STATUS_BODY
 from tests.test_c3_basic import (
-    _rotenso_set,
     KAISAI_DUAL_ZONE,
     ROTENSO_BASELINE,
     ROTENSO_COOLING_REPLY,
@@ -76,6 +75,7 @@ from tests.test_c3_basic import (
     SET_ZONE1_28,
     SILENCE_REPLY,
     _body,
+    _rotenso_set,
 )
 
 Q01 = build_c3_query(0x01)
