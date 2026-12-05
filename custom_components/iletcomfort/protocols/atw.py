@@ -815,6 +815,34 @@ class AtwPushEnergy:
             merged=merged,
         )
 
+    def flags_contradict_status(self, merged: bytes, status: ITSStatus) -> bool:
+        """Return True when 0x04 reports Heating Active while all heating zones are OFF (#385).
+
+        Evidence (#129, Hyundai HPSI All-in-One 171H120F):
+        - Physical controller observation (2026-12-03): Heating Active (0x04
+          body[1] & 0x01) switches OFF with the compressor, before the
+          circulation pump overrun ends.
+        - 9 of 9 normal shutdowns (2026-12-03..05): 0x04 flags=0x00 arrived
+          before the polled 0x01 reported zone1_power=False.
+        - Dropped shutdown notifications (2026-12-02 and 2026-12-05): fresh
+          0x01 polls showed zone1_power=False for 15m 22s and 19m 49s while
+          0x04 stayed 0x01, until the next periodic top-of-hour 0x04 resynced.
+
+        Does NOT cross-check:
+        - heating zones ON + heating_active OFF: normal during startup (~3-4 min)
+          and internal compressor pauses (12-16 min observed on 2026-12-05).
+        - dhw_power OFF + dhw_active / ibh_running ON: scheduled DHW disinfection
+          runs with normal dhw_power OFF (#129).
+        """
+        if len(merged) < self.min_len or merged[0] != self.subtype:
+            return False
+        if not (merged[ATW_ENERGY_NOTIFY_FLAGS_INDEX] & ATW_ENERGY_FLAG_HEATING):
+            return False
+        basic = status.c3_basic
+        if not isinstance(basic, C3BasicStatus):
+            return False
+        return not basic.zone1_power and not basic.zone2_power
+
 
 ATW_PUSH_ENERGY = AtwPushEnergy()
 

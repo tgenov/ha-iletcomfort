@@ -50,6 +50,13 @@ OFFLINE_REPAIR_THRESHOLD = 5
 # to cache before escalating from DEBUG to a single WARNING (issue #44).
 SUSTAINED_FAILURE_THRESHOLD = 5
 
+# Number of consecutive fresh polls in combined mode whose status contradicts
+# the cached push energy operating flags (e.g. all heating zones OFF while 0x04
+# still reports Heating Active) before marking the flags stale/unknown (#385).
+# At 60 s polling, 3 consecutive fresh polls provide a ~2-3 min grace window
+# over normal shutdown lag (~9 s on #129) without a blind time-based expiry.
+ENERGY_FLAG_CONTRADICTION_THRESHOLD = 3
+
 QueryKind = Literal["status", "sensors"]
 RepairAction = Literal["create", "delete"]
 WatchdogAction = Literal["schedule", "cancel"]
@@ -98,7 +105,8 @@ class MergeSnapshot:
     - ``reused_subtypes``: the optional subtypes the last poll reused
       without asking again (sorted).
     - ``energy_flags_stale``: the 0x04 status flags are unknown after an
-      MQTT outage that outlasted the grace period (#315).
+      MQTT outage that outlasted the grace period (#315) or after a sustained
+      contradiction against fresh polled status (#385).
     """
 
     counter_source: CounterSource | None = None
@@ -176,6 +184,9 @@ class AcquisitionHealthStateMachine:
         # 0x04 frame.
         self._push_outage_exceeded = False
         self._energy_flags_stale = False
+        # HA-primary mode with push (#385): consecutive fresh polls whose
+        # status contradicted the cached push energy operating flags.
+        self._energy_flag_contradiction_polls = 0
         # Phone app mode (#368): monotonic time of the first disconnect of
         # the current MQTT outage (None while connected or without a clock).
         self._push_down_since: float | None = None
@@ -377,6 +388,7 @@ class AcquisitionHealthStateMachine:
         self._pending_push_status = None
         self._reused_subtypes = frozenset()
         self._energy_flags_stale = False
+        self._energy_flag_contradiction_polls = 0
         if (
             not self._tracks_status_freshness(adapter)
             and self._health.mqtt_status_fresh is not None
@@ -511,6 +523,11 @@ class AcquisitionHealthStateMachine:
             self._energy.forget_frames()
         adapter = get_adapter(sn8)
         self._last_adapter = adapter
+        contradiction_logs = self._check_energy_flag_contradiction(
+            adapter,
+            status,
+            fresh_status=status_received_at is not None or pushed_status_won,
+        )
         state = self._stamp(
             build_snapshot(
                 adapter,
@@ -527,7 +544,47 @@ class AcquisitionHealthStateMachine:
             state=state,
             publish_state=True,
             repair_action=repair_action,
-            log_events=source_logs,
+            log_events=source_logs + contradiction_logs,
+        )
+
+    def _check_energy_flag_contradiction(
+        self,
+        adapter: ProtocolAdapter,
+        status: ITSStatus,
+        *,
+        fresh_status: bool,
+    ) -> tuple[tuple[int, str], ...]:
+        """Mark push energy flags stale after sustained contradiction (#385).
+
+        Only runs in combined mode on a fresh status observation (never on a
+        cache-fallback poll). A single fresh status that agrees with the flags
+        resets the streak. Once the streak reaches
+        ``ENERGY_FLAG_CONTRADICTION_THRESHOLD``, ``_energy_flags_stale`` is
+        set so the operating flags read unknown until the next *live* push
+        energy frame arrives; counters and temperatures keep their value.
+        """
+        if not self._combined or not fresh_status or self._energy_flags_stale:
+            return ()
+        rules = adapter.push_energy
+        merged = self._energy.merged
+        if rules is None or merged is None:
+            self._energy_flag_contradiction_polls = 0
+            return ()
+        if not rules.flags_contradict_status(merged, status):
+            self._energy_flag_contradiction_polls = 0
+            return ()
+        self._energy_flag_contradiction_polls += 1
+        if self._energy_flag_contradiction_polls < ENERGY_FLAG_CONTRADICTION_THRESHOLD:
+            return ()
+        self._energy_flags_stale = True
+        self._energy_flag_contradiction_polls = 0
+        return (
+            (
+                logging.INFO,
+                f"Push energy operating flags contradicted fresh status for "
+                f"{ENERGY_FLAG_CONTRADICTION_THRESHOLD} consecutive polls; "
+                f"marking flags unknown until the next live push",
+            ),
         )
 
     def _advance_offline_repair(self) -> RepairAction | None:
@@ -729,6 +786,17 @@ class AcquisitionHealthStateMachine:
             # A poll that is running now must not overwrite this newer
             # status with its older answer (#314, ``on_poll_complete``).
             self._pending_push_status = (decoded_status, received_at, now)
+        rules = adapter.push_energy
+        merged = self._energy.merged
+        if (
+            rules is None
+            or merged is None
+            or not rules.flags_contradict_status(merged, decoded_status)
+        ):
+            # A pushed status that agrees with the flags resets any pending
+            # contradiction streak; bursts of pushed 0x01 frames never
+            # increment the poll-based threshold (#385).
+            self._energy_flag_contradiction_polls = 0
         raw_frames = dict(cached_state.raw_frames)
         if decoded_status.raw_body:
             raw_frames[0x01] = bytes(decoded_status.raw_body)
@@ -812,13 +880,15 @@ class AcquisitionHealthStateMachine:
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[rules.subtype] = bytes(energy_body)
         if received_at is not None:
-            # Only a live frame ends the post-outage "flags unknown" state
-            # (#315). A retained replay can be hours old (#334), so while
-            # stale it still applies its counters (guarded) and t4, but the
-            # overlay keeps IBH/DHW/TBH unknown. The flags can therefore read
-            # unknown until the unit next changes a flag, which can take
-            # hours; that is by design (a stale "on" would be wrong).
+            # Only a live frame ends the post-outage / contradiction "flags
+            # unknown" state (#315, #385). A retained replay can be hours old
+            # (#334), so while stale it still applies its counters (guarded)
+            # and t4, but the overlay keeps IBH/DHW/Heating Active/TBH unknown.
+            # The flags can therefore read unknown until the unit next sends a
+            # live frame, which can take hours; that is by design (a stale
+            # "on" would be wrong).
             self._energy_flags_stale = False
+            self._energy_flag_contradiction_polls = 0
         if received_at is not None:
             # A live frame (not a retained broker replay): the push source
             # delivers, so a pending "push" latches (#314).
@@ -870,6 +940,7 @@ class AcquisitionHealthStateMachine:
         expected, so nothing can have changed unseen.
         """
         self._push_outage_exceeded = False
+        self._energy_flag_contradiction_polls = 0
         return AcquisitionTransition(health=self._health)
 
     def on_link_restored(
@@ -890,6 +961,7 @@ class AcquisitionHealthStateMachine:
         if not self._combined:
             return AcquisitionTransition(health=self._health)
         self._energy_flags_stale = True
+        self._energy_flag_contradiction_polls = 0
         if cached_state is None:
             return AcquisitionTransition(health=self._health)
         adapter = get_adapter(sn8)
@@ -937,6 +1009,7 @@ class AcquisitionHealthStateMachine:
 __all__ = [
     "AcquisitionHealthStateMachine",
     "AcquisitionTransition",
+    "ENERGY_FLAG_CONTRADICTION_THRESHOLD",
     "HealthSnapshot",
     "MergeSnapshot",
     "OFFLINE_REPAIR_THRESHOLD",
