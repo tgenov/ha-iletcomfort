@@ -47,7 +47,6 @@ import asyncio
 import functools
 import logging
 import re
-import sys
 import threading
 import time
 from collections import Counter
@@ -591,12 +590,6 @@ def is_import_owner(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _classify_current() -> tuple[str, int | None]:
-    """Classify the exception that is being handled."""
-    err = sys.exc_info()[1]
-    return _classify(err) if isinstance(err, Exception) else ("unexpected", None)
-
-
 def _classify(err: Exception) -> tuple[str, int | None]:
     """Return ``(kind, code)`` of an error that a later run can repair.
 
@@ -948,11 +941,11 @@ class EnergyHistorySync:
                 await self._async_import_days([day], rule, serial)
             except AuthError:
                 raise
-            except EnergyCloudError:
+            except EnergyCloudError as err:
                 count = self._record_day_failure(day)
                 if count < MAX_DAY_FAILURES:
                     raise
-                kind, code = _classify_current()
+                kind, code = _classify(err)
                 _LOGGER.warning(
                     "One day of the energy history failed in %d runs (%s, code=%s); "
                     "the backfill skips it",

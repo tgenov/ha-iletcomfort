@@ -328,11 +328,6 @@ def _u16(body: bytes | bytearray, index: int) -> int | None:
     return None if raw == _UNUSED_U16 else raw
 
 
-def _u16_tenths(body: bytes | bytearray, index: int) -> float | None:
-    raw = _u16(body, index)
-    return None if raw is None else raw / 10
-
-
 def _temp(body: bytes | bytearray, index: int) -> float | None:
     """Signed i16 x10 temperature; ``None`` for an unused marker."""
     if len(body) < index + 2:

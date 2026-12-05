@@ -27,15 +27,6 @@ from .views import ClimateView, EntityCapabilities, ViewContext, status_active_s
 from .write import WriteContext, WritePlan
 
 
-def profile_climate_temp_bounds(
-    profile: ModelProfile, set_mode: int | None
-) -> tuple[float, float]:
-    """Return ``(min_temp, max_temp)`` for ``profile`` and SET ``set_mode``."""
-    from . import get_adapter
-
-    return get_adapter(profile).climate_temp_bounds(None, set_mode)
-
-
 @dataclass(frozen=True)
 class HeatPumpState:
     """Normalized, profile-agnostic snapshot of a heat pump poll cycle.

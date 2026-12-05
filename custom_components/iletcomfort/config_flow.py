@@ -151,7 +151,7 @@ class ILetComfortConfigFlow(ConfigFlow, domain=DOMAIN):
                     return await self.async_step_device()
 
         # HA 2026.10+ types data_schema as probatio.Schema, while this
-        # integration supports HA 2024.1+ where voluptuous.Schema is required.
+        # integration supports HA 2025.11+ where voluptuous.Schema is required.
         return self.async_show_form(
             step_id="user",
             data_schema=cast(Any, STEP_USER_DATA_SCHEMA),
@@ -283,8 +283,8 @@ class ILetComfortOptionsFlow(OptionsFlow):
     def _offers_energy_history(self) -> bool:
         """Offer the energy-history import only where it can run (#278).
 
-        The account region must have energy hosts, and the vendor label time
-        rule must be known (it is not yet, #281).
+        The account region must have energy hosts and a configured vendor label
+        time rule (#281).
         """
         region = self.config_entry.data.get(CONF_REGION, DEFAULT_REGION)
         return energy_sync.energy_history_available(region)
