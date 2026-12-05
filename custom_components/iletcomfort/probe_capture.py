@@ -279,19 +279,30 @@ async def _run_pages_probe(
     captured_at: datetime,
 ) -> dict[str, Any]:
     results: dict[str, Any] = {}
+    use_async = getattr(coordinator.client, "uses_async_transport", False) is True
     async with coordinator._write_lock:
         for page in PROBE_PAGES:
             key = f"0x{page:04x}"
             cmd = _build_page_query(page)
             try:
-                raw_hex = await coordinator.session.async_run_authenticated(
-                    partial(
-                        coordinator.client.query_hex_command,
-                        coordinator.appliance_code,
-                        cmd,
-                    ),
-                    reason=f"diagnostic page probe {key}",
-                )
+                if use_async:
+                    raw_hex = await coordinator.session.async_run_authenticated_coro(
+                        partial(
+                            coordinator.client.async_query_hex_command,
+                            coordinator.appliance_code,
+                            cmd,
+                        ),
+                        reason=f"diagnostic page probe {key}",
+                    )
+                else:
+                    raw_hex = await coordinator.session.async_run_authenticated(
+                        partial(
+                            coordinator.client.query_hex_command,
+                            coordinator.appliance_code,
+                            cmd,
+                        ),
+                        reason=f"diagnostic page probe {key}",
+                    )
             except ApiError as err:
                 results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
                 continue
@@ -326,19 +337,30 @@ async def _run_subtypes_probe(
 ) -> dict[str, Any]:
     results: dict[str, Any] = {}
     adapter = get_adapter(coordinator.sn8)
+    use_async = getattr(coordinator.client, "uses_async_transport", False) is True
     async with coordinator._write_lock:
         for subtype in PROBE_SUBTYPES:
             key = f"0x{subtype:02x}"
             cmd = adapter.build_query(subtype)
             try:
-                raw_hex = await coordinator.session.async_run_authenticated(
-                    partial(
-                        coordinator.client.query_hex_command,
-                        coordinator.appliance_code,
-                        cmd,
-                    ),
-                    reason=f"diagnostic subtype probe {key}",
-                )
+                if use_async:
+                    raw_hex = await coordinator.session.async_run_authenticated_coro(
+                        partial(
+                            coordinator.client.async_query_hex_command,
+                            coordinator.appliance_code,
+                            cmd,
+                        ),
+                        reason=f"diagnostic subtype probe {key}",
+                    )
+                else:
+                    raw_hex = await coordinator.session.async_run_authenticated(
+                        partial(
+                            coordinator.client.query_hex_command,
+                            coordinator.appliance_code,
+                            cmd,
+                        ),
+                        reason=f"diagnostic subtype probe {key}",
+                    )
             except ApiError as err:
                 results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
                 continue

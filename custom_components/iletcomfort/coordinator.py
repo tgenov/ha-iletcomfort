@@ -112,7 +112,13 @@ from .push_supervisor import (
 from .push_supervisor import (
     PrimaryPushSupervisor,
 )
-from .session import DollinSessionManager, SessionPolicyError
+from .session import (
+    DollinSessionManager,
+    ReauthError,
+    SessionPolicyError,
+    is_login_auth_error_code,
+    is_token_rejected_code,
+)
 
 if TYPE_CHECKING:
     from .energy_sync import EnergyHistorySync
@@ -529,12 +535,18 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
                 reauth_error_types=(ApiError,),
             )
         except AuthError as err:
-            raise ConfigEntryAuthFailed(
-                f"Re-auth failed: {err}",
-                translation_domain=DOMAIN,
-                translation_key="reauth_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
+            if (
+                not isinstance(err, ReauthError)
+                and is_login_auth_error_code(err.code)
+                and not is_token_rejected_code(err.code)
+            ):
+                raise ConfigEntryAuthFailed(
+                    f"Re-auth failed: {err}",
+                    translation_domain=DOMAIN,
+                    translation_key="reauth_failed",
+                    translation_placeholders={"error": str(err)},
+                ) from err
+            raise UpdateFailed(f"Re-auth failed: {err}") from err
         except Exception as err:
             if self.data is not None:
                 _LOGGER.warning("Poll error, using cached data: %s", err)
@@ -926,10 +938,21 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         try:
             await self.session.async_load_or_login()
         except AuthError as err:
-            raise ConfigEntryAuthFailed(
-                f"Re-auth failed: {err}",
+            if (
+                not isinstance(err, ReauthError)
+                and is_login_auth_error_code(err.code)
+                and not is_token_rejected_code(err.code)
+            ):
+                raise ConfigEntryAuthFailed(
+                    f"Re-auth failed: {err}",
+                    translation_domain=DOMAIN,
+                    translation_key="reauth_failed",
+                    translation_placeholders={"error": str(err)},
+                ) from err
+            raise ConfigEntryNotReady(
+                f"Could not connect to iLetComfort cloud: {err}",
                 translation_domain=DOMAIN,
-                translation_key="reauth_failed",
+                translation_key="setup_connection_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
         except (ApiError, aiohttp.ClientError, TimeoutError, requests.RequestException) as err:
