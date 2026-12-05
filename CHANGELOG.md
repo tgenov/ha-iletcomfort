@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.52.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.52.0...v0.52.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **atw:** detect all-idle 0x02 schedule frames with mixed slot temps ([#419](https://github.com/tgenov/ha-iletcomfort/issues/419)) ([#422](https://github.com/tgenov/ha-iletcomfort/issues/422)) ([dd91bcc](https://github.com/tgenov/ha-iletcomfort/commit/dd91bcc2ab9e4fb2eeffb9a758a2c61b5ba5b764))
+* **health:** detect sustained 0x04 operating-flag contradictions in combined mode ([#385](https://github.com/tgenov/ha-iletcomfort/issues/385)) ([#420](https://github.com/tgenov/ha-iletcomfort/issues/420)) ([be53839](https://github.com/tgenov/ha-iletcomfort/commit/be53839febb8efa953f5c46eadb134c34a430b6f))
+
 ## [0.52.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.51.2...v0.52.0) (2026-12-04)
 
 
