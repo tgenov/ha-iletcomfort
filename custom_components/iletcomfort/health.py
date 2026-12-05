@@ -271,6 +271,28 @@ class AcquisitionHealthStateMachine:
             energy_received_at=self._energy_received_at,
         )
 
+    def _build_state(
+        self,
+        adapter: ProtocolAdapter,
+        status: ITSStatus,
+        sensors: ITSSensors | None,
+        raw_frames: Mapping[int, bytes],
+        *,
+        retained_subtypes: bool,
+    ) -> HeatPumpState:
+        """Build and timestamp a snapshot with the current energy overlay and context."""
+        return self._stamp(
+            build_snapshot(
+                adapter,
+                status,
+                sensors,
+                raw_frames,
+                retained_subtypes=retained_subtypes,
+                energy_notify=self._energy.merged,
+                context=self._overlay_context(),
+            )
+        )
+
     @property
     def policy(self) -> SessionPolicy:
         return self._policy
@@ -521,23 +543,18 @@ class AcquisitionHealthStateMachine:
             # supersede any pushed energy state (raw_frames is rebuilt
             # without the push frame too).
             self._energy.forget_frames()
-        adapter = get_adapter(sn8)
         self._last_adapter = adapter
         contradiction_logs = self._check_energy_flag_contradiction(
             adapter,
             status,
             fresh_status=status_received_at is not None or pushed_status_won,
         )
-        state = self._stamp(
-            build_snapshot(
-                adapter,
-                status,
-                sensors,
-                raw_frames,
-                retained_subtypes=pushed_status_won,
-                energy_notify=self._energy.merged,
-                context=self._overlay_context(),
-            )
+        state = self._build_state(
+            adapter,
+            status,
+            sensors,
+            raw_frames,
+            retained_subtypes=pushed_status_won,
         )
         return AcquisitionTransition(
             health=self._health,
@@ -704,16 +721,12 @@ class AcquisitionHealthStateMachine:
             ):
                 self._energy_flags_stale = True
                 if cached_state is not None:
-                    state = self._stamp(
-                        build_snapshot(
-                            adapter,
-                            cached_state.status,
-                            cached_state.sensors,
-                            dict(cached_state.raw_frames),
-                            retained_subtypes=True,
-                            energy_notify=self._energy.merged,
-                            context=self._overlay_context(),
-                        )
+                    state = self._build_state(
+                        adapter,
+                        cached_state.status,
+                        cached_state.sensors,
+                        dict(cached_state.raw_frames),
+                        retained_subtypes=True,
                     )
                     return AcquisitionTransition(
                         health=self._health,
@@ -800,16 +813,12 @@ class AcquisitionHealthStateMachine:
         raw_frames = dict(cached_state.raw_frames)
         if decoded_status.raw_body:
             raw_frames[0x01] = bytes(decoded_status.raw_body)
-        state = self._stamp(
-            build_snapshot(
-                adapter,
-                decoded_status,
-                cached_state.sensors,
-                raw_frames,
-                retained_subtypes=True,
-                energy_notify=self._energy.merged,
-                context=self._overlay_context(),
-            )
+        state = self._build_state(
+            adapter,
+            decoded_status,
+            cached_state.sensors,
+            raw_frames,
+            retained_subtypes=True,
         )
         return (
             AcquisitionTransition(
@@ -874,12 +883,10 @@ class AcquisitionHealthStateMachine:
                     ),
                 ),
             )
-        if received_at is not None:
-            self._energy_received_at = received_at
-
         raw_frames = dict(cached_state.raw_frames)
         raw_frames[rules.subtype] = bytes(energy_body)
         if received_at is not None:
+            self._energy_received_at = received_at
             # Only a live frame ends the post-outage / contradiction "flags
             # unknown" state (#315, #385). A retained replay can be hours old
             # (#334), so while stale it still applies its counters (guarded)
@@ -889,7 +896,6 @@ class AcquisitionHealthStateMachine:
             # "on" would be wrong).
             self._energy_flags_stale = False
             self._energy_flag_contradiction_polls = 0
-        if received_at is not None:
             # A live frame (not a retained broker replay): the push source
             # delivers, so a pending "push" latches (#314).
             self._counter_source.observe_live()
@@ -902,16 +908,12 @@ class AcquisitionHealthStateMachine:
             ),
             observed_at=observed_at,
         )
-        state = self._stamp(
-            build_snapshot(
-                adapter,
-                cached_state.status,
-                cached_state.sensors,
-                raw_frames,
-                retained_subtypes=True,
-                energy_notify=self._energy.merged,
-                context=self._overlay_context(),
-            )
+        state = self._build_state(
+            adapter,
+            cached_state.status,
+            cached_state.sensors,
+            raw_frames,
+            retained_subtypes=True,
         )
         return AcquisitionTransition(
             health=self._health,
@@ -965,16 +967,12 @@ class AcquisitionHealthStateMachine:
         if cached_state is None:
             return AcquisitionTransition(health=self._health)
         adapter = get_adapter(sn8)
-        state = self._stamp(
-            build_snapshot(
-                adapter,
-                cached_state.status,
-                cached_state.sensors,
-                dict(cached_state.raw_frames),
-                retained_subtypes=True,
-                energy_notify=self._energy.merged,
-                context=self._overlay_context(),
-            )
+        state = self._build_state(
+            adapter,
+            cached_state.status,
+            cached_state.sensors,
+            dict(cached_state.raw_frames),
+            retained_subtypes=True,
         )
         return AcquisitionTransition(health=self._health, state=state, publish_state=True)
 
