@@ -244,17 +244,6 @@ DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {
         "protocols.kjrh120l.build_kjrh120l_query",
         "protocols.kjrh120l.kjrh120l_silent_block",
     },
-    # The KJRH-120L DHW number and the run mode select use the dialect's
-    # ranges and run-mode codes (#149).
-    "number.py": {
-        "protocols.kjrh120l.KJRH120L_DHW_TEMP_MAX",
-        "protocols.kjrh120l.KJRH120L_DHW_TEMP_MIN",
-    },
-    "select.py": {
-        "protocols.kjrh120l.KJRH120L_RUN_MODE_COOL",
-        "protocols.kjrh120l.KJRH120L_RUN_MODE_HEAT",
-        "protocols.kjrh120l.KJRH120L_RUN_MODE_AUTO",  # Auto, #69
-    },
 }
 
 
@@ -354,7 +343,7 @@ def test_push_supervisor_does_not_import_the_coordinator() -> None:
 
 def test_entity_platforms_use_semantic_commands_only() -> None:
     """Entity platforms must route writes through HeatPumpCommand, never build raw hex (#113)."""
-    forbidden_modules = {"c3_frame"}
+    forbidden_modules = {"c3_frame", "c3_basic"}
     forbidden_calls = {
         "send_hex_command",
         "build_c3_frame",

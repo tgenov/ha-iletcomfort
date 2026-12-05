@@ -874,6 +874,10 @@ class Kjrh120lAdapter:
     offers_c3_basic_control = False
     supports_primary_push = False
     probe_catalogue: tuple[OptionalProbe, ...] = KJRH120L_PROBE_CATALOGUE
+    dhw_default_target_range: tuple[float, float] | None = (
+        float(KJRH120L_DHW_TEMP_MIN),
+        float(KJRH120L_DHW_TEMP_MAX),
+    )
     latches_zone1_capability = True
     polls_extended_telemetry = False
     # Silent is status body[21] only; the legacy ITS ctrl_flag is not decoded
