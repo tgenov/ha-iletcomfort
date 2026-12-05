@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.53.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.52.2...v0.53.0) (2026-12-05)
+
+
+### Features
+
+* upgrade integration for Gold and Platinum HA Quality Scale standards ([#441](https://github.com/tgenov/ha-iletcomfort/issues/441)) ([4354395](https://github.com/tgenov/ha-iletcomfort/commit/4354395de905e37c78c5094c80f5f06f9d0cf070))
+
 ## [0.52.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.52.1...v0.52.2) (2026-12-05)
 
 
