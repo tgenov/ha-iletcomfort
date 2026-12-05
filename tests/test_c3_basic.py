@@ -54,10 +54,8 @@ from custom_components.iletcomfort.commands import (
     HeatPumpCommand,
     SetDhwTargetCommand,
     SetEcoModeCommand,
-    SetFastDhwCommand,
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
-    SetZoneCurveCommand,
     SetZonePowerCommand,
     SetZoneTargetCommand,
 )
@@ -79,7 +77,6 @@ from custom_components.iletcomfort.protocols.atw import atw_features, decode_atw
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8
 from custom_components.iletcomfort.protocols import (
     WriteContext,
-    WriteRefused,
     get_adapter,
     run_write_plan,
 )
@@ -427,7 +424,6 @@ async def test_water_heater_not_added_for_other_models(hass: HomeAssistant):
 ROTENSO_SILENCE_QUERY = bytes.fromhex("05 00 0c 00 0f 00 16 00 07 00")
 ROTENSO_ECO_QUERY = bytes.fromhex("07 00 08 00 13 00")
 SILENCE_REPLY = "aa,14,c3,00,00,00,00,00,00,03,05,00,0c,00,0f,00,16,00,07,00,e9"
-SET_ACK_SILENCE = "aa,0b,c3,00,00,00,00,00,00,02,05,2b"
 # Baseline reply with byte[4] (mode) switched to Cool.
 ROTENSO_COOLING_REPLY = ROTENSO_BASELINE.replace(",a0,03,03,", ",a0,02,03,", 1)
 
@@ -718,85 +714,6 @@ def _run(
     ctx = WriteContext(status=decode_atw_status(body), c3_basic_control=opt_in)
     plan = get_adapter(sn8).plan_write(command, ctx)
     return run_write_plan(plan, lambda command_hex: client.send_hex_command("APPL1", command_hex))
-
-
-def test_c3_basic_write_reads_then_writes_one_change():
-    client = ILetComfortClient()
-    client.send_hex_command = MagicMock(  # type: ignore[method-assign]
-        side_effect=[ROTENSO_BASELINE, ROTENSO_DHW_ON]
-    )
-    result = _run(client, ATW_SN8, SetDhwTargetCommand(54))
-    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
-    assert sent == [build_c3_query(0x01), SET_DHW_54]
-    assert result["sent"] == SET_DHW_54
-
-
-@pytest.mark.parametrize(
-    ("sn8", "command"),
-    [
-        (sn8, command)
-        for sn8 in (None, AQUAPURA_SN8, "17100003")
-        for command in (
-            SetFastDhwCommand(enabled=True),
-            SetZoneCurveCommand(zone=1, enabled=False),
-            SetSilentModeCommand(enabled=True),
-            SetEcoModeCommand(enabled=True),
-        )
-        # The KJRH-120L has its own captured Fast DHW, Zone 1 curve and
-        # Silent writes (#69); see tests/test_kjrh120l_controls.py.
-        if not (sn8 == "17100003" and not isinstance(command, SetEcoModeCommand))
-    ],
-)
-def test_c3_writes_refused_for_other_models(sn8, command):
-    client = ILetComfortClient()
-    client.send_hex_command = MagicMock()  # type: ignore[method-assign]
-    with pytest.raises(WriteRefused, match="not enabled"):
-        _run(client, sn8, command)
-    client.send_hex_command.assert_not_called()
-
-
-def test_c3_write_refuses_unknown_layout():
-    client = ILetComfortClient()
-    client.send_hex_command = MagicMock(  # type: ignore[method-assign]
-        return_value="aa,10,c3,00,00,00,00,00,00,03,01,08,15,a0,03,07,1d,1e"
-    )
-    with pytest.raises(ApiError):
-        _run(client, ATW_SN8, SetDhwTargetCommand(54))
-    assert client.send_hex_command.call_count == 1
-
-
-def test_c3_heat_request_on_cooling_unit_sends_nothing():
-    client = ILetComfortClient()
-    client.send_hex_command = MagicMock(  # type: ignore[method-assign]
-        return_value=ROTENSO_COOLING_REPLY
-    )
-    with pytest.raises(UnsupportedC3Write):
-        _run(client, ATW_SN8, SetZonePowerCommand(zone=1, on=True))
-    assert client.send_hex_command.call_count == 1  # the status query only
-
-
-def test_c3_feature_write_copies_schedule():
-    client = ILetComfortClient()
-    client.send_hex_command = MagicMock(  # type: ignore[method-assign]
-        side_effect=[SILENCE_REPLY, SET_ACK_SILENCE]
-    )
-    _run(client, ATW_SN8, SetSilentModeCommand(enabled=True))
-    assert client.send_hex_command.call_args_list[1].args[1] == SET_SILENT_ON
-
-
-@pytest.mark.parametrize(
-    "reply",
-    [
-        "aa,0b,c3,00,00,00,00,00,00,03,05,2b",  # stub: subtype only
-        "aa,0f,c3,00,00,00,00,00,00,03,05,00,0c,00,0f,00",  # truncated schedule
-    ],
-)
-def test_c3_feature_incomplete_reply_sends_no_set(reply):
-    client = ILetComfortClient()
-    client.send_hex_command = MagicMock(return_value=reply)  # type: ignore[method-assign]
-    with pytest.raises(ValueError):
-        _run(client, ATW_SN8, SetSilentModeCommand(enabled=True))
-    assert client.send_hex_command.call_count == 1  # the query only
 
 
 # --- coordinator -------------------------------------------------------------

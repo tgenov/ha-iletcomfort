@@ -249,3 +249,27 @@ def test_kjrh120l_outdoor_absent_leaves_t4_unknown() -> None:
     )
     assert out.t4_temp is None
     assert out.th_temp is None
+
+
+@pytest.mark.parametrize(
+    ("raw_t4", "expected"),
+    [
+        (0xBF, -5.0),  # sub-zero outdoor temp (-5 °C)
+        (0xFF, None),  # disconnected/fill sentinel (out of range)
+        (0x00, None),  # zero-fill outside plausible range
+    ],
+)
+def test_kjrh120l_outdoor_temp_subzero_and_sentinels(
+    raw_t4: int, expected: float | None
+) -> None:
+    """body[57] decodes sub-zero values and rejects out-of-range sentinels."""
+    adapter = get_adapter(KJRH_SN8)
+    body = bytearray(_hex_csv(REPORTER_FRAMES[0][1]))
+    body[57] = raw_t4
+    status = adapter.decode_status(decode_its_status(body))
+    out = adapter.decode_sensors(
+        decode_its_sensors(bytearray(_hex_csv(_STATIC_0X02_100))), status
+    )
+    assert status.kjrh120l is not None
+    assert status.kjrh120l.outdoor_temp == expected
+    assert out.t4_temp == expected

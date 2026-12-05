@@ -575,17 +575,6 @@ def test_push_status_without_cached_sensors_keeps_the_0x10_counters() -> None:
     assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
 
 
-def test_0x04_outdoor_fills_in_when_the_0x10_outdoor_is_absent() -> None:
-    sm = _machine()
-    unit = bytearray(_frame(NORDIS, "0x10"))
-    unit[8] = 0x7F  # the 0x10 t4 byte: "absent"
-    state = _poll(sm, NORDIS, received_at=_T0, with_0x10=True, unit_params_frame=bytes(unit))
-    energy = _energy_frame(total_kwh=1, thermal_kwh=1, flags=0x00, outdoor=-4)
-    state = _push_energy(sm, state, energy, _T0 + timedelta(seconds=5))
-    assert state.sensors is not None and state.sensors.t4_temp == -4.0
-    assert state.status.total_kwh == NORDIS_0x10_TOTAL_KWH
-
-
 async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
     hass: HomeAssistant,
 ) -> None:

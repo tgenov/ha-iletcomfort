@@ -57,7 +57,6 @@ def _coordinator(body: bytes) -> MagicMock:
     coordinator.sn8 = KJRH120L_SN8
     coordinator.last_update_success = True
     coordinator.data = make_state(decode_kjrh120l_status(body), ITSSensors(), sn8=KJRH120L_SN8)
-    coordinator.c3_basic_controllable = None
     return bind_write_path(coordinator, kjrh120l_zone1_latched=True)
 
 

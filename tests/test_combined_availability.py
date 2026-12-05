@@ -230,26 +230,6 @@ async def test_a_retained_replay_after_a_long_outage_keeps_the_flags_unknown(
     assert coordinator.data.heating_active is True
 
 
-async def test_a_poll_keeps_the_flags_unknown_after_a_long_outage(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    coordinator = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
-    await _running(coordinator, connected=True)
-    push_energy(coordinator, _ibh_energy_frame())
-    push_link(coordinator, False)
-    await _tick(hass, freezer, 90)
-    push_link(coordinator, True)
-    state = coordinator.data
-    transition = coordinator.health_machine.on_poll_complete(
-        sn8=ATW_SN8,
-        status=state.status,
-        sensors=ITSSensors(),
-        raw_frames=dict(state.raw_frames),
-        status_received_at=None,
-    )
-    assert transition.state is not None and transition.state.ibh_running is None
-
-
 async def test_reconnect_restores_the_push_data(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:

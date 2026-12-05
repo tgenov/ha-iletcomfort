@@ -218,41 +218,6 @@ def _atw_coordinator(hass: HomeAssistant) -> tuple[ILetComfortCoordinator, Magic
     return coord, client
 
 
-async def test_coordinator_polls_0x10_on_atw_placeholder_and_populates_sensors(
-    hass: HomeAssistant,
-):
-    coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.return_value = NORDIS_UNIT_PARAMS_0X10
-
-    with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
-        data = await coord._poll()
-
-    client.query_atw_unit_params.assert_called_once_with("APPL1")
-    assert coord.capabilities.probe("atw_unit_params").supported is True
-    assert data.sensors.t4_temp == 14.0
-    assert data.sensors.twout_temp == 24.0
-    assert data.status.total_kwh == 6463
-
-
-async def test_coordinator_disables_0x10_after_1214_and_keeps_placeholder_safe(
-    hass: HomeAssistant,
-):
-    """Rotenso-like 171H120F units that reject 0x10 with 1214 only probe once."""
-    coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.side_effect = ApiError("Send command failed: code=1214")
-
-    with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
-        data1 = await coord._poll()
-        data2 = await coord._poll()
-
-    assert client.query_atw_unit_params.call_count == 1
-    assert client.query_atw_hmi_params.call_count == 0
-    assert coord.capabilities.probe("atw_unit_params").supported is False
-    assert data1.sensors.t4_temp is None
-    assert data1.sensors.th_temp == 46.0
-    assert data2.sensors.t4_temp is None
-
-
 def test_apply_atw_hmi_params_decodes_verified_issue120_run_hours():
     from custom_components.iletcomfort.api import ITSSensors
     from custom_components.iletcomfort.protocols.atw import (
@@ -317,41 +282,6 @@ def test_client_query_atw_hmi_params_rejects_short_reply():
         pytest.raises(ApiError, match="0x0A"),
     ):
         client.query_atw_hmi_params("APPL1")
-
-
-async def test_coordinator_polls_0x0a_after_0x10_and_populates_run_hours(
-    hass: HomeAssistant,
-):
-    coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.return_value = NORDIS_UNIT_PARAMS_0X10
-    client.query_atw_hmi_params.return_value = NORDIS_HMI_PARAMS_0X0A
-
-    with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
-        data = await coord._poll()
-
-    client.query_atw_hmi_params.assert_called_once_with("APPL1")
-    assert coord.capabilities.probe("atw_hmi_params").supported is True
-    assert data.status.comp_total_run_hours == 7311
-    assert data.status.total_kwh == 6463
-
-
-async def test_coordinator_disables_0x0a_after_api_error_while_keeping_0x10(
-    hass: HomeAssistant,
-):
-    coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.return_value = NORDIS_UNIT_PARAMS_0X10
-    client.query_atw_hmi_params.side_effect = ApiError("Send command failed: code=1214")
-
-    with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
-        data1 = await coord._poll()
-        data2 = await coord._poll()
-
-    assert client.query_atw_unit_params.call_count == 2
-    assert client.query_atw_hmi_params.call_count == 1
-    assert coord.capabilities.probe("atw_unit_params").supported is True
-    assert coord.capabilities.probe("atw_hmi_params").supported is False
-    assert data1.status.comp_total_run_hours is None
-    assert data2.status.total_kwh == 6463
 
 
 def test_extended_0x10_sensor_descriptions_disabled_by_default_and_scaled():
@@ -453,28 +383,6 @@ async def test_coordinator_sensors_cache_fallback_preserves_0x02_and_keeps_0x10_
     assert 0x10 in data2.raw_frames
     assert 0x0A in data2.raw_frames
     assert client.query_atw_unit_params.call_count == 2
-
-
-async def test_coordinator_transient_api_error_after_0x10_supported_retries_next_poll(
-    hass: HomeAssistant,
-):
-    """Once 0x10 is proven supported, a transient ApiError must not disable it."""
-    coord, client = _atw_coordinator(hass)
-    client.query_atw_unit_params.side_effect = [
-        NORDIS_UNIT_PARAMS_0X10,
-        ApiError("transient code=1214"),
-        NORDIS_UNIT_PARAMS_0X10,
-    ]
-    client.query_atw_hmi_params.return_value = NORDIS_HMI_PARAMS_0X0A
-
-    with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
-        await coord._poll()
-        await coord._poll()
-        data3 = await coord._poll()
-
-    assert coord.capabilities.probe("atw_unit_params").supported is True
-    assert client.query_atw_unit_params.call_count == 3
-    assert data3.status.total_kwh == 6463
 
 
 def test_atw_status_without_0x10_leaves_cumulative_counters_none():

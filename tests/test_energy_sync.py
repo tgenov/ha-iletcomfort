@@ -724,6 +724,15 @@ def test_the_time_rule_is_fixed_utc1() -> None:
     assert len(values) == 1
     assert isinstance(values[0], ast.Name) and values[0].id == "CANDIDATE_RULE_FIXED_UTC1"
 
+    # POSIX sign inversion: Etc/GMT-1 is UTC+1 all year (no DST), start-of-hour.
+    from zoneinfo import ZoneInfo
+
+    rule = energy_sync.CANDIDATE_RULE_FIXED_UTC1
+    assert rule.tz == ZoneInfo("Etc/GMT-1")
+    assert rule.label_is_hour_end is False
+    for month in (1, 3, 7, 10, 12):
+        assert rule.tz.utcoffset(datetime(2026, month, 15)) == timedelta(hours=1)
+
 
 async def test_disabled_option_means_no_sync(hass: HomeAssistant) -> None:
     entry = make_entry(enabled=False)

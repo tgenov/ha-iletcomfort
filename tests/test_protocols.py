@@ -540,8 +540,7 @@ def test_build_snapshot_retained_mode_applies_only_0x10_counters() -> None:
     assert full.status.exv_drg != status.exv_drg
     assert retained.status.total_kwh == full.status.total_kwh
     assert retained.status.total_thermal_kwh == full.status.total_thermal_kwh
-    # Sensor-side 0x10 values are not re-applied in retained mode; the
-    # retained sensors already carry them from the poll.
+    # Sensor-side live 0x10 values are not applied in retained mode (#372).
     assert retained.sensors is not None
     assert retained.sensors.raw_body == ATW_PLACEHOLDER_SENSORS_BODY
 

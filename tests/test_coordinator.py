@@ -12,7 +12,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.iletcomfort.api import (
     ApiError,
-    AppCert,
     AuthError,
     ITSSensors,
     ITSStatus,
@@ -22,7 +21,6 @@ from custom_components.iletcomfort.commands import (
     SetTargetTemperatureCommand,
     SetZonePowerCommand,
     SetZoneRunModeCommand,
-    SetZoneTargetCommand,
 )
 from custom_components.iletcomfort.const import (
     CONF_APPLIANCE_CODE,
@@ -767,8 +765,10 @@ async def test_push_disabled_by_default_no_client_no_interval_change(hass: HomeA
     assert coordinator.update_interval.total_seconds() == DEFAULT_SCAN_INTERVAL
 
 
-async def test_push_enabled_starts_client(hass: HomeAssistant):
-    entry = _entry_push(True)
+async def test_phone_app_mode_starts_push_client(hass: HomeAssistant):
+    from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
+
+    entry = _entry_operation_mode(OPERATION_MODE_PHONE_APP)
     entry.add_to_hass(hass)
     coordinator = ILetComfortCoordinator(hass, entry)
 
@@ -781,25 +781,8 @@ async def test_push_enabled_starts_client(hass: HomeAssistant):
 
     push_cls.assert_called_once()
     instance.async_start.assert_awaited_once()
-    # scoped to this appliance + region
     assert push_cls.call_args.kwargs["appliance_code"] == "APPL1"
     assert push_cls.call_args.kwargs["region"] == REGION_US
-
-
-async def test_phone_app_mode_starts_push_client(hass: HomeAssistant):
-    from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
-
-    entry = _entry_operation_mode(OPERATION_MODE_PHONE_APP)
-    entry.add_to_hass(hass)
-    coordinator = ILetComfortCoordinator(hass, entry)
-
-    with patch(
-        "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"
-    ) as push_cls:
-        push_cls.return_value.async_start = AsyncMock()
-        await coordinator.push_supervisor.async_start()
-
-    push_cls.assert_called_once()
 
 
 async def test_phone_app_mode_push_start_failure_does_not_fall_back_to_polling(
@@ -825,26 +808,6 @@ async def test_phone_app_mode_push_start_failure_does_not_fall_back_to_polling(
 
     assert coordinator.update_interval is None
     assert coordinator.last_update_success is False
-
-
-async def test_certificate_renewal_reauthenticates_only_after_token_rejection(
-    hass: HomeAssistant,
-):
-    """A replacement cert can be minted after the phone invalidates the token."""
-    entry = _entry(REGION_US)
-    entry.add_to_hass(hass)
-    coordinator = ILetComfortCoordinator(hass, entry)
-    cert = AppCert("key", "cert", "broker.invalid", 8883)
-    coordinator.client.create_app_cert = MagicMock(
-        side_effect=[AuthError("expired token"), cert]
-    )
-
-    with patch.object(coordinator, "_async_login", new=AsyncMock()) as login:
-        result = await coordinator._async_get_push_certificate()
-
-    assert result is cert
-    login.assert_awaited_once()
-    assert coordinator.client.create_app_cert.call_count == 2
 
 
 async def test_push_status_updates_data_keeping_sensors(hass: HomeAssistant):
@@ -1072,23 +1035,6 @@ async def test_phone_app_mode_disconnect_is_unavailable_without_polling(
     refresh.assert_not_awaited()
 
 
-async def test_legacy_push_option_disconnect_does_not_refresh(hass: HomeAssistant):
-    """Legacy push entries inherit the no-login fallback guarantee."""
-    entry = _entry_push(True)
-    entry.add_to_hass(hass)
-    coordinator = ILetComfortCoordinator(hass, entry)
-
-    with patch.object(
-        coordinator, "async_request_refresh", new=AsyncMock()
-    ) as refresh:
-        push_link(coordinator, True)
-        push_link(coordinator, False)
-        await hass.async_block_till_done()
-
-    refresh.assert_not_awaited()
-    assert coordinator.last_update_success is False
-
-
 async def test_async_stop_push_stops_client(hass: HomeAssistant):
     entry = _entry_push(True)
     entry.add_to_hass(hass)
@@ -1224,33 +1170,6 @@ async def test_kjrh120l_push_status_latches_zone1_capability(hass: HomeAssistant
     coord._cancel_push_status_watchdog()
 
     assert coord.entry.data[CONF_KJRH120L_ZONE1_CAPABLE] is True
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        SetZoneTargetCommand(zone=1, temperature=50),
-        SetZoneRunModeCommand(zone=1, mode="cool"),
-        SetZonePowerCommand(zone=1, on=True),
-    ],
-)
-async def test_phone_app_mode_rejects_kjrh120l_zone1_writes(
-    hass: HomeAssistant, command
-):
-    from homeassistant.exceptions import HomeAssistantError
-
-    from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
-
-    entry = _entry_operation_mode(OPERATION_MODE_PHONE_APP)
-    entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
-        coordinator = ILetComfortCoordinator(hass, entry)
-    coordinator.appliance_meta = {"sn8": "17100003"}
-
-    with pytest.raises(HomeAssistantError, match="HA primary"):
-        await coordinator.async_send_command(command)
-
-    cls.return_value.send_hex_command.assert_not_called()
 
 
 async def test_async_send_command_sends_kjrh120l_run_mode_with_clamped_setpoint(

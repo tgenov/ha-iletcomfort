@@ -22,7 +22,6 @@ def _entity() -> ILetComfortKjrh120lDhwSetpoint:
     coordinator.sn8 = KJRH120L_SN8
     coordinator.appliance_meta = {"sn8": KJRH120L_SN8}
     coordinator.data = make_state(decode_kjrh120l_status(body), ITSSensors(), sn8=KJRH120L_SN8)
-    coordinator.c3_basic_controllable = None
     return ILetComfortKjrh120lDhwSetpoint(bind_write_path(coordinator))
 
 
