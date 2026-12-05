@@ -23,11 +23,11 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 
-from .c3_frame import build_c3_frame, extract_c3_body, parse_hex_response
+from .c3_frame import extract_c3_body, parse_hex_response
 from .cloud import ApiError
 from .const import CONF_REGION, DEFAULT_REGION, DOMAIN
 from .energy_cloud import EnergyCloudClient, EnergyCloudError
-from .protocols import get_adapter
+from .protocols import build_page_query, get_adapter, page_reply_matches
 from .protocols.redact import redact_frame_for_log
 
 if TYPE_CHECKING:
@@ -51,23 +51,11 @@ PROBE_SLOTS = ("a", "b")
 
 # Standard read-only page and subtype probe sets.
 PROBE_PAGES = (0x2010, 0x2F10, 0x2F12, 0x2F17)
-_PAGE_QUERY_TAIL = (0xFF, 0x1C, 0xFF, 0xFF, 0x00, 0xFF, 0xFF)
-_MIN_PAGE_BODY_LEN = 20
 PROBE_SUBTYPES = (0x01, 0x02, 0x05, 0x07, 0x0A, 0x10)
 
 
-def _build_page_query(page: int) -> str:
-    body = bytes([0x00, (page >> 8) & 0xFF, page & 0xFF, *_PAGE_QUERY_TAIL])
-    return build_c3_frame(0x03, body)
-
-
-def _page_reply_matches(body: bytes | bytearray, page: int) -> bool:
-    return (
-        len(body) >= _MIN_PAGE_BODY_LEN
-        and body[0] == 0x00
-        and body[1] == (page >> 8) & 0xFF
-        and body[2] == page & 0xFF
-    )
+_build_page_query = build_page_query
+_page_reply_matches = page_reply_matches
 
 MAX_TEMP_PROFILE_DAYS = 14
 _KNOWN_ENERGY_DATA_KEYS = frozenset(

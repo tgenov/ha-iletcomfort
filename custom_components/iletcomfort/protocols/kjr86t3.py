@@ -29,29 +29,23 @@ import dataclasses
 from collections.abc import Mapping
 
 from ..api import ITSSensors, ITSStatus
-from ..c3_basic import C3BasicStatus
 from ..c3_frame import (
     DEVICE_TYPE_C3,
     build_c3_frame,
-    build_c3_query,
-    extract_c3_body,
-    parse_hex_response,
 )
-from ..cloud import ApiError
 from ..commands import (
     HeatPumpCommand,
     SetDhwTargetCommand,
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
 )
-from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .adapter import BaseProtocolAdapter
+from .codecs import parse_addressed_reply, verify_addressed_write
 from .profile import ModelProfile
-from .push_energy import PushEnergyRules
 from .read import ReadPlan
 from .views import (
     HEAT_OFF_MODES,
     LEGACY_BOOST_MUTE,
-    NO_ZONE2_VIEW,
     ClimateView,
     EntityCapabilities,
     ViewContext,
@@ -168,20 +162,14 @@ def kjr86t3_table_matches(body: bytearray | bytes, table: int) -> bool:
 
 def verify_kjr86t3_write(command_hex: str, response_hex: str) -> None:
     """Raise ``ApiError`` when the device echoed a write or returned no table-500 reply."""
-    try:
-        raw_reply = parse_hex_response(response_hex)
-    except ValueError as err:
-        raise ApiError(f"The KJR-86T3 write returned invalid hex: {err}") from err
-    if bytes(raw_reply) == bytes.fromhex(command_hex):
-        raise ApiError("The KJR-86T3 rejected the write (command echoed back)")
-    try:
-        _body_type, body = extract_c3_body(raw_reply)
-    except ValueError as err:
-        raise ApiError(f"The KJR-86T3 write returned an invalid reply: {err}") from err
-    if not kjr86t3_table_matches(body, KJR86T3_TABLE_SETTINGS):
-        raise ApiError(
-            "The KJR-86T3 write did not return an updated table 500 reply"
-        )
+    verify_addressed_write(
+        command_hex,
+        response_hex,
+        KJR86T3_TABLE_SETTINGS,
+        kjr86t3_table_matches,
+        dialect_name="KJR-86T3",
+        expected_desc="table 500",
+    )
 
 
 def _u16(body: bytearray | bytes, index: int) -> int | None:
@@ -284,16 +272,9 @@ def decode_kjr86t3_sensors(
 
 def parse_kjr86t3_table_reply(response_hex: str, table: int) -> bytes:
     """Parse and validate a single KJR-86T3 table reply hex frame."""
-    _body_type, body = extract_c3_body(parse_hex_response(response_hex))
-    if not kjr86t3_table_matches(body, table):
-        # Never put the reply itself in the text: a table 1000 reply holds
-        # the unit serial (#130), and this message reaches the HA log.
-        raise ApiError(
-            f"Table {table} query returned no device data; device may be "
-            f"offline or unsupported ({len(body)} body bytes, "
-            f"starting {bytes(body[:3]).hex(',') or 'empty'})"
-        )
-    return bytes(body)
+    return parse_addressed_reply(
+        response_hex, table, kjr86t3_table_matches, kind="Table"
+    )
 
 
 def kjr86t3_climate_view(status: ITSStatus | None) -> ClimateView:
@@ -327,7 +308,7 @@ def plan_kjr86t3_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan
     raise WriteRefused(KJR86T3_UNSUPPORTED_WRITE)
 
 
-class Kjr86t3Adapter:
+class Kjr86t3Adapter(BaseProtocolAdapter):
     """Dialect adapter for the KJR-86T3 table-based controller (#126)."""
 
     profile = ModelProfile.KJR86T3
@@ -336,17 +317,6 @@ class Kjr86t3Adapter:
     # A pushed 0x01 frame does not use the table layout: the acquisition
     # state machine keeps the polled table status (#308).
     accepts_status_push = False
-    push_energy: PushEnergyRules | None = None
-    offers_c3_basic_control = False
-    supports_primary_push = False
-    probe_catalogue: tuple[OptionalProbe, ...] = ()
-    dhw_default_target_range: tuple[float, float] | None = None
-    latches_zone1_capability = False
-    legacy_silent_flag = True
-    polls_extended_telemetry = False
-
-    def build_query(self, subtype: int) -> str:
-        return build_c3_query(subtype)
 
     def plan_status_read(self) -> ReadPlan[ITSStatus]:
         return ReadPlan(
@@ -388,45 +358,6 @@ class Kjr86t3Adapter:
     def describe_variant(self, status: ITSStatus | None) -> str:
         return "kjr86t3"
 
-    def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
-        return None
-
-    def observed_zone1(self, status: ITSStatus) -> bool:
-        return False
-
-    def optional_probes(
-        self,
-        status: ITSStatus,
-        raw_frames: Mapping[int, bytes],
-        *,
-        zone1_latched: bool,
-    ) -> tuple[OptionalProbe, ...]:
-        return ()
-
-    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
-        return ()
-
-    def apply_overlays(
-        self,
-        status: ITSStatus,
-        sensors: ITSSensors | None,
-        raw_frames: Mapping[int, bytes],
-        *,
-        retained_subtypes: bool,
-        energy_notify: bytes | None,
-        context: OverlayContext | None = None,
-    ) -> tuple[ITSStatus, ITSSensors | None]:
-        return status, sensors
-
-
-    def counter_source_candidate(
-        self, probe_outcomes: Mapping[int, ProbeOutcome]
-    ) -> CounterSource | None:
-        return None
-
-    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
-        return False
-
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         return sensors.th_temp if sensors is not None else None
 
@@ -434,12 +365,6 @@ class Kjr86t3Adapter:
         self, status: ITSStatus | None, set_mode: int | None
     ) -> tuple[float, float]:
         return float(KJR86T3_TEMP_MIN), float(KJR86T3_TEMP_MAX)
-
-    def is_kjrh120l_dual(self, status: ITSStatus | None, zone1_latched: bool) -> bool:
-        return False
-
-    def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
-        return None
 
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
         return status.t5s_def
@@ -452,11 +377,6 @@ class Kjr86t3Adapter:
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return kjr86t3_climate_view(status)
-
-    def zone2_climate_view(
-        self, status: ITSStatus | None, ctx: ViewContext
-    ) -> ClimateView:
-        return NO_ZONE2_VIEW
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
         return plan_kjr86t3_write(command, ctx)

@@ -8,7 +8,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..api import ITSSensors, ITSStatus
-from ..c3_basic import C3BasicStatus
 from ..commands import (
     HeatPumpCommand,
     SetBoostCommand,
@@ -28,13 +27,12 @@ from ..commands import (
     SetZoneTargetCommand,
     ZoneRunModeIntent,
 )
-from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .adapter import BaseProtocolAdapter
+from .codecs import decode_signed_i8, mask_tail_bytes
+from .probes import OptionalProbe, OverlayContext
 from .profile import ModelProfile
-from .push_energy import PushEnergyRules
-from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
     KJRH120L_ZONE1_READ_ONLY,
-    NO_ZONE2_VIEW,
     ClimateView,
     EntityCapabilities,
     EntitySupport,
@@ -160,11 +158,7 @@ KJRH120L_UNIT_PARAMS_MASK_START = 140
 
 def mask_kjrh120l_unit_params_serial(body: bytes | bytearray) -> bytes:
     """Return a KJRH-120L 0x10 body with body[140:] zeroed, length kept."""
-    masked = bytearray(body)
-    start = KJRH120L_UNIT_PARAMS_MASK_START
-    if len(masked) > start:
-        masked[start:] = bytes(len(masked) - start)
-    return bytes(masked)
+    return mask_tail_bytes(body, KJRH120L_UNIT_PARAMS_MASK_START)
 
 
 def _decode_kjrh120l_temp(
@@ -312,9 +306,7 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
 
 def _decode_i8(raw: int) -> int | None:
     """Decode a signed 8-bit byte, treating 0xFF as unpopulated."""
-    if raw == 0xFF:
-        return None
-    return raw - 256 if raw >= 128 else raw
+    return decode_signed_i8(raw, sentinel=0xFF)
 
 
 def _decode_kjrh120l_fields(body: bytearray | bytes) -> dict[str, Any]:
@@ -864,34 +856,22 @@ _KJRH120L_SILENT_PROBE = OptionalProbe(
 KJRH120L_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (_KJRH120L_SILENT_PROBE,)
 
 
-class Kjrh120lAdapter:
+class Kjrh120lAdapter(BaseProtocolAdapter):
     """Dialect adapter for KJRH-120L controllers (pure-DHW and dual Zone-1 + DHW)."""
 
     profile = ModelProfile.KJRH120L
-    periodic_status_push = True
-    accepts_status_push = True
-    push_energy: PushEnergyRules | None = None
-    offers_c3_basic_control = False
-    supports_primary_push = False
     probe_catalogue: tuple[OptionalProbe, ...] = KJRH120L_PROBE_CATALOGUE
     dhw_default_target_range: tuple[float, float] | None = (
         float(KJRH120L_DHW_TEMP_MIN),
         float(KJRH120L_DHW_TEMP_MAX),
     )
     latches_zone1_capability = True
-    polls_extended_telemetry = False
     # Silent is status body[21] only; the legacy ITS ctrl_flag is not decoded
     # for this controller, so a body without body[21] reads unknown.
     legacy_silent_flag = False
 
     def build_query(self, subtype: int) -> str:
         return build_kjrh120l_query(subtype)
-
-    def plan_status_read(self) -> ReadPlan[ITSStatus]:
-        return c3_status_read_plan(self)
-
-    def plan_sensors_read(self) -> ReadPlan[ITSSensors]:
-        return c3_sensors_read_plan(self)
 
     def decode_status(self, status: ITSStatus) -> ITSStatus:
         return decode_kjrh120l_status(status.raw_body)
@@ -906,9 +886,6 @@ class Kjrh120lAdapter:
             t4_temp=kjrh120l_status(status).outdoor_temp,
             th_temp=status.box_bottom_temp,
         )
-
-    def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
-        return None
 
     def optional_probes(
         self,
@@ -928,9 +905,6 @@ class Kjrh120lAdapter:
             return ()
         return (_KJRH120L_SILENT_PROBE,)
 
-    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
-        return ()
-
     def apply_overlays(
         self,
         status: ITSStatus,
@@ -948,14 +922,6 @@ class Kjrh120lAdapter:
         )
         return status, sensors
 
-    def counter_source_candidate(
-        self, probe_outcomes: Mapping[int, ProbeOutcome]
-    ) -> CounterSource | None:
-        return None
-
-    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
-        return False
-
     def observed_zone1(self, status: ITSStatus) -> bool:
         # body[8:10] follow the Zone 1 / Zone 2 power state (00 00 while
         # Zone 1 is off), so the coordinator latches one positive frame.
@@ -966,9 +932,6 @@ class Kjrh120lAdapter:
         if not body:
             return "kjrh120l_unclassified"
         return "kjrh120l_dual" if kjrh120l_has_zone1(body) else "kjrh120l_pure_dhw"
-
-    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
-        return sensors.twin_temp if sensors is not None else None
 
     def climate_temp_bounds(
         self, status: ITSStatus | None, set_mode: int | None
@@ -982,14 +945,6 @@ class Kjrh120lAdapter:
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return kjrh120l_climate_view(status, ctx)
-
-    def zone2_climate_view(
-        self, status: ITSStatus | None, ctx: ViewContext
-    ) -> ClimateView:
-        return NO_ZONE2_VIEW
-
-    def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
-        return None
 
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
         dhw_setpoint = kjrh120l_status(status).dhw_setpoint

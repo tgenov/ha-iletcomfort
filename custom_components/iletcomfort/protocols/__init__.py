@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import dataclasses
 
+from .adapter import BaseProtocolAdapter
 from .aquapura import AquapuraAdapter
 from .atw import AtwAdapter
 from .base import HeatPumpState, ProtocolAdapter
+from .codecs import build_page_query, page_reply_matches
 from .kjr86t3 import Kjr86t3Adapter
 from .kjrh120l import Kjrh120lAdapter
 from .kjrh120l2 import Kjrh120l2Adapter
@@ -176,6 +178,7 @@ __all__ = [
     "ViewContext",
     "FreshRead",
     "AtwAdapter",
+    "BaseProtocolAdapter",
     "HeatPumpState",
     "Kjr86t3Adapter",
     "Kjrh120lAdapter",
@@ -189,8 +192,10 @@ __all__ = [
     "run_read_plan",
     "StandardAdapter",
     "appliance_sn8",
+    "build_page_query",
     "build_snapshot",
     "dialect_label",
+    "page_reply_matches",
     "sn8_from_serial",
     "flatten_status",
     "WriteContext",
