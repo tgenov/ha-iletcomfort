@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Callable
 from typing import Any
 
 from ..api import (
@@ -18,7 +18,6 @@ from ..api import (
     ITSStatus,
     decode_its_status,
 )
-from ..c3_basic import C3BasicStatus
 from ..c3_frame import build_c3_query, build_c3_set
 from ..cloud import ApiError
 from ..commands import (
@@ -37,14 +36,11 @@ from ..commands import (
     SetZoneRunModeCommand,
     SetZoneTargetCommand,
 )
+from .adapter import BaseProtocolAdapter
 from .kjrh120l import zone1_run_mode_setpoint
-from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
-from .push_energy import PushEnergyRules
-from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import (
     LEGACY_BOOST_MUTE,
-    NO_ZONE2_VIEW,
     ClimateView,
     EntityCapabilities,
     ViewContext,
@@ -166,7 +162,13 @@ def _legacy_plan(ctx: WriteContext, **change: Any) -> WritePlan:
     )
 
 
-def plan_legacy_its_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
+def plan_legacy_its_write(
+    command: HeatPumpCommand,
+    ctx: WriteContext,
+    *,
+    build_plan: Callable[..., WritePlan] = _legacy_plan,
+    clamp_temp: Callable[[WriteContext, float], float] | None = None,
+) -> WritePlan:
     """Plan ``command`` for dialects that use the legacy 62-byte ITS SET.
 
     Shared by STANDARD and AQUAPURA. C3-basic-only intents are refused with the
@@ -175,24 +177,28 @@ def plan_legacy_its_write(command: HeatPumpCommand, ctx: WriteContext) -> WriteP
     """
     if isinstance(command, SetPowerCommand):
         if command.on:
-            return _legacy_plan(ctx, power_on=True)
-        return _legacy_plan(ctx, mode=MODE_OFF)
+            return build_plan(ctx, power_on=True)
+        return build_plan(ctx, mode=MODE_OFF)
     if isinstance(command, SetHvacModeCommand):
-        return _legacy_plan(ctx, mode=LEGACY_HVAC_TO_SET_MODE[command.mode])
+        return build_plan(ctx, mode=LEGACY_HVAC_TO_SET_MODE[command.mode])
     if isinstance(command, SetTargetTemperatureCommand):
         # Clamp to the bounds the climate entity shows for the current mode.
-        temp = legacy_climate_view(ctx.status, default_climate_temp_bounds).clamp(
-            command.temperature
+        temp = (
+            clamp_temp(ctx, command.temperature)
+            if clamp_temp is not None
+            else legacy_climate_view(ctx.status, default_climate_temp_bounds).clamp(
+                command.temperature
+            )
         )
-        return _legacy_plan(ctx, temperature=int(temp))
+        return build_plan(ctx, temperature=int(temp))
     if isinstance(command, SetBoostCommand):
-        return _legacy_plan(ctx, boost=command.enabled)
+        return build_plan(ctx, boost=command.enabled)
     if isinstance(command, SetSilentModeCommand) and command.level is not None:
-        return _legacy_plan(ctx, mute=command.level)
+        return build_plan(ctx, mute=command.level)
     if isinstance(command, SetDhwPowerCommand):
-        return _legacy_plan(ctx, mode=MODE_HEAT if command.on else MODE_OFF)
+        return build_plan(ctx, mode=MODE_HEAT if command.on else MODE_OFF)
     if isinstance(command, SetDhwTargetCommand):
-        return _legacy_plan(ctx, temperature=int(command.temperature))
+        return build_plan(ctx, temperature=int(command.temperature))
     if isinstance(command, (SetZonePowerCommand, SetZoneTargetCommand)):
         if command.zone == 1:
             raise ApiError(KJRH120L_ONLY_ZONE1)
@@ -268,29 +274,10 @@ def decode_c3_51byte_sensors(sensors: ITSSensors) -> ITSSensors:
     )
 
 
-class StandardAdapter:
+class StandardAdapter(BaseProtocolAdapter):
     """Default dialect adapter for unknown/standard C3 heat pumps."""
 
     profile = ModelProfile.STANDARD
-    periodic_status_push = True
-    accepts_status_push = True
-    push_energy: PushEnergyRules | None = None
-    offers_c3_basic_control = False
-    supports_primary_push = False
-    probe_catalogue: tuple[OptionalProbe, ...] = ()
-    dhw_default_target_range: tuple[float, float] | None = None
-    latches_zone1_capability = False
-    legacy_silent_flag = True
-    polls_extended_telemetry = False
-
-    def build_query(self, subtype: int) -> str:
-        return build_c3_query(subtype)
-
-    def plan_status_read(self) -> ReadPlan[ITSStatus]:
-        return c3_status_read_plan(self)
-
-    def plan_sensors_read(self) -> ReadPlan[ITSSensors]:
-        return c3_sensors_read_plan(self)
 
     def decode_status(self, status: ITSStatus) -> ITSStatus:
         return decode_c3_51byte_status(status)
@@ -300,67 +287,8 @@ class StandardAdapter:
     ) -> ITSSensors:
         return decode_c3_51byte_sensors(sensors)
 
-    def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
-        return None
-
-    def optional_probes(
-        self,
-        status: ITSStatus,
-        raw_frames: Mapping[int, bytes],
-        *,
-        zone1_latched: bool,
-    ) -> tuple[OptionalProbe, ...]:
-        return ()
-
-    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
-        return ()
-
-    def apply_overlays(
-        self,
-        status: ITSStatus,
-        sensors: ITSSensors | None,
-        raw_frames: Mapping[int, bytes],
-        *,
-        retained_subtypes: bool,
-        energy_notify: bytes | None,
-        context: OverlayContext | None = None,
-    ) -> tuple[ITSStatus, ITSSensors | None]:
-        return status, sensors
-
-
-    def counter_source_candidate(
-        self, probe_outcomes: Mapping[int, ProbeOutcome]
-    ) -> CounterSource | None:
-        return None
-
-    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
-        return False
-
-    def observed_zone1(self, status: ITSStatus) -> bool:
-        return False
-
     def describe_variant(self, status: ITSStatus | None) -> str:
         return "standard"
-
-    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
-        return sensors.twin_temp if sensors is not None else None
-
-    def climate_temp_bounds(
-        self, status: ITSStatus | None, set_mode: int | None
-    ) -> tuple[float, float]:
-        return default_climate_temp_bounds(set_mode)
-
-    def is_kjrh120l_dual(
-        self, status: ITSStatus | None, zone1_latched: bool
-    ) -> bool:
-        return False
-
-    def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
-        return None
-
-    def dhw_target_temp(self, status: ITSStatus) -> float | None:
-        # No DHW-target entity reads the legacy layout; not exposed.
-        return None
 
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext
@@ -369,11 +297,6 @@ class StandardAdapter:
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return legacy_climate_view(status, default_climate_temp_bounds)
-
-    def zone2_climate_view(
-        self, status: ITSStatus | None, ctx: ViewContext
-    ) -> ClimateView:
-        return NO_ZONE2_VIEW
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
         return plan_legacy_its_write(command, ctx)

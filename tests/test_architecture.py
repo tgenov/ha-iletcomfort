@@ -452,7 +452,6 @@ WIRE_BUILDER_ALLOWLIST: dict[str, set[str]] = {
     "c3_frame.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
     "c3_basic.py": {"build_c3_frame"},
     "api.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
-    "probe_capture.py": {"build_c3_frame"},
 }
 
 
