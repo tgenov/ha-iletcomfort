@@ -1148,10 +1148,15 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
     async def async_stop_push(self) -> None:
         """Stop push for good on unload: no later poll can start it again."""
         await self.push_supervisor.async_stop()
+
+    async def async_shutdown(self) -> None:
+        """Stop push, close auxiliary clients, and cancel coordinator timers."""
+        await self.async_stop_push()
         if self._energy_latest_client is not None:
             client = self._energy_latest_client
             self._energy_latest_client = None
             await self.hass.async_add_executor_job(client.close)
+        await super().async_shutdown()
 
     def _on_push_energy(self, energy_body: bytes, retain: bool) -> None:
         """Handle an unsolicited MQTT 0x04 (C3EnergyBody) push frame (#129).

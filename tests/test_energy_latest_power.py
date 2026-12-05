@@ -191,6 +191,9 @@ async def test_coordinator_poll_populates_cloud_live_power_and_closes_client(
     assert state.instant_thermal_power_kw == 6.10
 
     await coord.async_stop_push()
+    energy_client.close.assert_not_called()
+
+    await coord.async_shutdown()
     energy_client.close.assert_called_once()
 
 

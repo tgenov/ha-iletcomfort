@@ -212,3 +212,69 @@ async def test_session_manager_single_flight_prevents_concurrent_login_war() -> 
     assert login_calls == 1
     assert r1 == "poll:fresh-token-1"
     assert r2 == "set:fresh-token-1"
+
+
+async def test_session_manager_on_reauth_attempt_callback() -> None:
+    """on_reauth_attempt fires before re-auth on AuthError, not on success or ApiError."""
+    client = MagicMock(spec=DollinCloudClient)
+    client.access_token = "old"
+    events: list[str] = []
+
+    async def _reauth_login() -> None:
+        events.append("reauth")
+        client.access_token = "new"
+
+    session = DollinSessionManager(
+        client,
+        email="u@example.com",
+        password="pw",
+        token_store=MemoryTokenStore("old"),
+        reauth_hook=_reauth_login,
+    )
+
+    # Success: callback not invoked.
+    assert (
+        await session.async_run_authenticated(
+            lambda: "ok", on_reauth_attempt=lambda: events.append("callback")
+        )
+        == "ok"
+    )
+    assert events == []
+
+    # Non-auth error: callback not invoked.
+    with pytest.raises(ApiError):
+        await session.async_run_authenticated(
+            MagicMock(side_effect=ApiError("500")),
+            on_reauth_attempt=lambda: events.append("callback"),
+        )
+    assert events == []
+
+    # Blocking AuthError: callback invoked before re-auth.
+    action = MagicMock(side_effect=[AuthError("14005"), "recovered"])
+    assert (
+        await session.async_run_authenticated(
+            action, on_reauth_attempt=lambda: events.append("callback")
+        )
+        == "recovered"
+    )
+    assert events == ["callback", "reauth"]
+
+    # Async AuthError: callback invoked before re-auth.
+    events.clear()
+    client.access_token = "old-2"
+    coro_attempts = 0
+
+    async def _async_action() -> str:
+        nonlocal coro_attempts
+        coro_attempts += 1
+        if coro_attempts == 1:
+            raise AuthError("12001")
+        return "recovered-async"
+
+    assert (
+        await session.async_run_authenticated_coro(
+            _async_action, on_reauth_attempt=lambda: events.append("callback")
+        )
+        == "recovered-async"
+    )
+    assert events == ["callback", "reauth"]
