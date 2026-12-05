@@ -66,11 +66,10 @@ from .health import (
 )
 from .counter_source import counter_source_record, stored_counter_source
 from .energy_cloud import (
+    ENERGY_HOSTS,
     EnergyCloudClient,
-    EnergyCloudError,
     EnergyRegionError,
     EnergySignatureError,
-    energy_hosts,
 )
 from .energy_history import LatestEnergyPower, parse_energy_latest
 from .probe_runner import OptionalProbeRunner
@@ -127,7 +126,7 @@ class _ClientFileTokenStore:
         self._client.save_token(self._filepath)
 
 
-class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
+class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
     """Coordinator that polls the iLetComfort cloud API."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -502,7 +501,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             )
         except AuthError as err:
             raise UpdateFailed(f"Re-auth failed: {err}") from err
-        except (ApiError, Exception) as err:
+        except Exception as err:
             if self.data is not None:
                 _LOGGER.warning("Poll error, using cached data: %s", err)
                 return self.data
@@ -519,7 +518,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             _LOGGER.log(level, "%s", message)
 
         if transition.reset_capabilities:
-            self.data = None  # type: ignore[assignment]
+            self.data = None
             self.probe_runner.reset()
 
         if transition.disable_polling:
@@ -606,7 +605,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             )
         except AuthError:
             raise  # bubble up for re-auth
-        except Exception as err:
+        except (ApiError, requests.RequestException, ValueError, OSError) as err:
             if cached is None:
                 raise
             status = cached.status
@@ -630,7 +629,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
             )
         except AuthError:
             raise  # bubble up for re-auth
-        except Exception as err:
+        except (ApiError, requests.RequestException, ValueError, OSError) as err:
             cached_sensors = cached.sensors if cached is not None else None
             if cached_sensors is None:
                 raise
@@ -751,13 +750,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
         sn = meta.get("sn") if isinstance(meta, dict) else None
         if not isinstance(sn, str) or not sn:
             return None
-        entry = self.config_entry
-        region = (
-            entry.data.get(CONF_REGION, DEFAULT_REGION)
-            if entry is not None
-            else DEFAULT_REGION
-        )
-        if not energy_hosts(region):
+        region = self._region
+        if region not in ENERGY_HOSTS:
             self._energy_latest_disabled = True
             return None
         if self._energy_latest_client is None:
@@ -778,7 +772,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState]):
                 type(err).__name__,
             )
             return None
-        except (EnergyCloudError, Exception) as err:  # noqa: BLE001 — optional telemetry
+        except Exception as err:  # noqa: BLE001 — optional telemetry
             _LOGGER.debug(
                 "Cloud getEnergyLatest query failed (%s)", type(err).__name__
             )

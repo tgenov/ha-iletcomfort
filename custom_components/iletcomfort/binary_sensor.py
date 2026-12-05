@@ -126,5 +126,5 @@ class ILetComfortBinarySensor(CapabilityGatedEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         if self.coordinator.data is None:
-            return False
+            return None
         return self.entity_description.is_on_fn(self.coordinator.data)

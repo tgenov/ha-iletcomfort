@@ -96,10 +96,10 @@ class ILetComfortMuteSelect(CoordinatorEntity[ILetComfortCoordinator], SelectEnt
         self._attr_device_info = build_device_info(coordinator)
 
     @property
-    def current_option(self) -> str:
+    def current_option(self) -> str | None:
         state = self.coordinator.data
         if state is None:
-            return "Off"
+            return None
         return {0: "Off", 1: "Level 1", 2: "Level 2"}.get(state.silent_level, "Off")
 
     async def async_select_option(self, option: str) -> None:

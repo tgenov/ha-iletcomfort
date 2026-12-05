@@ -1244,3 +1244,26 @@ async def test_async_send_command_reauths_then_retries_zone1_write(hass: HomeAss
         call("APPL1", warm),
         call("APPL1", "00000101ff"),
     ]
+
+
+@pytest.mark.parametrize("failing_method", ["query_status", "query_sensors"])
+async def test_poll_does_not_swallow_programming_errors_as_cache_fallback(
+    hass: HomeAssistant,
+    failing_method: str,
+) -> None:
+    """TypeError in status/sensors decoding propagates instead of masking as cache fallback (#425)."""
+    entry = _entry(REGION_US)
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
+        coord = ILetComfortCoordinator(hass, entry)
+    coord.data = make_state(ITSStatus(mode=1), ITSSensors())
+    coord.appliance_meta = {"applianceCode": "APPL1", "sn8": "00000000"}
+    coord.client.query_status = MagicMock(return_value=ITSStatus(mode=1))
+    coord.client.query_sensors = MagicMock(return_value=ITSSensors())
+    setattr(coord.client, failing_method, MagicMock(side_effect=TypeError("decoder bug")))
+
+    with (
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+        pytest.raises(TypeError, match="decoder bug"),
+    ):
+        await coord._poll()
