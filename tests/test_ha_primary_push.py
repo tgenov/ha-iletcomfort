@@ -12,8 +12,7 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.iletcomfort import _async_update_listener, async_unload_entry
-from custom_components.iletcomfort import const
+from custom_components.iletcomfort import _async_update_listener, async_unload_entry, const
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
 from custom_components.iletcomfort.config_flow import ILetComfortOptionsFlow
 from custom_components.iletcomfort.const import (
@@ -29,8 +28,8 @@ from custom_components.iletcomfort.const import (
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.protocols import get_adapter
-from tests.snapshot_helpers import make_state
 from tests.push_helpers import push_link
+from tests.snapshot_helpers import make_state
 
 ATW_SN8 = "171H120F"
 PUSH_CLS = "custom_components.iletcomfort.push_supervisor.ILetComfortPushClient"

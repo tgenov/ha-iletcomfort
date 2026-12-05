@@ -40,10 +40,10 @@ writes (including run-mode switching) remain refused.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import dataclasses
-from dataclasses import dataclass
 import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 from ..api import MODE_COOL, ITSSensors, ITSStatus
 from ..c3_basic import C3BasicStatus
@@ -58,8 +58,8 @@ from ..commands import (
     SetZoneTargetCommand,
 )
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
-from .push_energy import PushEnergyRules
 from .profile import ModelProfile
+from .push_energy import PushEnergyRules
 from .read import ReadPlan
 from .views import (
     HEAT_OFF_MODES,

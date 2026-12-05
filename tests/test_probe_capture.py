@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date
 import json
+from datetime import UTC, date
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -38,20 +38,25 @@ from custom_components.iletcomfort.probe_capture import (
 from custom_components.iletcomfort.protocols.kjrh120l2 import (
     KJRH120L2_PAGE_CONFIG,
     build_kjrh120l2_page_query,
-)
-from custom_components.iletcomfort.protocols.profile import ModelProfile
-from tests.test_kjrh120l2 import (
-    CONFIG as KJRH120L2_CONFIG,
-    ECHO as KJRH120L2_ECHO,
-    ENERGY as KJRH120L2_ENERGY,
-    PAGE_2010_HEATING,
-    TELEMETRY as KJRH120L2_TELEMETRY,
-)
-from custom_components.iletcomfort.protocols.kjrh120l2 import (
     decode_kjrh120l2_sensors,
     decode_kjrh120l2_status,
 )
-from custom_components.iletcomfort.protocols.profile import KJRH120L2_SN8
+from custom_components.iletcomfort.protocols.profile import KJRH120L2_SN8, ModelProfile
+from tests.test_kjrh120l2 import (
+    CONFIG as KJRH120L2_CONFIG,
+)
+from tests.test_kjrh120l2 import (
+    ECHO as KJRH120L2_ECHO,
+)
+from tests.test_kjrh120l2 import (
+    ENERGY as KJRH120L2_ENERGY,
+)
+from tests.test_kjrh120l2 import (
+    PAGE_2010_HEATING,
+)
+from tests.test_kjrh120l2 import (
+    TELEMETRY as KJRH120L2_TELEMETRY,
+)
 
 PLANTED_SERIAL = "0000C3111171H120F001234567890001"
 
@@ -455,7 +460,7 @@ async def test_subtypes_probe_uses_adapter_build_query_for_every_dialect(
     profile: ModelProfile,
 ) -> None:
     """Every registered dialect's subtypes probe must emit adapter.build_query(st) (#413)."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from custom_components.iletcomfort.probe_capture import (
         PROBE_SUBTYPES,
@@ -497,7 +502,7 @@ async def test_subtypes_probe_uses_adapter_build_query_for_every_dialect(
     await _run_subtypes_probe(
         fake_coord,
         label=None,
-        captured_at=datetime(2026, 12, 4, tzinfo=timezone.utc),
+        captured_at=datetime(2026, 12, 4, tzinfo=UTC),
     )
 
     assert sent == [adapter.build_query(subtype) for subtype in PROBE_SUBTYPES]

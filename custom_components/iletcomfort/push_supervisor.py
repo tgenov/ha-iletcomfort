@@ -24,11 +24,11 @@ coordinator.
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from functools import partial
-import logging
-import time
 from typing import Any, Protocol
 
 from homeassistant.config_entries import ConfigEntry
@@ -545,7 +545,7 @@ class PrimaryPushSupervisor:
         )
         try:
             await self._client.async_start()
-        except Exception as err:  # noqa: BLE001 — push is best-effort
+        except Exception as err:
             self._start_error = error_summary(err)
             if self._phone_app:
                 _LOGGER.warning(

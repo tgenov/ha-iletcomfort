@@ -10,6 +10,8 @@ controller values.
 
 from __future__ import annotations
 
+from datetime import UTC
+
 import pytest
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
@@ -290,7 +292,7 @@ def test_fresh_overlay_applies_live_fields() -> None:
 
 
 def _phone_app_setup():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
     from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
@@ -299,7 +301,7 @@ def _phone_app_setup():
     sm = AcquisitionHealthStateMachine(
         operation_mode=OPERATION_MODE_PHONE_APP, initial_sn8=ATW_SN8
     )
-    at = datetime(2026, 12, 1, 15, 35, 43, tzinfo=timezone.utc)
+    at = datetime(2026, 12, 1, 15, 35, 43, tzinfo=UTC)
     status = get_adapter(ATW_SN8).decode_status(ITSStatus(raw_body=KANION_STATUS_0X01))
     transition = sm.on_poll_complete(
         sn8=ATW_SN8,

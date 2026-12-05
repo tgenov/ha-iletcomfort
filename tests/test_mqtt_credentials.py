@@ -5,18 +5,18 @@ from __future__ import annotations
 import asyncio
 import os
 import stat
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
 
 from custom_components.iletcomfort.api import AppCert
 from custom_components.iletcomfort.mqtt_credentials import (
-    _default_materialize,
     CERT_RENEW_BEFORE,
     CERT_RENEW_RETRY,
     MaterializedCredentials,
     MqttCredentialRotator,
+    _default_materialize,
     renewal_delay_seconds,
 )
 
@@ -43,7 +43,7 @@ class _FakeScheduler:
 
 
 def test_renewal_delay_seconds_short_and_long_lifetimes() -> None:
-    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
 
     # Long-lived cert (90 days): capped at 7 days early -> 83 days.
     delay_long = renewal_delay_seconds(
@@ -87,7 +87,7 @@ def test_materialized_credentials_enforces_0600_and_cleans_up() -> None:
 
 
 async def test_rotator_retains_live_transport_on_mint_and_connect_failure() -> None:
-    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
     scheduler = _FakeScheduler()
     certs = [_cert("v1"), RuntimeError("mint failed"), _cert("v2"), _cert("v3")]
     mint_idx = 0
@@ -164,7 +164,7 @@ async def test_rotator_retains_live_transport_on_mint_and_connect_failure() -> N
 
 
 async def test_rotator_stop_during_in_flight_connect_cleans_up_without_leak() -> None:
-    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
     scheduler = _FakeScheduler()
     certs = iter([_cert("v1"), _cert("v2")])
     connect_started = asyncio.Event()
@@ -215,7 +215,7 @@ async def test_rotator_stop_during_in_flight_connect_cleans_up_without_leak() ->
 
 
 async def test_rotator_single_flight_skips_overlapping_renew() -> None:
-    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
     scheduler = _FakeScheduler()
     mint_count = 0
     gate = asyncio.Event()
@@ -255,7 +255,7 @@ async def test_rotator_single_flight_skips_overlapping_renew() -> None:
 
 
 async def test_rotator_cleans_up_creds_even_if_retire_or_start_connect_fails() -> None:
-    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
     scheduler = _FakeScheduler()
     seen_dirs: list[str] = []
 
@@ -351,7 +351,7 @@ def _late_rotator(
     retire,
     materialize=None,
 ) -> MqttCredentialRotator:
-    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
 
     async def get_cert() -> AppCert:
         return _cert("v1")

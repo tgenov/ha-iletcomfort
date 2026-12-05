@@ -14,13 +14,12 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant.components.climate import ClimateEntityFeature, HVACMode
+from homeassistant.const import ATTR_TEMPERATURE
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
 from custom_components.iletcomfort.climate import ILetComfortClimate
-from homeassistant.const import ATTR_TEMPERATURE
-from homeassistant.components.climate import ClimateEntityFeature, HVACMode
-from homeassistant.exceptions import HomeAssistantError
-
 from custom_components.iletcomfort.protocols.atw import decode_atw_status
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8
@@ -191,14 +190,14 @@ async def test_kjrh120l_set_temperature_clamped_to_max():
     """A request above the KJRH max is clamped down to max_temp before sending."""
     entity = _climate(KJRH120L_SN8, ITSSensors(), ITSStatus(mode=1))
     await entity.async_set_temperature(**{ATTR_TEMPERATURE: 99})
-    assert sent_commands(entity.coordinator) == ["000701%02xff" % int(entity.max_temp)]
+    assert sent_commands(entity.coordinator) == [f"000701{int(entity.max_temp):02x}ff"]
 
 
 async def test_kjrh120l_set_temperature_clamped_to_min():
     """A request below the KJRH min is clamped up to min_temp before sending."""
     entity = _climate(KJRH120L_SN8, ITSSensors(), ITSStatus(mode=1))
     await entity.async_set_temperature(**{ATTR_TEMPERATURE: 1})
-    assert sent_commands(entity.coordinator) == ["000701%02xff" % int(entity.min_temp)]
+    assert sent_commands(entity.coordinator) == [f"000701{int(entity.min_temp):02x}ff"]
 
 
 @pytest.mark.parametrize("sn8", [None, ATW_SN8, AQUAPURA_SN8])

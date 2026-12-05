@@ -11,8 +11,8 @@ from __future__ import annotations
 import logging
 from unittest.mock import AsyncMock, patch
 
-from homeassistant.core import HomeAssistant
 import pytest
+from homeassistant.core import HomeAssistant
 
 from custom_components.iletcomfort.api import (
     ApiError,

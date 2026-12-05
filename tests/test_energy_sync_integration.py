@@ -127,7 +127,7 @@ class _ServiceHarness:
             store=self.store, sleep=self.sleep, now=lambda: NOW,
         )
         # As after async_start, without its background run.
-        self.sync._started = started  # noqa: SLF001
+        self.sync._started = started
         self.host.energy_sync = self.sync
         hass.data.setdefault(DOMAIN, {})[self.entry.entry_id] = self.host
         energy_sync.async_setup_services(hass)
@@ -166,7 +166,7 @@ async def test_service_re_import_ahead_of_stored_rows_shifts_the_later_sums(hass
     assert h.store.adjusts  # later rows moved with async_adjust_statistics, not rewritten
     later = [s for s, _, _ in after if s.date() >= date(2026, 6, 12)]
     delta = after[-1][2] - before[max(before)]
-    assert all(dict((s, t) for s, _, t in after)[s] == before[s] + delta for s in later)
+    assert all({s: t for s, _, t in after}[s] == before[s] + delta for s in later)
 
 
 @pytest.mark.parametrize(

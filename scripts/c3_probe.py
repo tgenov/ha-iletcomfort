@@ -30,7 +30,7 @@ import json
 import re
 import sys
 import types
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +47,7 @@ _iletcomfort.__path__ = [str(ROOT / "custom_components" / "iletcomfort")]
 sys.modules.setdefault("custom_components", _components)
 sys.modules.setdefault("custom_components.iletcomfort", _iletcomfort)
 
-from custom_components.iletcomfort.api import (  # noqa: E402
+from custom_components.iletcomfort.api import (
     ApiError,
     AuthError,
     ILetComfortClient,
@@ -57,15 +57,15 @@ from custom_components.iletcomfort.api import (  # noqa: E402
     mask_identifier,
     parse_hex_response,
 )
-from custom_components.iletcomfort.const import REGION_URLS  # noqa: E402
-from custom_components.iletcomfort.protocols.kjrh120l2 import (  # noqa: E402
+from custom_components.iletcomfort.const import REGION_URLS
+from custom_components.iletcomfort.protocols.kjrh120l2 import (
     apply_kjrh120l2_telemetry,
     build_kjrh120l2_page_query,
     decode_kjrh120l2_sensors,
     decode_kjrh120l2_status,
     kjrh120l2_page_matches,
 )
-from custom_components.iletcomfort.protocols.redact import (  # noqa: E402
+from custom_components.iletcomfort.protocols.redact import (
     redact_frame_hex_for_log,
 )
 
@@ -385,7 +385,7 @@ def record(label: str, body_type: int | None, command: str, response: str | None
     """
     CAPTURE_FILE.parent.mkdir(exist_ok=True)
     entry: dict[str, Any] = {
-        "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "ts": datetime.now(UTC).isoformat(timespec="seconds"),
         "label": label,
         "sn8": TARGET_SN8,
     }
@@ -475,7 +475,7 @@ def mask_ascii_runs(body: bytes | bytearray, min_run: int = MASK_MIN_RUN) -> byt
 
 def _masked_count(original: bytes, masked: bytes) -> int:
     """Count the bytes that the mask changed (every masked byte was non-zero)."""
-    return sum(1 for old, new in zip(original, masked) if old != new)
+    return sum(1 for old, new in zip(original, masked, strict=True) if old != new)
 
 
 def decode_page_candidate(page: int, original: bytes, masked: bytes) -> dict[str, Any]:

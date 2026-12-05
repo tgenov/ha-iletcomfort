@@ -13,9 +13,10 @@ import hashlib
 import json
 import re
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 CATALOGUE_VERSION = 1
@@ -315,7 +316,7 @@ def extract_catalogue(source: Path, *, model: str, plugin_version: str) -> dict[
     for path in paths:
         source_text = path.read_text(encoding="utf-8", errors="replace")
         tokens = _tokens(source_text)
-        provenance_for = lambda line: _provenance(path, root, line)  # noqa: E731
+        provenance_for = lambda line, path=path: _provenance(path, root, line)  # noqa: E731
 
         # Collect literal constraint/domain objects and endpoint configuration.
         for index, token in enumerate(tokens):
@@ -373,7 +374,9 @@ def extract_catalogue(source: Path, *, model: str, plugin_version: str) -> dict[
                             }
                         )
 
-        def record_operation(direction: str, call_line: int, argument: Any) -> None:
+        def record_operation(
+            direction: str, call_line: int, argument: Any, provenance_for: Any = provenance_for
+        ) -> None:
             prov = provenance_for(call_line)
             if not isinstance(argument, JsObject) or "params" not in argument.values:
                 unresolved.append(
@@ -461,7 +464,7 @@ def extract_catalogue(source: Path, *, model: str, plugin_version: str) -> dict[
     rendered_operations: list[dict[str, Any]] = []
     for operation in operations.values():
         params = []
-        for name, parameter in sorted(operation.pop("parameters").items()):
+        for _name, parameter in sorted(operation.pop("parameters").items()):
             params.append(parameter)
         operation["parameters"] = params
         operation.pop("state_merge_conflict", None)

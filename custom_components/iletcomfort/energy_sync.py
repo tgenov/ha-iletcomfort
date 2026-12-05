@@ -60,7 +60,6 @@ from zoneinfo import ZoneInfo
 
 import requests
 import voluptuous as vol
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -898,7 +897,7 @@ class EnergyHistorySync:
             _LOGGER.warning(
                 "Energy history sync failed (%s, code=%s); the next run tries again", kind, code,
             )
-        except Exception as err:  # noqa: BLE001 - keep the background task alive
+        except Exception as err:
             self.status.last_error = ("unexpected", None)
             _LOGGER.error("Unexpected energy history sync error: %s", type(err).__name__)
         else:

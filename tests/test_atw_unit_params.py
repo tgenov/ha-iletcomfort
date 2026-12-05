@@ -31,11 +31,11 @@ from custom_components.iletcomfort.protocols.atw import (
 )
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
 from custom_components.iletcomfort.protocols.profile import ATW_SN8, KJRH120L_SN8, ModelProfile
+from tests.snapshot_helpers import make_state
 from tests.test_dialect_profiles import (
     ATW_PLACEHOLDER_SENSORS_BODY,
     NORDIS_ATW_STATUS_FRAMES,
 )
-from tests.snapshot_helpers import make_state
 
 
 def _bytes(csv: str) -> bytes:

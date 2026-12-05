@@ -7,8 +7,8 @@ counters in particular must never read 0 in place of unknown.
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorStateClass
 import pytest
+from homeassistant.components.sensor import SensorStateClass
 
 from custom_components.iletcomfort.api import (
     ITSSensors,

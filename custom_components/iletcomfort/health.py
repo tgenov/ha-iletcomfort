@@ -24,6 +24,12 @@ from .const import (
     MQTT_STATUS_STALE_AFTER,
     PUSH_OUTAGE_GRACE_SECONDS,
 )
+from .counter_source import (
+    CounterSourceState,
+    CounterSourceTracker,
+    Latched,
+    LatchedSource,
+)
 from .protocols import (
     CounterSource,
     HeatPumpState,
@@ -32,12 +38,6 @@ from .protocols import (
     ProtocolAdapter,
     build_snapshot,
     get_adapter,
-)
-from .counter_source import (
-    CounterSourceState,
-    CounterSourceTracker,
-    Latched,
-    LatchedSource,
 )
 from .protocols.push_energy import CounterGuard, EnergyLedger
 from .session import SessionPolicy

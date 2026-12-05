@@ -153,7 +153,7 @@ def _dialect_ref(parts: list[str], dialects: set[str]) -> str | None:
     A path that ends at the dialect module itself gives the symbol ``*``
     (the whole module); the allowlist never grants it.
     """
-    for i, (before, name) in enumerate(zip(parts, parts[1:])):
+    for i, (before, name) in enumerate(zip(parts, parts[1:], strict=False)):
         if before == "protocols" and name in dialects:
             symbol = parts[i + 2] if i + 2 < len(parts) else "*"
             return f"protocols.{name}.{symbol}"

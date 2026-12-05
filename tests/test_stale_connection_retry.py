@@ -190,14 +190,15 @@ def test_v2_token_rejection_carries_the_code():
 
 # --- Coordinator write transport (#306 review) -------------------------------
 
-from homeassistant.core import HomeAssistant  # noqa: E402
-from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 from unittest.mock import AsyncMock  # noqa: E402
 
+from homeassistant.core import HomeAssistant  # noqa: E402
+from homeassistant.exceptions import HomeAssistantError  # noqa: E402
+
+from custom_components.iletcomfort.const import REGION_US  # noqa: E402
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator  # noqa: E402
 from custom_components.iletcomfort.protocols import get_adapter  # noqa: E402
 from tests.test_coordinator import _entry  # noqa: E402
-from custom_components.iletcomfort.const import REGION_US  # noqa: E402
 
 STATUS_REPLY = "aa,23,c3,00,00,00,00,00,00,03,01,01,75"
 
