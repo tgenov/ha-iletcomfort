@@ -4,25 +4,28 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: release-please-main
+  cancel-in-progress: false
+
 permissions:
   contents: write
   pull-requests: write
 
 jobs:
-  # The checks run first. release-please creates a release only after they pass
-  # on this commit (the HACS default submission asks for a release created
-  # after successful HACS and hassfest runs).
+  # Only release PR merges create a GitHub Release. Run HACS and hassfest on
+  # that commit first (the HACS default submission asks for a release created
+  # after successful HACS and hassfest runs). Normal merges only open/update
+  # the release PR and already passed full CI on their PR.
   validate:
     name: validate
+    if: "${{ contains(github.event.head_commit.message, 'chore(main): release ') }}"
     uses: ./.github/workflows/validate.yml
-
-  tests:
-    name: tests
-    uses: ./.github/workflows/tests.yml
 
   release-please:
     name: Open / merge release PR
-    needs: [validate, tests]
+    needs: [validate]
+    if: ${{ !cancelled() && (needs.validate.result == 'success' || needs.validate.result == 'skipped') }}
     runs-on: ubuntu-latest
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
@@ -30,7 +33,7 @@ jobs:
     steps:
       # release-please reads the head of main, not this commit. If a newer
       # push arrived while the checks ran, this run stops here and the newer
-      # run creates the release after its own checks pass.
+      # run handles release-please.
       - name: Check that this commit is still the head of main
         id: head
         env:
@@ -48,7 +51,7 @@ jobs:
         id: release
         if: ${{ steps.head.outputs.current == 'true' }}
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 

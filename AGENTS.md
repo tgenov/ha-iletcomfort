@@ -1083,19 +1083,21 @@ live late duplicate.
 
 ## 7. Dev & release workflow
 
-- **`main` is protected:** required status checks `pytest` + `Validate Conventional Commits
-  title`, and `enforce_admins=true`. **No direct pushes** — they're rejected. Land changes via a PR
-  (CI auto-runs, ~30s) and merge.
+- **`main` is protected:** required status checks `pytest` (which runs `ruff`, `mypy`, and `pytest`
+  in one runner via `tests.yml`) + `Validate Conventional Commits title`, and `enforce_admins=true`.
+  **No direct pushes** — they're rejected. Land changes via a PR (CI auto-runs, ~30s) and merge.
 - **release-please** drives versioning from Conventional Commits on `main` (`feat:` → minor, `fix:`/
-  `docs:` → patch/none). Its release PRs are **bot-authored, so CI does not fire** on them and
-  `enforce_admins` blocks override → **close+reopen the release PR as a real user** to trigger checks,
-  then merge. Repo **auto-merge is disabled**.
-- **Release gate:** pushes to `main` run `validate.yml` and `tests.yml` through `release-please.yml`
-  (`workflow_call`, read-only token). release-please runs only after they pass, and only if that
-  commit is still the head of `main` (a newer push hands the release to the newer run). So a
-  release is created after a successful HACS + hassfest run on its commit (the HACS default
-  submission asks for this). On `main` the checks show as `validate / HACS`, `tests / pytest`
-  and so on, under the release-please workflow.
+  `docs:` → patch/none). When using the default `GITHUB_TOKEN`, its release PRs are **bot-authored,
+  so CI does not fire** on them and `enforce_admins` blocks override → **close+reopen the release PR
+  as a real user** to trigger checks, then merge (or set the `RELEASE_PLEASE_TOKEN` repo secret so
+  release PRs trigger CI automatically). Repo **auto-merge is disabled**.
+- **Release gate:** normal pushes to `main` run `release-please` immediately to open/update the
+  release PR (PR checks already passed). Release commits (`chore(main): release ...`) run
+  `validate.yml` (`hassfest` + `HACS`, `workflow_call`, read-only token) through `release-please.yml`
+  first; release-please creates the release only after they pass and only if that commit is still the
+  head of `main` (a newer push hands release-please to the newer run). So a release is created after a
+  successful HACS + hassfest run on its commit (the HACS default submission asks for this). On `main`
+  those checks show as `validate / HACS` and `validate / hassfest` under the release-please workflow.
   `hacs-zip.yml` then uploads `iletcomfort.zip`; run it by hand with a tag if that job fails.
 - **Conventional Commits** required (PR title is checked). Squash-merge keeps the conventional message on
   `main`.

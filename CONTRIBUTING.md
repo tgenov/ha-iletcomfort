@@ -75,7 +75,7 @@ other tests do not start Home Assistant. Regenerate the diagnostics golden file
 To upgrade locked dev dependencies intentionally, run `uv lock --upgrade` and
 commit the updated `uv.lock`.
 
-CI runs the same suite on every PR via `.github/workflows/tests.yml`, plus `ruff`, `mypy`, `hassfest`, and `HACS` validation via `.github/workflows/validate.yml`. On a push to `main`, `.github/workflows/release-please.yml` runs both workflows first. release-please opens the release PR and creates a release only after they pass on that commit, and the HACS zip is built after the release.
+CI runs `ruff`, `mypy`, and `pytest` in a single job on every PR via `.github/workflows/tests.yml`, plus `hassfest` and `HACS` validation on non-release PRs via `.github/workflows/validate.yml`. On a push to `main`, `.github/workflows/release-please.yml` opens/updates the release PR immediately for normal merges, and gates release commits (`chore(main): release ...`) on `validate.yml` (`hassfest` + `HACS`) before creating the release and building the HACS zip.
 
 ## Changing UI text
 
