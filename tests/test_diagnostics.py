@@ -23,7 +23,6 @@ from custom_components.iletcomfort.diagnostics import (
 )
 from tests.snapshot_helpers import make_state
 
-
 APPLIANCE_CODE = "153931629126443"
 
 

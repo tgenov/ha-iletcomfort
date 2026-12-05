@@ -13,6 +13,7 @@ from custom_components.iletcomfort.protocols import get_adapter
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8
 from custom_components.iletcomfort.sensor import SENSOR_DESCRIPTIONS
 from tests.snapshot_helpers import make_state
+
 _BY_KEY = {desc.key: desc for desc in SENSOR_DESCRIPTIONS}
 
 

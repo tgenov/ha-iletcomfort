@@ -400,7 +400,7 @@ async def test_incremental_sync_fetches_today_and_the_lookback_days(hass: HomeAs
 async def test_a_late_change_in_the_lookback_window_is_corrected(hass: HomeAssistant) -> None:
     h = _harness(hass, start_date="2026-06-18")
     await h.sync.async_run(initial=True)
-    old = dict((s, (st, su)) for s, st, su in h.store.series(SID_ALL))
+    old = {s: (st, su) for s, st, su in h.store.series(SID_ALL)}
 
     changed = date(2026, 6, 19)
     h.client.days[changed] = hourly_data(changed, value=lambda d, hr: "9.5" if hr == 3 else f"{(d.day % 7) + 1}.{hr:02d}")
@@ -600,7 +600,7 @@ async def test_a_tick_during_a_run_is_skipped(hass: HomeAssistant) -> None:
         started.set()
         await release.wait()
 
-    h.sync._sleep = slow_sleep  # noqa: SLF001
+    h.sync._sleep = slow_sleep
     first = asyncio.create_task(h.sync.async_run(initial=True))
     await started.wait()
     await h.sync.async_run()  # skipped: the first run holds the lock
@@ -781,7 +781,7 @@ async def test_stop_cancels_a_running_backfill_before_it_closes_the_client(
         started.set()
         await never.wait()
 
-    h.sync._sleep = blocking_sleep  # noqa: SLF001
+    h.sync._sleep = blocking_sleep
     await h.sync.async_start()
     await started.wait()
     progress = h.host.entry.data.get(CONF_ENERGY_BACKFILL_DAY)

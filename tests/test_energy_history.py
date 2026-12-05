@@ -18,9 +18,6 @@ import pytest
 
 from custom_components.iletcomfort.energy_history import (
     MAX_DAILY_KWH,
-    RequestWindow,
-    first_instant_of_day,
-    merge_results,
     UTC_END,
     UTC_START,
     Category,
@@ -28,8 +25,11 @@ from custom_components.iletcomfort.energy_history import (
     IssueKind,
     Metric,
     ParseResult,
+    RequestWindow,
     TimeRule,
     candidate_rules,
+    first_instant_of_day,
+    merge_results,
     parse_daily,
     parse_hourly,
 )

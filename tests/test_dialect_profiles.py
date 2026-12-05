@@ -33,13 +33,13 @@ from custom_components.iletcomfort.protocols.atw import (
     decode_atw_status,
 )
 from custom_components.iletcomfort.protocols.kjrh120l import (
-    build_kjrh120l_set_temperature,
-    decode_kjrh120l_status,
-    kjrh120l_status,
     KJRH120L_DHW_OFF,
     KJRH120L_DHW_ON,
     KJRH120L_TEMP_MAX,
     KJRH120L_TEMP_MIN,
+    build_kjrh120l_set_temperature,
+    decode_kjrh120l_status,
+    kjrh120l_status,
 )
 from custom_components.iletcomfort.protocols.profile import (
     AQUAPURA_SN8,
@@ -1020,11 +1020,11 @@ def _with(body: bytes, **index_values: int) -> bytes:
 
 def test_kjrh120l_zone1_builders_match_app_capture():
     from custom_components.iletcomfort.protocols.kjrh120l import (
+        KJRH120L_RUN_MODE_COOL,
+        KJRH120L_RUN_MODE_HEAT,
         build_kjrh120l_run_mode,
         build_kjrh120l_zone1_power,
         build_kjrh120l_zone1_setpoint,
-        KJRH120L_RUN_MODE_COOL,
-        KJRH120L_RUN_MODE_HEAT,
     )
 
     assert build_kjrh120l_zone1_setpoint(51) == "00040133ff"
@@ -1164,9 +1164,9 @@ def test_kjrh120l_zone1_range_rejects_non_finite_and_non_byte_limits(low, high):
 def test_kjrh120l_mode_change_heat_to_cool_clamps_into_cool_range():
     """Reviewer P1: Heat 50 with cool range 5-25 must send 25, never 50."""
     from custom_components.iletcomfort.protocols.kjrh120l import (
+        KJRH120L_RUN_MODE_COOL,
         build_kjrh120l_run_mode,
         kjrh120l_mode_change_setpoint,
-        KJRH120L_RUN_MODE_COOL,
     )
 
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
@@ -1178,8 +1178,8 @@ def test_kjrh120l_mode_change_heat_to_cool_clamps_into_cool_range():
 
 def test_kjrh120l_mode_change_cool_to_heat_clamps_up_into_heat_range():
     from custom_components.iletcomfort.protocols.kjrh120l import (
-        kjrh120l_mode_change_setpoint,
         KJRH120L_RUN_MODE_HEAT,
+        kjrh120l_mode_change_setpoint,
     )
 
     status = decode_kjrh120l_status(_with(KJRH120L_SNAPSHOT_A, b11=2, b12=20))
@@ -1189,8 +1189,8 @@ def test_kjrh120l_mode_change_cool_to_heat_clamps_up_into_heat_range():
 
 def test_kjrh120l_mode_change_keeps_setpoint_inside_destination_range():
     from custom_components.iletcomfort.protocols.kjrh120l import (
-        kjrh120l_mode_change_setpoint,
         KJRH120L_RUN_MODE_HEAT,
+        kjrh120l_mode_change_setpoint,
     )
 
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
@@ -1209,8 +1209,8 @@ def test_kjrh120l_mode_change_keeps_setpoint_inside_destination_range():
 )
 def test_kjrh120l_mode_change_refused_without_setpoint_or_destination_range(body):
     from custom_components.iletcomfort.protocols.kjrh120l import (
-        kjrh120l_mode_change_setpoint,
         KJRH120L_RUN_MODE_COOL,
+        kjrh120l_mode_change_setpoint,
     )
 
     with pytest.raises(ValueError):

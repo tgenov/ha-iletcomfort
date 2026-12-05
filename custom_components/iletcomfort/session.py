@@ -174,7 +174,7 @@ class SessionPolicy:
             )
 
 
-async def _direct_run_blocking(func: Callable[..., T], *args: Any) -> T:
+async def _direct_run_blocking[T](func: Callable[..., T], *args: Any) -> T:
     """Default executor helper for framework-independent usage and tests."""
     return func(*args)
 

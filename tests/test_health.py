@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC
 
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
 from custom_components.iletcomfort.const import (
@@ -338,14 +339,14 @@ def test_push_energy_with_another_subtype_is_not_applied_with_the_selected_rules
     )
     foreign = bytes([0x09] + [0] * 14)
 
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     t_foreign = sm.on_push_energy(
         foreign,
         sn8="171H120F",
         now=200.0,
         cached_state=initial,
-        received_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        received_at=datetime(2026, 12, 1, tzinfo=UTC),
     )
     assert t_foreign.publish_state is False
     assert t_foreign.state is None

@@ -19,9 +19,9 @@ No Home Assistant import: blocking client calls run through ``run_blocking``
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-import logging
 from typing import Any
 
 from .api import ApiError, AuthError, ITSStatus
@@ -174,7 +174,7 @@ class OptionalProbeRunner:
                     label,
                     err,
                 )
-        except Exception as err:  # noqa: BLE001 — transient error, retry later
+        except Exception as err:
             _LOGGER.debug(
                 "Optional subtype 0x%02X %s query failed: %s", subtype, label, err
             )

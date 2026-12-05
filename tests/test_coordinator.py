@@ -40,8 +40,8 @@ from custom_components.iletcomfort.protocols.kjrh120l import (
     decode_kjrh120l_status as _decode_kjrh120l_status,
 )
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A as _KJRH120L_SNAPSHOT_A
-from tests.snapshot_helpers import make_state
 from tests.push_helpers import push_link, push_status, start_push_callbacks
+from tests.snapshot_helpers import make_state
 
 
 def _entry(region: str | None) -> MockConfigEntry:

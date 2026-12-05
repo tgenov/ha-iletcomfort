@@ -7,8 +7,8 @@ drive the machine with the real #129 Hyundai ``171H120F`` frames.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
@@ -32,7 +32,7 @@ _CASE = next(
     )
     if case["id"] == HYUNDAI
 )
-_T0 = datetime(2026, 11, 30, 17, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 30, 17, 0, tzinfo=UTC)
 _TEMPLATE_0x02 = bytes.fromhex(
     "02" + "0003280000000003280000000003280000000003280000000003280000000003280000"
 )

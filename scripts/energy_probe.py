@@ -57,7 +57,7 @@ import time
 import types
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import Any
@@ -325,7 +325,7 @@ def post_endpoint(
             # requests forwards custom headers (the token) to a redirect target.
             allow_redirects=False,
         )
-    except Exception as err:  # noqa: BLE001 - one bad endpoint must not stop the run
+    except Exception as err:
         # RequestException and also unexpected errors (for example
         # UnicodeEncodeError). The exception text can contain the URL or
         # the serial; print only the class.
@@ -911,7 +911,7 @@ def check_hour_labels(hourly: Any, day: date) -> list[str]:
     parsed = [label for label in labels if label is not None]
     if len(parsed) != len(labels):
         raise CheckUnknown("a label is not YYYY-MM-DD HH:MM:SS")
-    steps = all(b - a == timedelta(hours=1) for a, b in zip(parsed, parsed[1:]))
+    steps = all(b - a == timedelta(hours=1) for a, b in zip(parsed, parsed[1:], strict=False))
     same_day = all(label.date() == day for label in parsed)
     return [
         f"points {len(parsed)}, first {parsed[0].strftime('%H:%M:%S')}, "
@@ -953,7 +953,7 @@ def check_time_zone(today_hourly: Any, latest: Any, now: datetime) -> list[str]:
     day with a daylight-saving change they can be 1 hour wrong.
     """
     now_local = now.replace(tzinfo=None)
-    now_utc = now.astimezone(timezone.utc).replace(tzinfo=None)
+    now_utc = now.astimezone(UTC).replace(tzinfo=None)
     lines = [f"machine UTC offset {format_utc_offset(now.utcoffset())}"]
 
     try:
@@ -1020,7 +1020,7 @@ def _compare_lines(
         label = f"{name} {_safe_enum(kind, variants)}"
         try:
             lines.append(f"{label}: {_compare_one(hourly[kind], daily[kind], day, key)}")
-        except Exception as err:  # noqa: BLE001 - one type must not stop the others
+        except Exception as err:
             lines.append(f"{label}: unknown (check failed: {type(err).__name__})")
     if not lines:
         lines.append(f"{name}: unknown (no type in both lists)")
@@ -1254,7 +1254,7 @@ def _guard(label: str, run: Callable[[], str | list[str]], joiner: str = ": ") -
         result = run()
     except CheckUnknown as err:
         return [f"{label}: unknown ({err})"]
-    except Exception as err:  # noqa: BLE001 - one check must not stop the others
+    except Exception as err:
         return [f"{label}: unknown (check failed: {type(err).__name__})"]
     lines = [result] if isinstance(result, str) else list(result)
     return [f"{label}{joiner}{line}" for line in lines]
@@ -1535,7 +1535,7 @@ def _list_appliances(client: Any, args: argparse.Namespace, env: dict[str, str])
     credentials = _credentials(env)
     try:
         from_cache = client.load_token(args.token_file)
-    except Exception as err:  # noqa: BLE001 - a broken cache file must not print a traceback with its path
+    except Exception as err:
         print(
             f"Note: could not read the cached token in {args.token_file.name} "
             f"({type(err).__name__}); logging in again"
@@ -1579,7 +1579,7 @@ def _list_appliances(client: Any, args: argparse.Namespace, env: dict[str, str])
     except requests.RequestException as err:
         print(f"Login failed: network error ({type(err).__name__})", file=sys.stderr)
         return 1
-    except Exception as err:  # noqa: BLE001 - a malformed reply must not print a traceback
+    except Exception as err:
         # The exception text can contain reply data; print only the class.
         print(f"Login failed: unexpected reply ({type(err).__name__})", file=sys.stderr)
         return 1
@@ -1691,7 +1691,7 @@ def _probe_appliance(
         endpoint_secrets = run.secrets | {result.sent_sign} if result.sent_sign else run.secrets
         try:
             lines = summarize_result(request.name, result, endpoint_secrets)
-        except Exception as err:  # noqa: BLE001 - keep going with the next endpoint
+        except Exception as err:
             lines = [f"{request.name}: summary failed ({type(err).__name__})"]
         print("\n".join("  " + line for line in lines), flush=True)
     if temp_days > 0:
@@ -1763,7 +1763,9 @@ def _recheck(run: _ProbeRun, targets: list[_RecheckTarget], minutes: int, sleep:
                 f"appliance #{target.index}, {name}"
             )
             after = response_data(result)
-            lines = _guard(label, lambda: count_changed_points(before, after))
+            lines = _guard(
+                label, lambda before=before, after=after: count_changed_points(before, after)
+            )
             print("\n".join(lines), flush=True)
 
 
@@ -1799,7 +1801,7 @@ def main(
     except KeyboardInterrupt:
         print("\nStopped by the user. The summary is not complete.", file=sys.stderr)
         return EXIT_INTERRUPTED
-    except Exception as err:  # noqa: BLE001 - last resort: no traceback
+    except Exception as err:
         print(f"The probe stopped: unexpected error ({type(err).__name__})", file=sys.stderr)
         return 1
 

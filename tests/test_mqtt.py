@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,15 +14,15 @@ from cryptography.x509.oid import NameOID
 
 from custom_components.iletcomfort.api import AppCert, ITSStatus
 from custom_components.iletcomfort.mqtt import (
+    ILetComfortPushClient,
     certificate_expiry,
     decode_push_payload,
     push_topics,
-    ILetComfortPushClient,
 )
 from custom_components.iletcomfort.protocols import HeatPumpState, flatten_status
 from custom_components.iletcomfort.protocols.atw import atw_features
-from tests.snapshot_helpers import make_state
 from tests.push_helpers import push_energy, push_status
+from tests.snapshot_helpers import make_state
 
 # A real C3 subtype-0x01 status push captured on hardware (issue #55). The
 # device publishes on us/midea/dev/<code>; the payload wraps the C3 frame hex
@@ -95,7 +95,7 @@ def test_decode_push_payload_tolerates_garbage():
 def test_certificate_expiry_reads_x509_not_after():
     """The rotation deadline comes from the issued certificate itself."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     expected = now + timedelta(days=30)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test")])
     cert = (
@@ -191,7 +191,7 @@ def fake_paho(monkeypatch):
 def _write_self_signed_credentials(tmp_path) -> tuple[str, str]:
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test")])
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(name)
@@ -644,7 +644,7 @@ async def test_push_client_schedules_renewal_from_certificate_expiry(
     monkeypatch.setattr(
         mod,
         "certificate_expiry",
-        lambda _: datetime.now(timezone.utc) + timedelta(days=30),
+        lambda _: datetime.now(UTC) + timedelta(days=30),
     )
     api = MagicMock()
     api.create_app_cert.return_value = _cert()
@@ -668,7 +668,7 @@ async def test_failed_certificate_renewal_keeps_current_connection(
     monkeypatch.setattr(
         mod,
         "certificate_expiry",
-        lambda _: datetime.now(timezone.utc) + timedelta(days=30),
+        lambda _: datetime.now(UTC) + timedelta(days=30),
     )
     api = MagicMock()
     api.create_app_cert.side_effect = [_cert(), RuntimeError("mint failed")]
@@ -693,12 +693,13 @@ async def test_successful_certificate_renewal_retires_old_transport_and_files(
 ):
     """A replacement starts before the old transport and credentials are removed."""
     import os
+
     import custom_components.iletcomfort.mqtt as mod
 
     monkeypatch.setattr(
         mod,
         "certificate_expiry",
-        lambda _: datetime.now(timezone.utc) + timedelta(days=30),
+        lambda _: datetime.now(UTC) + timedelta(days=30),
     )
     api = MagicMock()
     api.create_app_cert.side_effect = [_cert(), _cert()]
@@ -779,6 +780,11 @@ async def test_push_client_dispatches_0x04_energy_callback(hass, fake_paho):
 async def test_coordinator_push_energy_records_push_and_overlays_atw(
     hass,
 ):
+    from unittest.mock import patch
+
+    from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
     from custom_components.iletcomfort.api import ITSSensors
     from custom_components.iletcomfort.const import (
         CONF_APPLIANCE_CODE,
@@ -789,14 +795,10 @@ async def test_coordinator_push_energy_records_push_and_overlays_atw(
         REGION_EU,
     )
     from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
+    from custom_components.iletcomfort.mqtt import decode_push_energy_payload
     from custom_components.iletcomfort.protocols.atw import decode_atw_status
     from custom_components.iletcomfort.protocols.profile import ATW_SN8
-    from custom_components.iletcomfort.mqtt import decode_push_energy_payload
     from custom_components.iletcomfort.sensor import SENSOR_DESCRIPTIONS
-    from unittest.mock import patch
-
-    from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -930,6 +932,7 @@ def _polled_atw_snapshot(
     0x05 frame (Silent Level 1 on), as one real poll would see them.
     """
     from custom_components.iletcomfort.api import decode_its_sensors
+    from custom_components.iletcomfort.protocols import get_adapter
     from custom_components.iletcomfort.protocols.atw import (
         apply_atw_eco,
         apply_atw_hmi_params,
@@ -937,7 +940,6 @@ def _polled_atw_snapshot(
         apply_atw_unit_params,
         decode_atw_status,
     )
-    from custom_components.iletcomfort.protocols import get_adapter
 
     frames = {
         0x01: status_frame if status_frame is not None else _ATW_STATUS_SILENT_ON,

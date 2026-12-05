@@ -460,7 +460,7 @@ async def test_removed_entity_gets_no_more_updates(hass: HomeAssistant, rule: No
     assert h.sync.listener_count == 2
 
     for entity in (h.status, h.success):
-        entity._call_on_remove_callbacks()  # noqa: SLF001 - what HA runs on removal
+        entity._call_on_remove_callbacks()
 
     assert h.sync.listener_count == 0
     before = h.writes

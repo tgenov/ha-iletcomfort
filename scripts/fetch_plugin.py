@@ -47,14 +47,14 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from custom_components.iletcomfort.api import (  # noqa: E402
+from custom_components.iletcomfort.api import (
     APP_ID,
     ApiError,
     AuthError,
     ILetComfortClient,
     sign_v1,
 )
-from custom_components.iletcomfort.const import (  # noqa: E402
+from custom_components.iletcomfort.const import (
     DEFAULT_REGION,
     REGION_URLS,
 )

@@ -12,12 +12,11 @@ the pure ``AcquisitionHealthStateMachine`` with real ``171H120F`` frames:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import functools
-import random
 import json
+import random
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
@@ -44,8 +43,8 @@ from custom_components.iletcomfort.protocols import (
     get_adapter,
 )
 from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
-from tests.snapshot_helpers import make_state
 from tests.push_helpers import push_energy, push_status
+from tests.snapshot_helpers import make_state
 
 ATW_SN8 = "171H120F"
 _CORPUS = {
@@ -54,7 +53,7 @@ _CORPUS = {
         (Path(__file__).parent / "corpus" / "atw_171H120F.json").read_text()
     )
 }
-_T0 = datetime(2026, 11, 30, 17, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 30, 17, 0, tzinfo=UTC)
 
 
 def _frame(case_id: str, subtype: str) -> bytes:
@@ -1415,13 +1414,20 @@ def _restart_sessions(
         live_seen = False
         evidence = False
 
-        def remember() -> None:
+        def remember(sm: AcquisitionHealthStateMachine = sm) -> None:
             nonlocal stored
             state = sm.counter_source_state
             if isinstance(state, Latched):
                 stored = (state.source, state.final)
 
-        def poll() -> HeatPumpState:
+        def poll(
+            *,
+            live_seen: bool,
+            at: datetime,
+            sm: AcquisitionHealthStateMachine = sm,
+            template_rate: float = template_rate,
+            supports_0x10: bool = supports_0x10,
+        ) -> HeatPumpState:
             nonlocal probe, rejected, unconfirmed_polls, evidence
             if stored is not None:
                 sm.on_counter_source_restored(
@@ -1446,7 +1452,7 @@ def _restart_sessions(
                 reused=reused,
             )
 
-        state = poll()
+        state = poll(live_seen=live_seen, at=at)
         remember()
         published.append(("poll", *_counters(state)))
         kwh, thermal = history[-1] if realistic_broker else rng.choice(history)
@@ -1459,7 +1465,7 @@ def _restart_sessions(
             at += timedelta(seconds=rng.randrange(1, 60))
             action = rng.choice(("poll", "live", "retained", "status"))
             if action == "poll":
-                state = poll()
+                state = poll(live_seen=live_seen, at=at)
             elif action == "live":
                 live_kwh += rng.randrange(0, 3)
                 live_thermal += rng.randrange(0, 5)
@@ -1531,7 +1537,7 @@ def _sources(published: list[tuple[str, float | None, float | None]]) -> list[st
 
 def _at_most_one_poll_to_push_change(sources: list[str]) -> bool:
     """True when the sources change at most once, and only from poll to push."""
-    changes = [(a, b) for a, b in zip(sources, sources[1:]) if a != b]
+    changes = [(a, b) for a, b in zip(sources, sources[1:], strict=False) if a != b]
     return changes in ([], [("poll", "push")])
 
 
@@ -1544,6 +1550,7 @@ def _per_source_never_lower(published: list[tuple[str, float | None, float | Non
                 for step, tag in zip(
                     [step for step in published if step[1] is not None or step[2] is not None],
                     _sources(published),
+                    strict=True,
                 )
                 if tag == source and step[index] is not None
             ]

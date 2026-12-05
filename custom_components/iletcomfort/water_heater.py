@@ -56,10 +56,10 @@ class ILetComfortDhw(CoordinatorEntity[ILetComfortCoordinator], WaterHeaterEntit
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 1.0
-    _attr_operation_list = [STATE_OFF, STATE_HEAT_PUMP]
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
         super().__init__(coordinator)
+        self._attr_operation_list = [STATE_OFF, STATE_HEAT_PUMP]
         self._attr_unique_id = f"{coordinator.appliance_code}_dhw"
         self._attr_device_info = build_device_info(coordinator)
 
@@ -138,7 +138,7 @@ class ILetComfortDhw(CoordinatorEntity[ILetComfortCoordinator], WaterHeaterEntit
         )
 
     async def async_set_operation_mode(self, operation_mode: str) -> None:
-        if operation_mode not in self._attr_operation_list:
+        if operation_mode not in (STATE_OFF, STATE_HEAT_PUMP):
             raise HomeAssistantError(f"Unsupported operation mode {operation_mode}")
         await self.coordinator.async_send_command(
             SetDhwPowerCommand(on=operation_mode == STATE_HEAT_PUMP)

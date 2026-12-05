@@ -9,9 +9,9 @@ live frame is unchanged, so a real meter reset still shows.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -42,7 +42,7 @@ _CORPUS = {
 HYUNDAI = "atw_hyundai_25byte_e8_fault_push_issue129"
 NORDIS = "atw_nordis_27byte_with_0x10_and_0x0a_issue120_132"
 NORDIS_0x10_TOTAL_KWH = 6463
-_T0 = datetime(2026, 11, 30, 17, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 30, 17, 0, tzinfo=UTC)
 _TEMPLATE_0x02 = bytes.fromhex(
     "02" + "0003280000000003280000000003280000000003280000000003280000000003280000"
 )

@@ -17,15 +17,15 @@ from custom_components.iletcomfort.const import (
     DOMAIN,
     REGION_US,
 )
+from custom_components.iletcomfort.entity import async_remove_unsupported
 from custom_components.iletcomfort.protocols import (
+    REMOVABLE_CAPABILITIES,
     EntityCapabilities,
     EntitySupport,
+    ViewContext,
     get_adapter,
     project_entity_capabilities,
-    REMOVABLE_CAPABILITIES,
-    ViewContext,
 )
-from custom_components.iletcomfort.entity import async_remove_unsupported
 from custom_components.iletcomfort.protocols.atw import decode_atw_status
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B
 from tests.snapshot_helpers import make_state

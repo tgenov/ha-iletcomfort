@@ -9,10 +9,10 @@ import json
 import logging
 import random as random_module
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 
 import requests
 from cryptography.hazmat.primitives import padding as crypto_padding
@@ -27,10 +27,7 @@ from .session import (
 
 _LOGGER = logging.getLogger(__name__)
 
-_T = TypeVar("_T")
-
-
-def call_with_stale_retry(action: Callable[[], _T]) -> _T:
+def call_with_stale_retry[T](action: Callable[[], T]) -> T:
     """Run a read ``action``; repeat it once after a stale keep-alive connection (#306).
 
     The cloud closes an idle keep-alive connection after about 60 s, and the
