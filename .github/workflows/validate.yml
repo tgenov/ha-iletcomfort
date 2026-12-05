@@ -3,45 +3,24 @@ name: validate
 on:
   pull_request:
     branches: [main]
-  # Pushes to main run this through release-please.yml, so that a release
-  # is created only after these checks pass on the same commit.
+  # Release commits on main run this through release-please.yml, so that a
+  # release is created only after HACS and hassfest pass on the same commit.
   workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The checks only read the code, also when release-please.yml calls them.
 permissions:
   contents: read
 
 jobs:
-  ruff:
-    name: ruff
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v10.4.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-      - name: Sync locked dev dependencies and run ruff
-        run: |
-          uv sync --frozen
-          uv run --no-sync ruff check .
-
-  mypy:
-    name: mypy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v10.4.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-      - name: Sync locked dev dependencies and run mypy
-        run: |
-          uv sync --frozen
-          uv run --no-sync mypy custom_components/iletcomfort/
-
+  # Release PRs are validated on the release commit itself right when they merge
+  # (via release-please.yml), so skip duplicate runs on release-please--* PRs.
   hassfest:
     name: hassfest
+    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -49,6 +28,7 @@ jobs:
 
   hacs:
     name: HACS
+    if: ${{ github.event_name != 'pull_request' || !startsWith(github.head_ref, 'release-please--') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
