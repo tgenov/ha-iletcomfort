@@ -20,6 +20,7 @@ from custom_components.iletcomfort.sensor import (
     PUSH_DATA_AGE_SENSOR_DESCRIPTIONS,
     ILetComfortSensor,
 )
+from tests.push_helpers import push_energy
 from tests.test_atw_push_faults_and_flags import (
     ENERGY_IDLE,
     SN8,
@@ -28,7 +29,6 @@ from tests.test_atw_push_faults_and_flags import (
     _decode,
 )
 from tests.test_push_operation_entities import _coordinator, setup_coordinator
-from tests.push_helpers import push_energy
 
 T_POLL = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
 T_ENERGY = datetime(2026, 11, 30, 13, 5, 25, tzinfo=UTC)

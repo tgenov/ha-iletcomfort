@@ -14,7 +14,7 @@ import json
 import sys
 import time
 import types
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +60,7 @@ def _credential_pair() -> tuple[str, str]:
 
 
 def _stamp() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _device_summary(device: dict[str, Any]) -> dict[str, Any]:
@@ -177,4 +177,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as err:  # concise operational failure; no credential reprs
         print(f"capture failed: {err}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from err

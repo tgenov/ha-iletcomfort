@@ -24,9 +24,9 @@ Pure: no I/O and no Home Assistant import.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 import logging
-from typing import Any, Literal, TypeAlias
+from dataclasses import dataclass, replace
+from typing import Any, Literal
 
 from .protocols import CounterSource
 
@@ -84,7 +84,7 @@ class Latched:
 # One sealed state for the session counter source (#347): replaces four
 # independent fields, so an impossible combination (for example a latched
 # "undecided", or "final" without a latch) cannot be represented.
-CounterSourceState: TypeAlias = Undecided | Latched
+type CounterSourceState = Undecided | Latched
 
 
 def resolve_counter_source(

@@ -12,9 +12,9 @@ import logging
 import tempfile
 from asyncio import TimerHandle
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Any, TypeVar
 
 from cryptography import x509
 
@@ -27,7 +27,6 @@ CERT_RENEW_RETRY = timedelta(hours=1)
 
 CertificateProvider = Callable[[], Awaitable[AppCert]]
 ScheduleLater = Callable[[float, Callable[[], Any]], TimerHandle]
-TTransport = TypeVar("TTransport")
 _T = TypeVar("_T")
 
 
@@ -37,7 +36,7 @@ def certificate_expiry(certificate_pem: str) -> datetime:
     expires_utc = getattr(cert, "not_valid_after_utc", None)
     if expires_utc is not None:
         return expires_utc
-    return cert.not_valid_after.replace(tzinfo=timezone.utc)
+    return cert.not_valid_after.replace(tzinfo=UTC)
 
 
 def renewal_delay_seconds(
@@ -55,7 +54,7 @@ def renewal_delay_seconds(
         expires = expiry_fn(certificate_pem)
     except ValueError:
         return None
-    current = now if now is not None else datetime.now(timezone.utc)
+    current = now if now is not None else datetime.now(UTC)
     remaining = expires - current
     renew_before = min(CERT_RENEW_BEFORE, remaining / 10)
     return max(1.0, (remaining - renew_before).total_seconds())
@@ -106,7 +105,7 @@ async def _default_cleanup(creds: MaterializedCredentials) -> None:
     creds.cleanup()
 
 
-class MqttCredentialRotator(Generic[TTransport]):
+class MqttCredentialRotator[TTransport]:
     """Owns MQTT certificate minting, renewal scheduling, retry, and rollback."""
 
     def __init__(
@@ -131,7 +130,7 @@ class MqttCredentialRotator(Generic[TTransport]):
         self._materialize = materialize or _default_materialize
         self._cleanup_credentials = cleanup_credentials or _default_cleanup
         self._expiry_fn = expiry_fn
-        self._now_fn = now_fn or (lambda: datetime.now(timezone.utc))
+        self._now_fn = now_fn or (lambda: datetime.now(UTC))
         self._active_transport: TTransport | None = None
         self._active_credentials: MaterializedCredentials | None = None
         self._renewal_handle: TimerHandle | None = None
@@ -180,13 +179,13 @@ class MqttCredentialRotator(Generic[TTransport]):
         if self._on_renewal_failed is not None:
             try:
                 self._on_renewal_failed()
-            except Exception as cb_err:  # noqa: BLE001 — diagnostics hook only
+            except Exception as cb_err:
                 _LOGGER.debug("MQTT renewal-failure callback failed: %r", cb_err)
 
     def _record_expiry(self, certificate_pem: str) -> None:
         try:
             self._certificate_expires_at = self._expiry_fn(certificate_pem)
-        except Exception:  # noqa: BLE001 — diagnostics only; renewal logs its own warning
+        except Exception:
             self._certificate_expires_at = None
 
     async def async_start(self) -> TTransport:
@@ -300,7 +299,7 @@ class MqttCredentialRotator(Generic[TTransport]):
     ) -> None:
         try:
             await self._retire(transport)
-        except Exception as err:  # noqa: BLE001 — late cleanup is best-effort
+        except Exception as err:
             _LOGGER.debug("Could not retire a late MQTT transport: %r", err)
         finally:
             await self._wipe_late_credentials(creds)
@@ -308,7 +307,7 @@ class MqttCredentialRotator(Generic[TTransport]):
     async def _wipe_late_credentials(self, creds: MaterializedCredentials) -> None:
         try:
             await self._cleanup_credentials(creds)
-        except Exception as err:  # noqa: BLE001 — late cleanup is best-effort
+        except Exception as err:
             _LOGGER.debug("Could not wipe late MQTT key files: %r", err)
 
     def schedule_renewal(
@@ -357,7 +356,7 @@ class MqttCredentialRotator(Generic[TTransport]):
                 self._renewal_handle = None
             try:
                 cert = await self._get_certificate()
-            except Exception as err:  # noqa: BLE001 — retry while old cert remains live
+            except Exception as err:
                 _LOGGER.warning("MQTT certificate renewal failed; retrying later: %s", err)
                 self.schedule_renewal(retry=True)
                 self._record_renewal_failure(err)
@@ -375,7 +374,7 @@ class MqttCredentialRotator(Generic[TTransport]):
                     await self._cleanup_credentials(new_creds)
                     return False
                 new_transport = await self._connect(cert, new_creds)
-            except Exception as err:  # noqa: BLE001 — keep old transport live and retry
+            except Exception as err:
                 if new_creds is not None:
                     await self._cleanup_credentials(new_creds)
                 _LOGGER.warning(
@@ -404,7 +403,7 @@ class MqttCredentialRotator(Generic[TTransport]):
             try:
                 if old_transport is not None:
                     await self._retire(old_transport)
-            except Exception as err:  # noqa: BLE001 — replacement transport is already live
+            except Exception as err:
                 _LOGGER.warning("Failed to retire previous MQTT transport: %s", err)
             finally:
                 if old_creds is not None:

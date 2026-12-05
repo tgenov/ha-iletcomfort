@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import logging
+from datetime import UTC, datetime
 
 from custom_components.iletcomfort.api import ITSStatus
 from custom_components.iletcomfort.protocols import _ADAPTERS, get_adapter
 from custom_components.iletcomfort.protocols.push_energy import EnergyLedger
 
 ATW_SN8 = "171H120F"
-_AT = datetime(2026, 12, 1, tzinfo=timezone.utc)
+_AT = datetime(2026, 12, 1, tzinfo=UTC)
 
 
 def _energy(total_kwh: int, thermal_kwh: int, *, flags: int = 0, outdoor: int = 2) -> bytes:

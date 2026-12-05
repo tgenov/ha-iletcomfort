@@ -3,12 +3,12 @@
 from unittest.mock import MagicMock
 
 from custom_components.iletcomfort.api import ITSSensors
-from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
-from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
 from custom_components.iletcomfort.number import ILetComfortKjrh120lDhwSetpoint
 from custom_components.iletcomfort.protocols import ViewContext, project_entity_capabilities
-from tests.write_helpers import bind_write_path, sent_commands
+from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
+from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
 from tests.snapshot_helpers import make_state
+from tests.write_helpers import bind_write_path, sent_commands
 
 
 def _entity() -> ILetComfortKjrh120lDhwSetpoint:

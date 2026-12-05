@@ -17,7 +17,7 @@ import dataclasses
 
 from .aquapura import AquapuraAdapter
 from .atw import AtwAdapter
-from .base import HeatPumpState, ProtocolAdapter, profile_climate_temp_bounds
+from .base import HeatPumpState, ProtocolAdapter
 from .kjr86t3 import Kjr86t3Adapter
 from .kjrh120l import Kjrh120lAdapter
 from .kjrh120l2 import Kjrh120l2Adapter
@@ -202,7 +202,6 @@ __all__ = [
     "is_push_energy_frame",
     "merge_atw_energy_notify",
     "guard_retained_energy_counters",
-    "profile_climate_temp_bounds",
     "project_climate_view",
     "project_entity_capabilities",
     "project_zone2_climate_view",

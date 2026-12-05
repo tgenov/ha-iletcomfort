@@ -37,13 +37,13 @@ from custom_components.iletcomfort.protocols.kjr86t3 import (
     KJR86T3_FIRMWARE_END,
     KJR86T3_FIRMWARE_START,
     KJR86T3_MASK_START,
-    parse_kjr86t3_table_reply,
-    redact_kjr86t3_frame,
     build_kjr86t3_settings_write,
     build_kjr86t3_table_query,
     decode_kjr86t3_sensors,
     decode_kjr86t3_status,
     kjr86t3_table_matches,
+    parse_kjr86t3_table_reply,
+    redact_kjr86t3_frame,
 )
 from custom_components.iletcomfort.protocols.profile import (
     KJR86T3_SN8,
