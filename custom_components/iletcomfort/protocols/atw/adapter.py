@@ -1,0 +1,212 @@
+"""ATW (171H120F) protocol dialect adapter (#110)."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping
+
+from ...api import ITSSensors, ITSStatus
+from ...c3_basic import C3BasicStatus
+from ...commands import HeatPumpCommand
+from ..adapter import BaseProtocolAdapter
+from ..probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from ..profile import ModelProfile
+from ..push_energy import PushEnergyRules
+from ..views import ClimateView, EntityCapabilities, EntitySupport, ViewContext
+from ..write import WriteContext, WritePlan
+from .control import (
+    ATW_DHW_FALLBACK_RANGE,
+    atw_climate_temp_bounds,
+    atw_climate_view,
+    atw_zone2_climate_view,
+    plan_atw_write,
+)
+from .decode import (
+    _atw_reports_no_dhw,
+    _is_27_byte_atw_status,
+    _is_rotenso_atw_status,
+    atw_sensors_are_placeholder,
+    decode_atw_status,
+)
+from .energy import (
+    ATW_PUSH_ENERGY,
+    atw_counter_source_candidate,
+    atw_counter_source_final,
+)
+from .overlays import (
+    ATW_PROBE_CATALOGUE,
+    apply_atw_overlays,
+    atw_optional_probes,
+    atw_reusable_subtypes,
+)
+
+
+class AtwAdapter(BaseProtocolAdapter):
+    """Dialect adapter for 171H120F air-to-water heat pumps."""
+
+    profile = ModelProfile.ATW
+    # 171H120F sends no periodic 0x01 status, only sporadic 0x04 change
+    # notifications (#129), so availability follows the MQTT link alone.
+    periodic_status_push = False
+    push_energy: PushEnergyRules | None = ATW_PUSH_ENERGY
+    # C3 basic writes are opt-in: validated on one 171H120F variant only.
+    offers_c3_basic_control = True
+    supports_primary_push = True
+    probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
+    dhw_default_target_range: tuple[float, float] | None = ATW_DHW_FALLBACK_RANGE
+
+    def decode_status(self, status: ITSStatus) -> ITSStatus:
+        return decode_atw_status(status.raw_body)
+
+    def decode_sensors(
+        self, sensors: ITSSensors, status: ITSStatus
+    ) -> ITSSensors:
+        if atw_sensors_are_placeholder(sensors.raw_body):
+            # The template has no telemetry: keep only the frame for
+            # diagnostics. Before #341 the firmware versions (device
+            # sw_version), water flow and DC values came from it.
+            sensors = ITSSensors(raw_body=sensors.raw_body)
+        if status is not None and status.box_bottom_temp is not None:
+            return dataclasses.replace(sensors, th_temp=status.box_bottom_temp)
+        if _atw_reports_no_dhw(status):
+            # No DHW tank: never surface a 0x02 byte as one (#138).
+            return dataclasses.replace(sensors, th_temp=None)
+        return sensors
+
+    def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
+        return atw_sensors_are_placeholder(raw_0x02)
+
+    def optional_probes(
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
+    ) -> tuple[OptionalProbe, ...]:
+        return atw_optional_probes(status, raw_frames)
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
+        return atw_reusable_subtypes(regular_polling=regular_polling)
+
+    def apply_overlays(
+        self,
+        status: ITSStatus,
+        sensors: ITSSensors | None,
+        raw_frames: Mapping[int, bytes],
+        *,
+        retained_subtypes: bool,
+        energy_notify: bytes | None,
+        context: OverlayContext | None = None,
+    ) -> tuple[ITSStatus, ITSSensors | None]:
+        return apply_atw_overlays(
+            status,
+            sensors,
+            raw_frames,
+            retained_subtypes=retained_subtypes,
+            energy_notify=energy_notify,
+            context=context,
+        )
+
+    def counter_source_candidate(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSource | None:
+        return atw_counter_source_candidate(probe_outcomes)
+
+    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
+        return atw_counter_source_final(probe_outcomes)
+
+    def describe_variant(self, status: ITSStatus | None) -> str:
+        body = bytes(status.raw_body) if status is not None and status.raw_body else b""
+        if not body:
+            return "atw_unclassified"
+        if _is_27_byte_atw_status(body):
+            return "atw_27_byte"
+        if _is_rotenso_atw_status(body):
+            return "atw_rotenso_25_byte"
+        return f"atw_{len(body)}_byte"
+
+    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
+        if sensors is None:
+            return None
+        if sensors.raw_body[:1] == b"\x10" and sensors.twout_temp is not None:
+            return sensors.twout_temp
+        if atw_sensors_are_placeholder(sensors.raw_body):
+            return None
+        return sensors.th_temp
+
+    def climate_temp_bounds(
+        self, status: ITSStatus | None, set_mode: int | None
+    ) -> tuple[float, float]:
+        return atw_climate_temp_bounds(status, set_mode)
+
+    def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
+        return atw_climate_view(status, ctx)
+
+    def zone2_climate_view(
+        self, status: ITSStatus | None, ctx: ViewContext
+    ) -> ClimateView:
+        return atw_zone2_climate_view(status, ctx)
+
+    def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
+        return status.c3_basic if status is not None else None
+
+    def dhw_target_temp(self, status: ITSStatus) -> float | None:
+        basic = status.c3_basic
+        return float(basic.dhw_target) if isinstance(basic, C3BasicStatus) else None
+
+    def entity_capabilities(
+        self, status: ITSStatus | None, ctx: ViewContext
+    ) -> EntityCapabilities:
+        basic = self.c3_basic(status)
+        controllable = basic if ctx.c3_basic_control else None
+        control = controllable is not None
+        double_zone = basic is not None and basic.double_zone
+        c3_possible = ctx.c3_basic_control
+        zone2_curve = control and double_zone
+        fast_dhw = controllable is not None and controllable.cap_dhw
+        return EntityCapabilities(
+            # Boost has no C3 write; Silent writes need the C3 opt-in.
+            boost=EntitySupport(exists=True, possible=True, available=True),
+            mute=EntitySupport(
+                exists=True, possible=True, available=True, writable=control
+            ),
+            zone2_climate=EntitySupport(
+                exists=double_zone,
+                possible=True,
+                available=double_zone,
+                writable=control and double_zone,
+            ),
+            dhw_water_heater=EntitySupport(
+                exists=basic is not None and basic.cap_dhw,
+                possible=True,
+                available=basic is not None,
+                writable=control,
+            ),
+            c3_controls=EntitySupport(
+                exists=control, possible=c3_possible, available=control, writable=control
+            ),
+            zone2_curve=EntitySupport(
+                exists=zone2_curve,
+                possible=c3_possible,
+                available=zone2_curve,
+                writable=zone2_curve,
+            ),
+            fast_dhw=EntitySupport(
+                exists=fast_dhw, possible=c3_possible, available=control, writable=fast_dhw
+            ),
+            # The 0x04 push is the only source; it arrives only while the
+            # session listens for MQTT push frames (#129). In HA-primary mode
+            # an MQTT outage makes only this data unavailable (#315).
+            push_operation=EntitySupport(
+                exists=ctx.receives_push,
+                possible=ctx.receives_push,
+                available=ctx.receives_push and ctx.push_live,
+            ),
+            # On ATW only the 0x04 push carries the IBH bit (#129, #315).
+            ibh_running=EntitySupport(
+                exists=True, possible=True, available=ctx.push_live
+            ),
+        )
+
+    def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
+        return plan_atw_write(command, ctx)
