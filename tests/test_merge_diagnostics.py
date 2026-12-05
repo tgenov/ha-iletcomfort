@@ -51,6 +51,7 @@ from custom_components.iletcomfort.health import (
 )
 from custom_components.iletcomfort.protocols import ProbeOutcome, get_adapter
 from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
+from tests.probe_helpers import bind_optional_probes
 from tests.push_helpers import push_energy, push_link, start_fake_push
 
 ATW_SN8 = "171H120F"
@@ -121,13 +122,13 @@ def _coordinator(
     if case_id == HYUNDAI:
         client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
         # The #129 unit rejects 0x10 (code 1214).
-        client.query_atw_unit_params.side_effect = ApiError("code=1214 System error")
+        bind_optional_probes(client, {0x10: ApiError("code=1214 System error")})
     else:
         client.query_sensors.return_value = ITSSensors(raw_body=_frame(case_id, "0x02"))
-        client.query_atw_unit_params.return_value = _frame(case_id, "0x10")
-        client.query_atw_hmi_params.return_value = _frame(case_id, "0x0a")
-    client.query_atw_silent.return_value = b""
-    client.query_atw_eco.return_value = b""
+        bind_optional_probes(
+            client,
+            {0x10: _frame(case_id, "0x10"), 0x0A: _frame(case_id, "0x0a")},
+        )
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     return coordinator, client, entry
 
@@ -254,9 +255,12 @@ async def test_a_confirmed_0x10_that_a_poll_skips_shows_the_reused_subtypes(
     coordinator, client, entry = _coordinator(hass, NORDIS)
     await _refresh(coordinator)
     client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
-    client.query_atw_unit_params.reset_mock()
+    client.query_optional_probe.reset_mock()
     await _refresh(coordinator)
-    client.query_atw_unit_params.assert_not_called()  # the probe was skipped
+    assert all(
+        call.args[1].subtype != 0x10
+        for call in client.query_optional_probe.call_args_list
+    )  # the probe was skipped
 
     merge, dumped = await _merge(hass, entry)
     assert merge == {
@@ -349,7 +353,10 @@ async def test_a_push_candidate_latches_from_a_live_0x04_and_is_not_final(
     coordinator, client, entry = _coordinator(hass, NORDIS)
     client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     await _refresh(coordinator)
-    client.query_atw_unit_params.assert_not_called()
+    assert all(
+        call.args[1].subtype != 0x10
+        for call in client.query_optional_probe.call_args_list
+    )
 
     merge, dumped = await _merge(hass, entry)
     _assert_block(merge, _block(counter_source="push"))
@@ -369,7 +376,7 @@ async def test_undecided_polls_count_up_then_push_latches_after_the_third(
 ) -> None:
     """A 0x10 probe that keeps timing out stays undecided; live 0x04 then wins."""
     coordinator, client, entry = _coordinator(hass, HYUNDAI)
-    client.query_atw_unit_params.side_effect = TimeoutError("timed out")
+    bind_optional_probes(client, {0x10: TimeoutError("timed out")})
 
     await _refresh(coordinator)
     merge, _ = await _merge(hass, entry)

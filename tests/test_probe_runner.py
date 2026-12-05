@@ -33,24 +33,18 @@ def _frame(subtype: str) -> bytes:
 
 
 class _Client:
-    """Fake client: each fetcher returns its reply or raises it."""
+    """Fake client: ``query_optional_probe`` returns or raises per capability."""
 
-    def __init__(self, **replies: Any) -> None:
+    def __init__(self, replies: dict[str, Any]) -> None:
         self.replies = replies
         self.calls: list[str] = []
 
-    def __getattr__(self, name: str) -> Any:
-        if not name.startswith("query_"):
-            raise AttributeError(name)
-
-        def fetch(_code: str) -> bytes:
-            self.calls.append(name)
-            reply = self.replies[name]
-            if isinstance(reply, BaseException):
-                raise reply
-            return reply  # type: ignore[no-any-return]
-
-        return fetch
+    def query_optional_probe(self, _code: str, spec: Any) -> bytes:
+        self.calls.append(spec.capability)
+        reply = self.replies[spec.capability]
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply  # type: ignore[no-any-return]
 
 
 async def _inline(func: Any, *args: Any) -> Any:
@@ -68,10 +62,12 @@ def _status() -> ITSStatus:
 
 def _ok_client() -> _Client:
     return _Client(
-        query_atw_unit_params=_frame("0x10"),
-        query_atw_hmi_params=_frame("0x0a"),
-        query_atw_silent=b"",
-        query_atw_eco=b"",
+        {
+            "atw_unit_params": _frame("0x10"),
+            "atw_hmi_params": _frame("0x0a"),
+            "atw_silent": b"",
+            "atw_eco": b"",
+        }
     )
 
 
@@ -101,7 +97,7 @@ async def test_a_confirmed_probe_is_stored_masked_and_reported() -> None:
     client = _ok_client()
     round_ = await _run(runner, client, template=True)
 
-    assert client.calls[:2] == ["query_atw_unit_params", "query_atw_hmi_params"]
+    assert client.calls[:2] == ["atw_unit_params", "atw_hmi_params"]
     assert round_.raw_frames[0x10] == mask_atw_unit_params_serial(_frame("0x10"))
     assert runner.last_frames[0x10] == round_.raw_frames[0x10]
     assert round_.reused == frozenset()
@@ -132,16 +128,16 @@ async def test_a_confirmed_probe_not_asked_is_reused_in_ha_primary_mode_only() -
 async def test_a_first_api_error_disables_and_a_later_one_falls_back() -> None:
     runner, capabilities = _runner()
     rejected = _ok_client()
-    rejected.replies["query_atw_unit_params"] = ApiError("code=1214")
+    rejected.replies["atw_unit_params"] = ApiError("code=1214")
     round_ = await _run(runner, rejected, template=True)
     assert capabilities.probe("atw_unit_params").supported is False
     assert 0x10 not in round_.raw_frames
-    assert "query_atw_hmi_params" not in rejected.calls  # requires 0x10
+    assert "atw_hmi_params" not in rejected.calls  # requires 0x10
 
     runner, capabilities = _runner()
     client = _ok_client()
     first = await _run(runner, client, template=True)
-    client.replies["query_atw_unit_params"] = ApiError("blip")
+    client.replies["atw_unit_params"] = ApiError("blip")
     second = await _run(runner, client, template=True)
     assert capabilities.probe("atw_unit_params").supported is True
     assert second.raw_frames[0x10] == first.raw_frames[0x10]
@@ -156,7 +152,7 @@ async def test_auth_errors_propagate_and_reset_forgets_everything() -> None:
     assert runner.last_frames == {}
     assert capabilities.probe("atw_unit_params").supported is None
 
-    client.replies["query_atw_unit_params"] = AuthError("token")
+    client.replies["atw_unit_params"] = AuthError("token")
     with pytest.raises(AuthError):
         await _run(runner, client, template=True)
 

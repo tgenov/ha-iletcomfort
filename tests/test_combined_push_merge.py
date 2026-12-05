@@ -43,6 +43,7 @@ from custom_components.iletcomfort.protocols import (
     get_adapter,
 )
 from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
+from tests.probe_helpers import bind_optional_probes
 from tests.push_helpers import push_energy, push_status
 from tests.snapshot_helpers import make_state
 
@@ -401,10 +402,7 @@ async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
         client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
         client.query_status.return_value = on
         client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
-        client.query_atw_unit_params.return_value = b""
-        client.query_atw_hmi_params.return_value = b""
-        client.query_atw_silent.return_value = b""
-        client.query_atw_eco.return_value = b""
+        bind_optional_probes(client, {})
 
         async def _push_during_gap(_seconds: float) -> None:
             push_status(coordinator,
@@ -602,10 +600,10 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
         client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
         client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
         client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
-        client.query_atw_unit_params.return_value = _frame(NORDIS, "0x10")
-        client.query_atw_hmi_params.return_value = _frame(NORDIS, "0x0a")
-        client.query_atw_silent.return_value = b""
-        client.query_atw_eco.return_value = b""
+        bind_optional_probes(
+            client,
+            {0x10: _frame(NORDIS, "0x10"), 0x0A: _frame(NORDIS, "0x0a")},
+        )
         with (
             patch(
                 "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
@@ -622,11 +620,14 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
             client.query_sensors.return_value = ITSSensors(
                 raw_body=telemetry_0x02, twin_temp=30.0
             )
-            client.query_atw_unit_params.reset_mock()
+            client.query_optional_probe.reset_mock()
             second = await coordinator._async_update_data()
 
     assert first.status.total_kwh == NORDIS_0x10_TOTAL_KWH
-    client.query_atw_unit_params.assert_not_called()  # the probe was skipped
+    assert all(
+        call.args[1].subtype != 0x10
+        for call in client.query_optional_probe.call_args_list
+    )  # the probe was skipped
     assert second.status.total_kwh == NORDIS_0x10_TOTAL_KWH
     assert second.status.comp_total_run_hours == first.status.comp_total_run_hours
     assert second.status.comp_total_run_hours is not None
@@ -662,10 +663,10 @@ def _make_coordinator(hass: HomeAssistant, mode: str, uid: str, *, push: bool = 
     client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
     client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
     client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
-    client.query_atw_unit_params.return_value = _frame(NORDIS, "0x10")
-    client.query_atw_hmi_params.return_value = _frame(NORDIS, "0x0a")
-    client.query_atw_silent.return_value = b""
-    client.query_atw_eco.return_value = b""
+    bind_optional_probes(
+        client,
+        {0x10: _frame(NORDIS, "0x10"), 0x0A: _frame(NORDIS, "0x0a")},
+    )
     return coordinator, client
 
 
@@ -682,13 +683,19 @@ async def _refresh(coordinator: ILetComfortCoordinator) -> HeatPumpState:
 async def test_an_invalid_first_0x10_reply_disables_the_probe(hass: HomeAssistant) -> None:
     """AGENTS.md §4: the first ApiError *or invalid frame* disables 0x10."""
     coordinator, client = _make_coordinator(hass, OPERATION_MODE_HA_PRIMARY, "short")
-    client.query_atw_unit_params.return_value = b"\x10\x00"  # short
+    bind_optional_probes(
+        client,
+        {0x10: b"\x10\x00", 0x0A: _frame(NORDIS, "0x0a")},  # short 0x10
+    )
     await _refresh(coordinator)
     assert coordinator.capabilities.probe("atw_unit_params").supported is False
 
-    client.query_atw_unit_params.reset_mock()
+    client.query_optional_probe.reset_mock()
     await _refresh(coordinator)
-    client.query_atw_unit_params.assert_not_called()
+    assert all(
+        call.args[1].subtype != 0x10
+        for call in client.query_optional_probe.call_args_list
+    )
 
 
 async def test_phone_app_poll_never_reuses_a_stale_0x10_frame(hass: HomeAssistant) -> None:
@@ -1202,10 +1209,13 @@ async def test_plain_ha_primary_keeps_the_0x10_counters_on_a_skipped_probe(
     )
     first = await _refresh(coordinator)
     client.query_sensors.return_value = ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
-    client.query_atw_unit_params.reset_mock()
+    client.query_optional_probe.reset_mock()
     second = await _refresh(coordinator)
 
-    client.query_atw_unit_params.assert_not_called()  # the probe was skipped
+    assert all(
+        call.args[1].subtype != 0x10
+        for call in client.query_optional_probe.call_args_list
+    )  # the probe was skipped
     assert first.status.total_kwh == NORDIS_0x10_TOTAL_KWH
     assert _counters(second) == _counters(first)
     assert second.status.comp_total_run_hours == first.status.comp_total_run_hours
@@ -1240,10 +1250,10 @@ async def test_plain_ha_primary_never_latches_or_stores_a_source(
     client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
     client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
     client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
-    client.query_atw_unit_params.return_value = _frame(NORDIS, "0x10")
-    client.query_atw_hmi_params.return_value = _frame(NORDIS, "0x0a")
-    client.query_atw_silent.return_value = b""
-    client.query_atw_eco.return_value = b""
+    bind_optional_probes(
+        client,
+        {0x10: _frame(NORDIS, "0x10"), 0x0A: _frame(NORDIS, "0x0a")},
+    )
 
     state = await _refresh(coordinator)  # a confirmed 0x10 would latch "poll"
 
