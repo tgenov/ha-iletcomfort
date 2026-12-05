@@ -365,7 +365,7 @@ async def test_curve_switch_reads_body16_and_writes_field_36():
     assert sent_commands(on.coordinator) == ["00360100ff"]
     assert sent_commands(off.coordinator) == ["00360101ff"]
     assert on.unique_id == "APPL1_kjrh120l_zone1_curve"
-    assert on.name == "Zone 1 Weather Curve"
+    assert on.translation_key == "kjrh120l_zone1_curve"
 
 
 @pytest.mark.parametrize(
@@ -464,7 +464,7 @@ async def test_fast_dhw_switch_reads_body19_and_writes_field_0b():
     assert entity.is_on is True
     assert sent_commands(entity.coordinator) == ["000b0101ff", "000b0100ff"]
     assert entity.unique_id == "APPL1_kjrh120l_fast_dhw"
-    assert entity.name == "Fast DHW"
+    assert entity.translation_key == "kjrh120l_fast_dhw"
 
 
 async def test_tbh_switch_reads_body18_and_writes_field_0a():
@@ -476,7 +476,7 @@ async def test_tbh_switch_reads_body18_and_writes_field_0a():
     assert entity.is_on is True
     assert sent_commands(entity.coordinator) == ["000a0101ff", "000a0100ff"]
     assert entity.unique_id == "APPL1_kjrh120l_tbh"
-    assert entity.name == "TBH"
+    assert entity.translation_key == "kjrh120l_tbh"
 
 
 async def test_dropped_fast_dhw_request_stays_off():
@@ -516,7 +516,7 @@ async def test_silent_switch_reads_body21_and_sends_whole_block():
         SET_SILENT_ON,
     ]
     assert entity.unique_id == "APPL1_kjrh120l_silent"
-    assert entity.name == "Silent Mode"
+    assert entity.translation_key == "kjrh120l_silent"
 
 
 async def test_silent_off_matches_the_app_capture_with_timer1_armed():
@@ -585,7 +585,7 @@ async def test_silent_level_select_reads_0x05_and_writes_level_only():
         SET_SILENT_ON,
     ]
     assert entity.unique_id == "APPL1_kjrh120l_silent_level"
-    assert entity.name == "Silent Level"
+    assert entity.translation_key == "kjrh120l_silent_level"
 
 
 async def test_silent_level_select_unavailable_without_0x05():

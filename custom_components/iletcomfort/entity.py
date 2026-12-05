@@ -52,7 +52,12 @@ def target_command[CommandT](factory: Callable[[float], CommandT], value: float)
     try:
         return factory(float(value))
     except ValueError as err:
-        raise HomeAssistantError(str(err)) from err
+        raise HomeAssistantError(
+            str(err),
+            translation_domain=DOMAIN,
+            translation_key="invalid_target_temperature",
+            translation_placeholders={"reason": str(err)},
+        ) from err
 
 
 @callback

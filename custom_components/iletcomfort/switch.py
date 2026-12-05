@@ -35,6 +35,8 @@ from .entity import (
 )
 from .protocols import HeatPumpState
 
+PARALLEL_UPDATES = 1
+
 
 @dataclass(frozen=True, kw_only=True)
 class ILetComfortSwitchDescription(SwitchEntityDescription):
@@ -48,7 +50,7 @@ class ILetComfortSwitchDescription(SwitchEntityDescription):
 
 _BOOST_DESC = ILetComfortSwitchDescription(
     key="boost",
-    name="Boost",
+    translation_key="boost",
     icon="mdi:rocket-launch",
     is_on_fn=lambda state: state.boost_enabled,
     command_fn=lambda on: SetBoostCommand(enabled=on),
@@ -56,42 +58,42 @@ _BOOST_DESC = ILetComfortSwitchDescription(
 
 _KJRH120L_ZONE1_POWER_DESC = ILetComfortSwitchDescription(
     key="kjrh120l_zone1_power",
-    name="Zone 1 Power",
+    translation_key="kjrh120l_zone1_power",
     icon="mdi:heating-coil",
     is_on_fn=lambda state: state.zone1_power,
     command_fn=lambda on: SetZonePowerCommand(zone=1, on=on),
 )
 _KJRH120L_DHW_POWER_DESC = ILetComfortSwitchDescription(
     key="kjrh120l_dhw_power",
-    name="DHW Power",
+    translation_key="kjrh120l_dhw_power",
     icon="mdi:water-boiler",
     is_on_fn=lambda state: state.dhw_power,
     command_fn=lambda on: SetDhwPowerCommand(on=on),
 )
 _KJRH120L_ZONE1_CURVE_DESC = ILetComfortSwitchDescription(
     key="kjrh120l_zone1_curve",
-    name="Zone 1 Weather Curve",
+    translation_key="kjrh120l_zone1_curve",
     icon="mdi:chart-bell-curve-cumulative",
     is_on_fn=lambda state: state.zone1_curve_enabled,
     command_fn=lambda on: SetZoneCurveCommand(zone=1, enabled=on),
 )
 _KJRH120L_FAST_DHW_DESC = ILetComfortSwitchDescription(
     key="kjrh120l_fast_dhw",
-    name="Fast DHW",
+    translation_key="kjrh120l_fast_dhw",
     icon="mdi:water-boiler-alert",
     is_on_fn=lambda state: state.fast_dhw_enabled,
     command_fn=lambda on: SetFastDhwCommand(enabled=on),
 )
 _KJRH120L_TBH_DESC = ILetComfortSwitchDescription(
     key="kjrh120l_tbh",
-    name="TBH",
+    translation_key="kjrh120l_tbh",
     icon="mdi:heating-coil",
     is_on_fn=lambda state: state.tbh_enabled,
     command_fn=lambda on: SetTbhCommand(on=on),
 )
 _KJRH120L_SILENT_DESC = ILetComfortSwitchDescription(
     key="kjrh120l_silent",
-    name="Silent Mode",
+    translation_key="kjrh120l_silent",
     icon="mdi:volume-off",
     is_on_fn=lambda state: state.silent_enabled,
     command_fn=lambda on: SetSilentModeCommand(enabled=on),
@@ -99,7 +101,7 @@ _KJRH120L_SILENT_DESC = ILetComfortSwitchDescription(
 
 _C3_CURVE_DESC = ILetComfortSwitchDescription(
     key="zone1_curve",
-    name="Weather Curve",
+    translation_key="zone1_curve",
     icon="mdi:chart-bell-curve-cumulative",
     is_on_fn=lambda state: state.zone1_curve_enabled,
     command_fn=lambda on: SetZoneCurveCommand(zone=1, enabled=on),
@@ -108,7 +110,7 @@ _C3_CURVE_DESC = ILetComfortSwitchDescription(
 )
 _C3_ZONE2_CURVE_DESC = ILetComfortSwitchDescription(
     key="zone2_curve",
-    name="Zone 2 Weather Curve",
+    translation_key="zone2_curve",
     icon="mdi:chart-bell-curve-cumulative",
     is_on_fn=lambda state: state.zone2_curve_enabled,
     command_fn=lambda on: SetZoneCurveCommand(zone=2, enabled=on),
@@ -117,7 +119,7 @@ _C3_ZONE2_CURVE_DESC = ILetComfortSwitchDescription(
 )
 _C3_FAST_DHW_DESC = ILetComfortSwitchDescription(
     key="fast_dhw",
-    name="Fast DHW",
+    translation_key="fast_dhw",
     icon="mdi:water-boiler-alert",
     is_on_fn=lambda state: state.fast_dhw_enabled,
     command_fn=lambda on: SetFastDhwCommand(enabled=on),
@@ -322,7 +324,12 @@ def _c3_feature_command(feature: str) -> Callable[[bool], HeatPumpCommand]:
     def _build(on: bool) -> HeatPumpCommand:
         factory = _C3_FEATURE_COMMANDS.get(feature)
         if factory is None:
-            raise HomeAssistantError(f"Unsupported C3 feature {feature!r}")
+            raise HomeAssistantError(
+                f"Unsupported C3 feature {feature!r}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_c3_feature",
+                translation_placeholders={"feature": feature},
+            )
         return factory(on)
 
     return _build
@@ -339,11 +346,12 @@ class ILetComfortC3FeatureSwitch(ILetComfortSwitch):
         icon: str,
         state_fn: Callable[[HeatPumpState], bool | None],
     ) -> None:
+        del name  # display name comes from translation_key "{feature}_mode"
         super().__init__(
             coordinator,
             ILetComfortSwitchDescription(
                 key=f"{feature}_mode",
-                name=name,
+                translation_key=f"{feature}_mode",
                 icon=icon,
                 is_on_fn=state_fn,
                 command_fn=_c3_feature_command(feature),

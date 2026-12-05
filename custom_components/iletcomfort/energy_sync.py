@@ -64,6 +64,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
@@ -336,7 +337,7 @@ class RecorderStatisticsStore:
     async def async_read(
         self, statistic_id: str, range_start: datetime, range_end: datetime,
     ) -> StoredRange:
-        from homeassistant.components.recorder import get_instance
+        from homeassistant.helpers.recorder import get_instance
 
         result: StoredRange = await get_instance(self._hass).async_add_executor_job(
             self._read, statistic_id, range_start, range_end,
@@ -389,10 +390,10 @@ class RecorderStatisticsStore:
         adjust_from: datetime | None,
         delta: Decimal,
     ) -> None:
-        from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.statistics import (
             async_add_external_statistics,
         )
+        from homeassistant.helpers.recorder import get_instance
 
         data = [row.as_statistic_data() for row in rows]
         if data:
@@ -641,8 +642,12 @@ class EnergyHistorySync:
         self._host = host
         if client is None:
             region = entry.data.get(CONF_REGION, DEFAULT_REGION)
-            # Its own requests session (note 4); the coordinator's token (note 1).
-            client = EnergyCloudClient(None, region, token_provider=lambda: host.client.access_token)
+            client = EnergyCloudClient(
+                None,
+                region,
+                token_provider=lambda: host.client.access_token,
+                websession=async_get_clientsession(hass),
+            )
         self._client: EnergyClient = client
         self._store: StatisticsStore = store if store is not None else RecorderStatisticsStore(hass)
         self._sleep = sleep if sleep is not None else _default_sleep
@@ -1039,6 +1044,12 @@ class EnergyHistorySync:
                     await self._sleep(wait)
             self._last_request_at = time.monotonic()
             self.status.requests += 1
+            use_async = getattr(self._client, "uses_async_transport", False) is True
+            async_method: Callable[..., Awaitable[T]] | None = (
+                getattr(self._client, f"async_{func.__name__}", None)
+                if use_async
+                else None
+            )
             call = functools.partial(self._call_client, func, *args)
             try:
                 if (
@@ -1057,7 +1068,19 @@ class EnergyHistorySync:
                             first_errors.append(err)
                             raise
 
+                    async def tracked_async() -> T:
+                        assert async_method is not None
+                        try:
+                            return await async_method(*args)
+                        except BaseException as err:
+                            first_errors.append(err)
+                            raise
+
                     try:
+                        if async_method is not None:
+                            return await self._host.session.async_run_authenticated_coro(
+                                tracked_async, reason="energy history",
+                            )
                         return await self._host.session.async_run_authenticated(
                             tracked, reason="energy history",
                         )
@@ -1073,6 +1096,8 @@ class EnergyHistorySync:
                             self._reauth_available = False
                 # Phone app mode (never log in, #278 note 1), or the one
                 # re-auth of this pass is used: an auth error ends the pass.
+                if async_method is not None:
+                    return await async_method(*args)
                 result: T = await self.hass.async_add_executor_job(call)
                 return result
             except (EnergySignatureError, EnergyRegionError) as err:

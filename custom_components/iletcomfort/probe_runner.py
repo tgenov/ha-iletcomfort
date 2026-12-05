@@ -151,9 +151,15 @@ class OptionalProbeRunner:
         probe = self.probe_state(spec)
         if not probe.should_probe:
             return None
-        fetcher: Callable[[str], bytes] = getattr(client, spec.fetcher)
         try:
-            body = await self._run_blocking(fetcher, appliance_code)
+            if getattr(client, "uses_async_transport", False) is True:
+                async_fetcher: Callable[[str], Awaitable[bytes]] = getattr(
+                    client, f"async_{spec.fetcher}"
+                )
+                body = await async_fetcher(appliance_code)
+            else:
+                fetcher: Callable[[str], bytes] = getattr(client, spec.fetcher)
+                body = await self._run_blocking(fetcher, appliance_code)
         except AuthError:
             raise
         except ApiError as err:

@@ -128,6 +128,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await loaded.energy_sync.async_stop()
         coordinator = hass.data[DOMAIN].pop(entry.entry_id)
         await coordinator.async_stop_push()
+        await hass.async_add_executor_job(coordinator.client.close)
         ir.async_delete_issue(
             hass, DOMAIN, OFFLINE_REPAIR_ID.format(entry_id=entry.entry_id),
         )

@@ -316,7 +316,9 @@ async def test_setup_starts_the_sync_and_unload_stops_it(
     entry.add_to_hass(hass)
     built: list[FakeEnergyClient] = []
 
-    def factory(session: Any, region: str, token_provider: Any) -> FakeEnergyClient:
+    def factory(
+        session: Any, region: str, token_provider: Any, **_kwargs: Any
+    ) -> FakeEnergyClient:
         assert session is None  # the energy client has its own requests session (note 4)
         assert token_provider() == "token-1"  # the coordinator's token (note 1)
         built.append(FakeEnergyClient(token_provider, start_date="2026-06-19"))
@@ -411,7 +413,9 @@ async def test_a_failed_platform_unload_keeps_the_sync_running(
     entry.add_to_hass(hass)
     built: list[FakeEnergyClient] = []
 
-    def factory(session: Any, region: str, token_provider: Any) -> FakeEnergyClient:
+    def factory(
+        session: Any, region: str, token_provider: Any, **_kwargs: Any
+    ) -> FakeEnergyClient:
         built.append(FakeEnergyClient(token_provider, start_date="2026-06-19"))
         return built[0]
 
@@ -449,7 +453,9 @@ async def test_unload_during_a_running_backfill(
         started.set()
         await never.wait()
 
-    def factory(session: Any, region: str, token_provider: Any) -> FakeEnergyClient:
+    def factory(
+        session: Any, region: str, token_provider: Any, **_kwargs: Any
+    ) -> FakeEnergyClient:
         built.append(FakeEnergyClient(token_provider, start_date="2026-01-01"))
         return built[0]
 

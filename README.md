@@ -1,5 +1,10 @@
 # iLetComfort Heat Pump Integration for Home Assistant
 
+[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Validate](https://github.com/tgenov/ha-iletcomfort/actions/workflows/validate.yml/badge.svg)](https://github.com/tgenov/ha-iletcomfort/actions/workflows/validate.yml)
+[![Tests](https://github.com/tgenov/ha-iletcomfort/actions/workflows/tests.yml/badge.svg)](https://github.com/tgenov/ha-iletcomfort/actions/workflows/tests.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/tgenov/ha-iletcomfort)](https://github.com/tgenov/ha-iletcomfort/releases)
+
 A custom Home Assistant integration for iLetComfort (ITS / BTRI) heat pumps using the Midea Dollin cloud API.
 
 ## What this integration is
@@ -24,11 +29,11 @@ The integration selects the right protocol dialect automatically from your unit'
 
 ### HACS (Recommended)
 
-1. Open Home Assistant and go to **HACS** > **Integrations**.
-2. Click the three-dot menu in the top right and select **Custom repositories**.
-3. Add `https://github.com/tgenov/ha-iletcomfort` with category **Integration**.
-4. Click **Add**, then search for "iLetComfort Heat Pump" in HACS and install it.
-5. Restart Home Assistant.
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tgenov&repository=ha-iletcomfort&category=integration)
+
+1. Click the button above, or open Home Assistant and go to **HACS** > **Integrations** > three-dot menu > **Custom repositories** and add `https://github.com/tgenov/ha-iletcomfort` with category **Integration**.
+2. Search for "iLetComfort Heat Pump" in HACS and install it.
+3. Restart Home Assistant.
 
 ### Manual
 

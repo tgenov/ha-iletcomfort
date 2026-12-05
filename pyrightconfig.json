@@ -3,14 +3,13 @@
   "venv": ".venv",
   "pythonVersion": "3.14",
   "include": [
-    "custom_components",
-    "tests",
-    "scripts"
+    "custom_components/iletcomfort"
   ],
   "exclude": [
     ".venv",
     "**/__pycache__",
     ".pytest_cache"
   ],
+  "typeCheckingMode": "strict",
   "reportMissingImports": "error"
 }

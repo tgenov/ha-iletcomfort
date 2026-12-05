@@ -24,6 +24,8 @@ from .entity import (
     build_device_info,
 )
 
+PARALLEL_UPDATES = 1
+
 MUTE_OPTIONS = ["Off", "Level 1", "Level 2"]
 _MUTE_TO_API = {"Off": 0, "Level 1": 1, "Level 2": 2}
 
@@ -82,7 +84,7 @@ class ILetComfortMuteSelect(CoordinatorEntity[ILetComfortCoordinator], SelectEnt
     """Select entity for mute/silent mode."""
 
     _attr_has_entity_name = True
-    _attr_name = "Silent Mode"
+    _attr_translation_key = "mute"
     _attr_icon = "mdi:volume-off"
     _attr_options = MUTE_OPTIONS
 
@@ -120,7 +122,7 @@ class ILetComfortKjrh120lModeSelect(
     """
 
     _attr_has_entity_name = True
-    _attr_name = "Mode"
+    _attr_translation_key = "kjrh120l_mode"
     _attr_icon = "mdi:sun-snowflake-variant"
 
     def __init__(self, coordinator: ILetComfortCoordinator) -> None:
@@ -139,10 +141,20 @@ class ILetComfortKjrh120lModeSelect(
     async def async_select_option(self, option: str) -> None:
         mode_intent = _KJRH120L_RUN_MODE_OPTIONS.get(option)
         if mode_intent is None:
-            raise HomeAssistantError(f"Unsupported KJRH-120L mode {option!r}")
+            raise HomeAssistantError(
+                f"Unsupported KJRH-120L mode {option!r}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_run_mode",
+                translation_placeholders={"option": option},
+            )
         reason = self.coordinator.entity_capabilities.kjrh120l_zone1_target.read_only_reason
         if reason is not None:
-            raise HomeAssistantError(reason)
+            raise HomeAssistantError(
+                reason,
+                translation_domain=DOMAIN,
+                translation_key="write_refused",
+                translation_placeholders={"reason": reason},
+            )
         await self.coordinator.async_send_command(
             SetZoneRunModeCommand(zone=1, mode=mode_intent)
         )
@@ -160,7 +172,7 @@ class ILetComfortKjrh120lSilentLevelSelect(
     """
 
     _attr_has_entity_name = True
-    _attr_name = "Silent Level"
+    _attr_translation_key = "kjrh120l_silent_level"
     _attr_icon = "mdi:volume-low"
     _attr_options = KJRH120L_SILENT_LEVEL_OPTIONS
 
@@ -187,7 +199,12 @@ class ILetComfortKjrh120lSilentLevelSelect(
 
     async def async_select_option(self, option: str) -> None:
         if option not in KJRH120L_SILENT_LEVEL_OPTIONS:
-            raise HomeAssistantError(f"Unsupported KJRH-120L Silent level {option!r}")
+            raise HomeAssistantError(
+                f"Unsupported KJRH-120L Silent level {option!r}",
+                translation_domain=DOMAIN,
+                translation_key="unsupported_silent_level",
+                translation_placeholders={"option": option},
+            )
         await self.coordinator.async_send_command(
             SetSilentLevelCommand(
                 super_silent=option == KJRH120L_SILENT_LEVEL_OPTIONS[1]

@@ -11,7 +11,7 @@ Nothing here imports Home Assistant or performs network I/O.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -47,6 +47,14 @@ class ReadPlan[T]:
 def run_read_plan[T](plan: ReadPlan[T], send: Callable[[str], str]) -> T:
     """Execute every query in ``plan`` over ``send`` and return the decoded value."""
     replies = tuple(send(command) for command in plan.commands)
+    return plan.decode(replies)
+
+
+async def async_run_read_plan[T](
+    plan: ReadPlan[T], send: Callable[[str], Awaitable[str]]
+) -> T:
+    """Execute every query in ``plan`` over async ``send`` and return the decoded value."""
+    replies = tuple([await send(command) for command in plan.commands])
     return plan.decode(replies)
 
 
@@ -104,6 +112,7 @@ def c3_sensors_read_plan(adapter: ProtocolAdapter) -> ReadPlan[ITSSensors]:
 
 __all__ = [
     "ReadPlan",
+    "async_run_read_plan",
     "c3_sensors_read_plan",
     "c3_status_read_plan",
     "run_read_plan",

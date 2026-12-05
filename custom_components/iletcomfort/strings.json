@@ -16,17 +16,40 @@
         "data": {
           "appliance_code": "Device"
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate iLetComfort",
+        "description": "Your iLetComfort / Dollin cloud credentials were rejected. Enter your updated credentials and region.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "region": "Region"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure iLetComfort",
+        "description": "Update your iLetComfort / Dollin cloud credentials, region, or operation mode without deleting this entry.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "region": "Region",
+          "operation_mode": "Operation mode"
+        }
       }
     },
     "error": {
       "invalid_auth": "Invalid email or password.",
       "cannot_connect": "Unable to connect to the Dollin cloud API. If your account is registered in Europe, switch the Region to Europe. Check Home Assistant logs for details.",
       "no_devices": "Login succeeded but no devices were found on this account.",
+      "device_not_found": "Login succeeded, but the configured heat pump was not found on this account.",
       "unknown": "An unexpected error occurred."
     },
     "abort": {
       "already_configured": "This device is already configured.",
-      "already_in_progress": "Setup for this heat pump is already in progress."
+      "already_in_progress": "Setup for this heat pump is already in progress.",
+      "reauth_successful": "Re-authentication was successful.",
+      "reconfigure_successful": "Reconfiguration was successful.",
+      "unique_id_mismatch": "The account does not match the configured heat pump entry."
     }
   },
   "selector": {
@@ -44,7 +67,150 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "compressor_running": {
+        "name": "Compressor Running"
+      },
+      "ibh_running": {
+        "name": "IBH Running"
+      },
+      "error": {
+        "name": "Error"
+      },
+      "dhw_active": {
+        "name": "DHW Active"
+      },
+      "heating_active": {
+        "name": "Heating Active"
+      }
+    },
+    "climate": {
+      "heat_pump": {
+        "name": "Heat Pump"
+      },
+      "zone2": {
+        "name": "Zone 2"
+      }
+    },
+    "number": {
+      "kjrh120l_dhw_setpoint": {
+        "name": "DHW Setpoint"
+      },
+      "kjrh120l_zone1_setpoint": {
+        "name": "Zone 1 Target"
+      }
+    },
+    "select": {
+      "mute": {
+        "name": "Silent Mode"
+      },
+      "kjrh120l_mode": {
+        "name": "Mode"
+      },
+      "kjrh120l_silent_level": {
+        "name": "Silent Level"
+      }
+    },
     "sensor": {
+      "water_inlet": {
+        "name": "Water Inlet Temperature"
+      },
+      "water_outlet": {
+        "name": "Water Outlet Temperature"
+      },
+      "dhw_tank": {
+        "name": "DHW Tank Temperature"
+      },
+      "outdoor_ambient": {
+        "name": "Outdoor Ambient Temperature"
+      },
+      "condenser": {
+        "name": "Condenser Temperature"
+      },
+      "evaporator": {
+        "name": "Evaporator Temperature"
+      },
+      "refrigerant": {
+        "name": "Refrigerant Temperature"
+      },
+      "plate_hx": {
+        "name": "Plate Heat Exchanger Temperature"
+      },
+      "compressor_freq": {
+        "name": "Compressor Frequency"
+      },
+      "total_energy": {
+        "name": "Total Energy"
+      },
+      "comp_run_hours": {
+        "name": "Compressor Run Hours"
+      },
+      "pressure_high": {
+        "name": "High Pressure"
+      },
+      "pressure_low": {
+        "name": "Low Pressure"
+      },
+      "error_code": {
+        "name": "Error Code"
+      },
+      "odu_voltage": {
+        "name": "ODU Voltage"
+      },
+      "odu_current": {
+        "name": "ODU Current"
+      },
+      "water_flow": {
+        "name": "Water Flow"
+      },
+      "dc_voltage": {
+        "name": "DC Bus Voltage"
+      },
+      "dc_current": {
+        "name": "DC Current"
+      },
+      "exv_steps": {
+        "name": "Expansion Valve Opening"
+      },
+      "heat_pump_capacity": {
+        "name": "Heat Pump Capacity"
+      },
+      "instant_power": {
+        "name": "Instantaneous Power"
+      },
+      "instant_renew_power": {
+        "name": "Instantaneous Renewable Power"
+      },
+      "instant_thermal_power": {
+        "name": "Instantaneous Thermal Power"
+      },
+      "suction_temp": {
+        "name": "Compressor Suction Temperature"
+      },
+      "buffer_tank_temp": {
+        "name": "Buffer Tank Temperature"
+      },
+      "compressor_target_freq": {
+        "name": "Compressor Target Frequency"
+      },
+      "comp_run_time": {
+        "name": "Compressor Run Time"
+      },
+      "fan_speed": {
+        "name": "Fan Speed"
+      },
+      "compressor_current": {
+        "name": "Compressor Current"
+      },
+      "total_thermal_energy": {
+        "name": "Total Thermal Energy"
+      },
+      "last_status_update": {
+        "name": "Last Status Update"
+      },
+      "last_energy_update": {
+        "name": "Last Energy Update"
+      },
       "energy_history_status": {
         "name": "Energy history status",
         "state": {
@@ -85,6 +251,49 @@
       },
       "energy_history_last_success": {
         "name": "Energy history last success"
+      }
+    },
+    "switch": {
+      "boost": {
+        "name": "Boost"
+      },
+      "kjrh120l_zone1_power": {
+        "name": "Zone 1 Power"
+      },
+      "kjrh120l_dhw_power": {
+        "name": "DHW Power"
+      },
+      "kjrh120l_zone1_curve": {
+        "name": "Zone 1 Weather Curve"
+      },
+      "kjrh120l_fast_dhw": {
+        "name": "Fast DHW"
+      },
+      "kjrh120l_tbh": {
+        "name": "TBH"
+      },
+      "kjrh120l_silent": {
+        "name": "Silent Mode"
+      },
+      "zone1_curve": {
+        "name": "Weather Curve"
+      },
+      "zone2_curve": {
+        "name": "Zone 2 Weather Curve"
+      },
+      "fast_dhw": {
+        "name": "Fast DHW"
+      },
+      "silent_mode": {
+        "name": "Silent Mode"
+      },
+      "eco_mode": {
+        "name": "ECO Mode"
+      }
+    },
+    "water_heater": {
+      "dhw": {
+        "name": "Hot Water"
       }
     }
   },
@@ -211,6 +420,66 @@
     },
     "duplicate_appliance": {
       "message": "Another iLetComfort entry for the same heat pump imports its energy history. Use that entry."
+    },
+    "reauth_failed": {
+      "message": "Re-authentication failed: {error}"
+    },
+    "setup_connection_failed": {
+      "message": "Could not connect to the iLetComfort cloud: {error}"
+    },
+    "command_failed": {
+      "message": "Heat pump command failed: {error}"
+    },
+    "write_not_allowed": {
+      "message": "{reason}"
+    },
+    "write_refused": {
+      "message": "{reason}"
+    },
+    "invalid_target_temperature": {
+      "message": "{reason}"
+    },
+    "read_only_entity": {
+      "message": "{reason}"
+    },
+    "unsupported_hvac_mode": {
+      "message": "Unsupported HVAC mode {mode}."
+    },
+    "temperature_change_refused": {
+      "message": "{reason}"
+    },
+    "unsupported_zone2_hvac_mode": {
+      "message": "{mode} is not supported; only Heat and Off can be set."
+    },
+    "unsupported_operation_mode": {
+      "message": "Unsupported operation mode {mode}."
+    },
+    "zone1_range_unavailable": {
+      "message": "The heat pump has not reported a valid Zone 1 range for its current mode."
+    },
+    "zone1_target_not_whole_degree": {
+      "message": "Zone 1 target must be a whole degree, got {value}."
+    },
+    "unsupported_run_mode": {
+      "message": "Unsupported KJRH-120L mode {option}."
+    },
+    "unsupported_silent_level": {
+      "message": "Unsupported KJRH-120L Silent level {option}."
+    },
+    "unsupported_c3_feature": {
+      "message": "Unsupported C3 feature {feature}."
+    },
+    "probe_no_state": {
+      "message": "The heat pump has not reported any state yet; wait for the first poll or push."
+    },
+    "probe_serial_unavailable": {
+      "message": "Appliance serial is not available yet; wait for the integration to finish setup."
+    },
+    "probe_phone_app_mode": {
+      "message": "Cloud diagnostic probes are not available in phone app coexistence mode (to avoid interrupting the mobile app session). Use mode 'snapshot' to capture the current cached/push state."
+    },
+    "probe_unsupported_mode": {
+      "message": "Unsupported probe mode: {mode}."
     }
   }
 }

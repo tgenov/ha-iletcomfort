@@ -27,6 +27,8 @@ from .entity import (
 )
 from .protocols import get_adapter
 
+PARALLEL_UPDATES = 1
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -60,7 +62,7 @@ class ILetComfortKjrh120lDhwSetpoint(
     """
 
     _attr_has_entity_name = True
-    _attr_name = "DHW Setpoint"
+    _attr_translation_key = "kjrh120l_dhw_setpoint"
     _attr_icon = "mdi:water-thermometer"
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_native_step = 1.0
@@ -115,7 +117,7 @@ class ILetComfortKjrh120lZone1Setpoint(
     """
 
     _attr_has_entity_name = True
-    _attr_name = "Zone 1 Target"
+    _attr_translation_key = "kjrh120l_zone1_setpoint"
     _attr_icon = "mdi:radiator"
     _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
     _attr_native_step = 1.0
@@ -162,12 +164,19 @@ class ILetComfortKjrh120lZone1Setpoint(
         if self._range is None:
             raise HomeAssistantError(
                 "The heat pump has not reported a valid Zone 1 range for its "
-                "current mode"
+                "current mode",
+                translation_domain=DOMAIN,
+                translation_key="zone1_range_unavailable",
             )
         # Commands reject non-finite values at construction; keep the refusal
         # the dialect gives for a value that is not a whole degree.
         if not math.isfinite(value):
-            raise HomeAssistantError(f"Zone 1 target must be a whole degree, got {value}")
+            raise HomeAssistantError(
+                f"Zone 1 target must be a whole degree, got {value}",
+                translation_domain=DOMAIN,
+                translation_key="zone1_target_not_whole_degree",
+                translation_placeholders={"value": str(value)},
+            )
         await self.coordinator.async_send_command(
             SetZoneTargetCommand(zone=1, temperature=value)
         )
