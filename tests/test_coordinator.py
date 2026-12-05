@@ -1267,3 +1267,33 @@ async def test_poll_does_not_swallow_programming_errors_as_cache_fallback(
         pytest.raises(TypeError, match="decoder bug"),
     ):
         await coord._poll()
+
+
+async def test_operation_mode_setter_keeps_phone_app_flags_in_sync(
+    hass: HomeAssistant,
+) -> None:
+    """Flipping ``_operation_mode`` keeps coordinator and push supervisor aligned (#433)."""
+    from custom_components.iletcomfort.const import (
+        OPERATION_MODE_HA_PRIMARY,
+        OPERATION_MODE_PHONE_APP,
+    )
+
+    entry = _entry(REGION_US)
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
+        coord = ILetComfortCoordinator(hass, entry)
+
+    assert coord._phone_app is False
+    assert coord.push_supervisor._phone_app is False
+
+    coord._operation_mode = OPERATION_MODE_PHONE_APP
+    assert coord._phone_app is True
+    assert coord.push_supervisor._phone_app is True
+    assert coord.session.policy.operation_mode == OPERATION_MODE_PHONE_APP
+    assert coord.health_machine.policy.operation_mode == OPERATION_MODE_PHONE_APP
+
+    coord._operation_mode = OPERATION_MODE_HA_PRIMARY
+    assert coord._phone_app is False
+    assert coord.push_supervisor._phone_app is False
+    assert coord.session.policy.operation_mode == OPERATION_MODE_HA_PRIMARY
+    assert coord.health_machine.policy.operation_mode == OPERATION_MODE_HA_PRIMARY

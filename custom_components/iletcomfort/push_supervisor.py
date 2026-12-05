@@ -27,6 +27,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, Protocol
@@ -39,7 +40,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import AppCert, ILetComfortClient, ITSStatus, mask_identifier
 from .const import DOMAIN, PUSH_OUTAGE_GRACE_SECONDS
-from .health import AcquisitionHealthStateMachine
+from .health import AcquisitionHealthStateMachine, AcquisitionTransition
 from .mqtt import ILetComfortPushClient
 from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
 from .protocols import HeatPumpState, ProtocolAdapter, get_adapter
@@ -53,11 +54,37 @@ PRIMARY_PUSH_RETRY_SECONDS = CERT_RENEW_RETRY.total_seconds()
 # HA-primary MQTT push could not start; polling continues (#316).
 PUSH_START_REPAIR_ID = "push_start_failed_{entry_id}"
 
-ApplyTransition = Callable[..., None]
+class ApplyTransition(Protocol):
+    """Apply a state-machine transition onto Home Assistant."""
+
+    def __call__(
+        self, transition: AcquisitionTransition, *, publish: bool = True
+    ) -> None: ...
+
+
 # The owner's frame handlers. The supervisor calls them only for a frame it
 # accepts (``accept_frame``); they get no client token.
 StatusHandler = Callable[[ITSStatus], None]
 EnergyHandler = Callable[[bytes, bool], None]
+
+
+@dataclass(frozen=True)
+class PushSupervisorConfig:
+    """Configuration for :class:`PrimaryPushSupervisor`."""
+
+    phone_app: bool
+    primary_push_requested: bool
+    region: str
+
+
+@dataclass(frozen=True)
+class PushSupervisorCallbacks:
+    """Owner callbacks invoked by :class:`PrimaryPushSupervisor`."""
+
+    apply_transition: ApplyTransition
+    on_status: StatusHandler
+    on_energy: EnergyHandler
+    get_certificate: Callable[[], Awaitable[AppCert]]
 
 
 class PushSupervisorHost(Protocol):
@@ -105,25 +132,20 @@ class PrimaryPushSupervisor:
         hass: HomeAssistant,
         entry: ConfigEntry,
         health_machine: AcquisitionHealthStateMachine,
-        phone_app: bool,
-        primary_push_requested: bool,
-        region: str,
-        apply_transition: ApplyTransition,
-        on_status: StatusHandler,
-        on_energy: EnergyHandler,
-        get_certificate: Callable[[], Awaitable[AppCert]],
+        config: PushSupervisorConfig,
+        callbacks: PushSupervisorCallbacks,
     ) -> None:
         self._host = host
         self._hass = hass
         self._entry = entry
         self._machine = health_machine
-        self._phone_app = phone_app
-        self._primary_push_requested = primary_push_requested
-        self._region = region
-        self._apply_transition = apply_transition
-        self._on_status = on_status
-        self._on_energy = on_energy
-        self._get_certificate = get_certificate
+        self._phone_app = config.phone_app
+        self._primary_push_requested = config.primary_push_requested
+        self._region = config.region
+        self._apply_transition = callbacks.apply_transition
+        self._on_status = callbacks.on_status
+        self._on_energy = callbacks.on_energy
+        self._get_certificate = callbacks.get_certificate
         self._client: ILetComfortPushClient | None = None
         # After a failed start in HA-primary mode, polling continues and push
         # is tried again at most once an hour (on the next poll after that),
@@ -151,6 +173,10 @@ class PrimaryPushSupervisor:
         self._link_token: object | None = None
 
     # -- state ---------------------------------------------------------------
+
+    def set_phone_app(self, phone_app: bool) -> None:
+        """Keep phone-app mode consistent when the owner flips operation mode."""
+        self._phone_app = phone_app
 
     @property
     def requested(self) -> bool:
@@ -616,6 +642,9 @@ __all__ = [
     "PRIMARY_PUSH_RETRY_SECONDS",
     "PUSH_OUTAGE_GRACE_SECONDS",
     "PUSH_START_REPAIR_ID",
+    "ApplyTransition",
     "PrimaryPushSupervisor",
+    "PushSupervisorCallbacks",
+    "PushSupervisorConfig",
     "PushSupervisorHost",
 ]
