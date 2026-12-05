@@ -142,6 +142,16 @@ Where the code is (#348):
   (the ATW `reusable_subtypes`) as
   `reused_subtypes`, in HA-primary mode only (with or without push): counters (and run hours) only, never live
   telemetry or `sensors.raw_body`.
+- **Sustained contradiction guard (#385):** `0x04` change notifications are best-effort; if a
+  shutdown `0x04` is dropped, `health.py` marks `energy_flags_stale = True` after
+  `ENERGY_FLAG_CONTRADICTION_THRESHOLD` (3) consecutive fresh polls whose status contradicts the
+  cached push energy flags (`PushEnergyRules.flags_contradict_status`; on ATW: all heating zones
+  OFF while `0x04` still reports Heating Active). Cache-fallback polls and bursts of `0x01` pushes
+  never advance the counter, and a single agreeing status or live `0x04` resets it. As with an
+  outage, only the `0x04` operating flags read unknown until the next **live** `0x04` frame
+  (retained replays do not clear it), while cumulative counters, t4 and voltage keep their values.
+  Never cross-check heating zones ON against Heating Active OFF (legitimate during startup and
+  internal compressor pauses) or `dhw_power` OFF against DHW Active / IBH (scheduled disinfection).
 - **Retained replay guard (#334):** `AGENTS.md` §3 "Retained `0x04` counter guard".
   **Availability (#315) and Repair/diagnostics (#316):** the sections below.
 
