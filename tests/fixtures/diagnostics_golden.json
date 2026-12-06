@@ -74,6 +74,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -360,6 +364,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -650,6 +658,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -937,6 +949,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1222,6 +1238,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -1512,6 +1532,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1798,6 +1822,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -2114,6 +2142,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2428,6 +2460,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2668,6 +2704,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -2912,6 +2952,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3154,6 +3198,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3394,6 +3442,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -3747,6 +3799,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4096,6 +4152,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -4451,6 +4511,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4804,6 +4868,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5043,6 +5111,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5280,6 +5352,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -5522,6 +5598,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5760,6 +5840,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -6076,6 +6160,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6390,6 +6478,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6629,6 +6721,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6866,6 +6962,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -7182,6 +7282,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7494,6 +7598,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -7810,6 +7918,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8122,6 +8234,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -8438,6 +8554,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8750,6 +8870,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -9105,6 +9229,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9458,6 +9586,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9807,6 +9939,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -10160,6 +10296,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10474,6 +10614,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10786,6 +10930,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -11124,6 +11272,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11460,6 +11612,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11745,6 +11901,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -12034,6 +12194,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12319,6 +12483,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -12608,6 +12776,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12893,6 +13065,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }
@@ -13182,6 +13358,10 @@
     "0x05_kjrh120l_silent": {
      "supported": null,
      "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -13468,6 +13648,10 @@
      "error": null
     },
     "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
     }

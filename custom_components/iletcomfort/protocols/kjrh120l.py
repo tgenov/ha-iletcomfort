@@ -147,18 +147,66 @@ KJRH120L_OUTDOOR_TEMP_MAX = 58
 KJRH120L_TANK_TEMP_MIN = -20
 KJRH120L_TANK_TEMP_MAX = 100
 
-# Subtype 0x10 (unit telemetry, 247 B, 8-byte header starting ``10 fe``):
-# live power/energy fields live at body[102..137] and the three 32-byte ASCII
+# Subtype 0x10 (unit telemetry, 247 B, 8-byte header ``10 fe 04 38 05 08 00 ee``):
+# Tw_out (water outlet temperature) sits at body[17] in Lua ``temp`` encoding
+# (verified against SOLIUS AEROBOX R290 #413 paired app screenshot: 0xF4 -> 48 °C).
+# Live power/energy fields live at body[102..137] and the three 32-byte ASCII
 # serial blocks (iduSNCode, oduSNCode, hmiSNCode) start at body[140]
 # (T_0000_C3_17100003_2024011601.lua idx 1187..1282, #413).
 KJRH120L_UNIT_PARAMS_SUBTYPE = 0x10
 KJRH120L_HEADER_MARKER = 0xFE
+KJRH120L_UNIT_PARAMS_HEADER = bytes.fromhex("10fe0438050800ee")
+KJRH120L_TWOUT_INDEX = 17
+KJRH120L_UNIT_PARAMS_MIN_LEN = KJRH120L_TWOUT_INDEX + 1
 KJRH120L_UNIT_PARAMS_MASK_START = 140
+KJRH120L_WATER_TEMP_MIN = -20
+KJRH120L_WATER_TEMP_MAX = 100
 
 
 def mask_kjrh120l_unit_params_serial(body: bytes | bytearray) -> bytes:
     """Return a KJRH-120L 0x10 body with body[140:] zeroed, length kept."""
     return mask_tail_bytes(body, KJRH120L_UNIT_PARAMS_MASK_START)
+
+
+def validate_kjrh120l_unit_params(body: bytes) -> None:
+    """Validate the KJRH-120L subtype 0x10 header and minimum length (#413).
+
+    Raises ``ValueError`` unless ``body`` starts with the captured 8-byte
+    header ``10 fe 04 38 05 08 00 ee`` and is long enough to hold ``body[17]``
+    (water outlet temperature). An unexpected 0x10 layout disables the probe
+    for the session rather than decoding wrong offsets.
+    """
+    if (
+        len(body) < KJRH120L_UNIT_PARAMS_MIN_LEN
+        or bytes(body[: len(KJRH120L_UNIT_PARAMS_HEADER)]) != KJRH120L_UNIT_PARAMS_HEADER
+    ):
+        raise ValueError(
+            "The heat pump's subtype 0x10 reply does not match the KJRH-120L "
+            f"unit-parameters layout ({len(body)} body bytes)"
+        )
+
+
+def apply_kjrh120l_unit_params(
+    sensors: ITSSensors | None, unit_body: bytes | None, *, retained: bool
+) -> ITSSensors | None:
+    """Overlay validated live telemetry from a KJRH-120L 0x10 reply onto ``sensors``.
+
+    ``retained`` (a push rebuild) never republishes live 0x10 telemetry so a
+    stale poll value is not shown as a fresh reading (P2, #372).
+    """
+    if sensors is None or unit_body is None or retained:
+        return sensors
+    body = bytes(unit_body)
+    try:
+        validate_kjrh120l_unit_params(body)
+    except ValueError:
+        return sensors
+    twout = _decode_kjrh120l_temp(
+        body[KJRH120L_TWOUT_INDEX],
+        min_temp=KJRH120L_WATER_TEMP_MIN,
+        max_temp=KJRH120L_WATER_TEMP_MAX,
+    )
+    return dataclasses.replace(sensors, twout_temp=twout)
 
 
 def _decode_kjrh120l_temp(
@@ -855,7 +903,21 @@ _KJRH120L_SILENT_PROBE = OptionalProbe(
     capability="kjrh120l_silent",
     diagnostics_key="0x05_kjrh120l_silent",
 )
-KJRH120L_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (_KJRH120L_SILENT_PROBE,)
+_KJRH120L_UNIT_PARAMS_PROBE = OptionalProbe(
+    subtype=KJRH120L_UNIT_PARAMS_SUBTYPE,
+    label="KJRH-120L unit parameters",
+    min_len=KJRH120L_UNIT_PARAMS_MIN_LEN,
+    command=build_kjrh120l_query(KJRH120L_UNIT_PARAMS_SUBTYPE),
+    sanitize=mask_kjrh120l_unit_params_serial,
+    validate=validate_kjrh120l_unit_params,
+    query_label="KJRH-120L unit_params (0x10)",
+    capability="kjrh120l_unit_params",
+    diagnostics_key="0x10_kjrh120l_unit_params",
+)
+KJRH120L_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (
+    _KJRH120L_SILENT_PROBE,
+    _KJRH120L_UNIT_PARAMS_PROBE,
+)
 
 
 class Kjrh120lAdapter(BaseProtocolAdapter):
@@ -896,16 +958,17 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
         *,
         zone1_latched: bool,
     ) -> tuple[OptionalProbe, ...]:
-        # The Silent level is only in subtype 0x05. Ask for it only on a unit
-        # with the Silent entities (the latched Zone 1, or Zone 1 seen in this
-        # frame), so a pure-DHW unit never sends it, and only when the status
-        # carries the Silent state (body[21]). The probe runner disables the
-        # probe for the session after a rejection or an invalid block.
+        # Ask for optional subtypes only on a dual Zone-1 unit (latched or
+        # seen in this frame), so pure-DHW units never send extra queries.
+        # Each probe disables itself for the session on rejection or an
+        # unexpected header.
         if not kjrh120l_is_dual(status, zone1_latched):
             return ()
-        if kjrh120l_status(status).silent is None:
-            return ()
-        return (_KJRH120L_SILENT_PROBE,)
+        probes: list[OptionalProbe] = []
+        if kjrh120l_status(status).silent is not None:
+            probes.append(_KJRH120L_SILENT_PROBE)
+        probes.append(_KJRH120L_UNIT_PARAMS_PROBE)
+        return tuple(probes)
 
     def apply_overlays(
         self,
@@ -921,6 +984,12 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
             status,
             raw_frames.get(KJRH120L_SILENT_SUBTYPE),
             retained=retained_subtypes,
+        )
+        sensors = apply_kjrh120l_unit_params(
+            sensors,
+            raw_frames.get(KJRH120L_UNIT_PARAMS_SUBTYPE),
+            retained=retained_subtypes
+            and not (context is not None and context.regular_polling),
         )
         return status, sensors
 

@@ -249,30 +249,35 @@ def test_silent_probe_has_its_own_fetcher_and_session_state():
     adapter = get_adapter(KJRH120L_SN8)
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
 
-    (probe,) = adapter.optional_probes(status, {}, zone1_latched=False)
+    silent_probe, unit_probe = adapter.optional_probes(status, {}, zone1_latched=False)
 
-    assert probe.subtype == 0x05
-    assert probe.command == SILENT_QUERY
-    assert probe.validate is not None
-    assert probe.capability == "kjrh120l_silent"
-    assert probe.min_len == 20
-    assert adapter.probe_catalogue == (probe,)
-    # A frame too short to carry body[21] gets no probe.
+    assert silent_probe.subtype == 0x05
+    assert silent_probe.command == SILENT_QUERY
+    assert silent_probe.validate is not None
+    assert silent_probe.capability == "kjrh120l_silent"
+    assert silent_probe.min_len == 20
+    assert unit_probe.subtype == 0x10
+    assert unit_probe.command == "ffff101010ff"
+    assert unit_probe.validate is not None
+    assert unit_probe.sanitize is not None
+    assert unit_probe.capability == "kjrh120l_unit_params"
+    assert adapter.probe_catalogue == (silent_probe, unit_probe)
+    # A frame too short to carry body[21] omits the Silent probe but still asks for 0x10.
     assert adapter.optional_probes(
         decode_kjrh120l_status(KJRH120L_SNAPSHOT_A[:20]), {}, zone1_latched=False
-    ) == ()
+    ) == (unit_probe,)
 
 
 def test_silent_probe_follows_the_zone1_gate():
     """Same evidence as the Silent entities: the latched Zone 1, or Zone 1 in
-    this frame. A unit never seen with a Zone 1 is never asked for 0x05."""
+    this frame. A unit never seen with a Zone 1 is never asked for 0x05 or 0x10."""
     adapter = get_adapter(KJRH120L_SN8)
     zone1_on = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
     zone1_off = decode_kjrh120l_status(KJRH120L_SNAPSHOT_B)
 
-    assert len(adapter.optional_probes(zone1_on, {}, zone1_latched=False)) == 1
+    assert len(adapter.optional_probes(zone1_on, {}, zone1_latched=False)) == 2
     assert adapter.optional_probes(zone1_off, {}, zone1_latched=False) == ()
-    assert len(adapter.optional_probes(zone1_off, {}, zone1_latched=True)) == 1
+    assert len(adapter.optional_probes(zone1_off, {}, zone1_latched=True)) == 2
 
 
 def test_silent_level_command_needs_a_bool():
@@ -687,20 +692,21 @@ async def test_latched_dual_unit_gets_new_entities_and_probes_0x05(
     ):
         assert hass.states.get(ids[unique_id]).state == STATE_OFF
     assert hass.states.get(ids["APPL1_kjrh120l_silent_level"]).state == "Super silent"
-    mock_client.query_optional_probe.assert_called_with(
-        "APPL1", KJRH120L_PROBE_CATALOGUE[0]
-    )
-    assert all(
-        call.args[1].capability == "kjrh120l_silent"
+    probed_caps = [
+        call.args[1].capability
         for call in mock_client.query_optional_probe.call_args_list
-    )
+    ]
+    assert probed_caps == ["kjrh120l_silent", "kjrh120l_unit_params"]
     mock_client.send_hex_command.assert_not_called()
 
 
 async def test_rejected_0x05_leaves_level_unavailable(hass: HomeAssistant, mock_client):
     from custom_components.iletcomfort.api import ApiError
 
-    bind_optional_probes(mock_client, {0x05: ApiError("code=1214")})
+    bind_optional_probes(
+        mock_client,
+        {0x05: ApiError("code=1214"), 0x10: ApiError("code=1214")},
+    )
     entry = await _setup(hass, mock_client, KJRH120L_SNAPSHOT_B, latched=True)
     coordinator = hass.data[DOMAIN][entry.entry_id]
     await coordinator.async_refresh()
@@ -709,10 +715,120 @@ async def test_rejected_0x05_leaves_level_unavailable(hass: HomeAssistant, mock_
     ids = _entity_ids(hass)
     assert hass.states.get(ids["APPL1_kjrh120l_silent_level"]).state == STATE_UNAVAILABLE
     assert hass.states.get(ids["APPL1_kjrh120l_silent"]).state == STATE_OFF
-    # Disabled for the session after the first rejection, in its own state.
-    assert mock_client.query_optional_probe.call_count == 1
+    # Both probes disabled for the session after their first rejection.
+    assert mock_client.query_optional_probe.call_count == 2
     assert coordinator.capabilities.probe("kjrh120l_silent").supported is False
+    assert coordinator.capabilities.probe("kjrh120l_unit_params").supported is False
     assert coordinator.capabilities.probe("atw_silent").supported is None
+
+
+# Real SOLIUS AEROBOX R290 (17100003) 0x10 body from issue #413 (2026-12-05,
+# serial bytes body[140:] zeroed; app screenshot 11s later: 48 °C outlet).
+SOLIUS_413_0X10_BODY = bytes.fromhex(
+    "10fe0438050800ee2903350601c4c809eff47f030000000700e3000d0a01"
+    + "00" * 20
+    + "01000000000000000000010000000000000000000000000001010001000000"
+    + "f4dded057f7f7f7f00078001e0c906013825e030ff008d0c020f000400ff"
+    + "00ff3a0000382200010a8700001037000049d800a7019b0000e2e61921"
+    + "00" * 107
+)
+
+
+def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
+    from custom_components.iletcomfort.protocols import OverlayContext
+    from custom_components.iletcomfort.protocols.kjrh120l import (
+        apply_kjrh120l_unit_params,
+        validate_kjrh120l_unit_params,
+    )
+
+    assert len(SOLIUS_413_0X10_BODY) == 247
+    validate_kjrh120l_unit_params(SOLIUS_413_0X10_BODY)
+
+    base = ITSSensors(t4_temp=4.0)
+    updated = apply_kjrh120l_unit_params(base, SOLIUS_413_0X10_BODY, retained=False)
+    assert updated is not None
+    assert updated.twout_temp == 48.0
+    assert updated.t4_temp == 4.0
+
+    # Retained push rebuild in phone-app mode never republishes stale live 0x10
+    # telemetry (P2, #372), while HA-primary regular polling keeps the fresh poll.
+    retained = apply_kjrh120l_unit_params(base, SOLIUS_413_0X10_BODY, retained=True)
+    assert retained is not None
+    assert retained.twout_temp is None
+
+    adapter = get_adapter(KJRH120L_SN8)
+    status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
+    _, phone_sensors = adapter.apply_overlays(
+        status,
+        base,
+        {0x10: SOLIUS_413_0X10_BODY},
+        retained_subtypes=True,
+        energy_notify=None,
+        context=None,
+    )
+    assert phone_sensors is not None and phone_sensors.twout_temp is None
+    _, regular_sensors = adapter.apply_overlays(
+        status,
+        base,
+        {0x10: SOLIUS_413_0X10_BODY},
+        retained_subtypes=True,
+        energy_notify=None,
+        context=OverlayContext(regular_polling=True),
+    )
+    assert regular_sensors is not None and regular_sensors.twout_temp == 48.0
+
+    # None sensors, short body (< 18 bytes), and out-of-range temps stay safe.
+    assert apply_kjrh120l_unit_params(None, SOLIUS_413_0X10_BODY, retained=False) is None
+    with pytest.raises(ValueError, match="unit-parameters layout"):
+        validate_kjrh120l_unit_params(SOLIUS_413_0X10_BODY[:17])
+    for raw_oob in (0xAF, 0x29):  # -21 °C, 101 °C
+        oob_body = bytearray(SOLIUS_413_0X10_BODY)
+        oob_body[17] = raw_oob
+        oob_out = apply_kjrh120l_unit_params(base, bytes(oob_body), retained=False)
+        assert oob_out is not None and oob_out.twout_temp is None
+
+    # 0x7F sentinel decodes as unknown (None).
+    sentinel_body = bytearray(SOLIUS_413_0X10_BODY)
+    sentinel_body[17] = 0x7F
+    sentinel_out = apply_kjrh120l_unit_params(base, bytes(sentinel_body), retained=False)
+    assert sentinel_out is not None
+    assert sentinel_out.twout_temp is None
+
+    # Unexpected header is rejected so wrong offsets are never decoded.
+    bad_header = bytearray(SOLIUS_413_0X10_BODY)
+    bad_header[2] = 0x99
+    with pytest.raises(ValueError, match="unit-parameters layout"):
+        validate_kjrh120l_unit_params(bytes(bad_header))
+    bad_out = apply_kjrh120l_unit_params(base, bytes(bad_header), retained=False)
+    assert bad_out is not None
+    assert bad_out.twout_temp is None
+
+
+async def test_kjrh120l_0x10_populates_water_outlet_and_masks_serial(
+    hass: HomeAssistant, mock_client
+):
+    body_with_serial = bytearray(SOLIUS_413_0X10_BODY)
+    body_with_serial[140:150] = b"SECRET1234"
+    bind_optional_probes(
+        mock_client,
+        {0x05: SILENT_REAL_BODY, 0x10: bytes(body_with_serial)},
+    )
+    entry = await _setup(hass, mock_client, KJRH120L_SNAPSHOT_A, latched=True)
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+
+    assert coordinator.data is not None
+    assert coordinator.data.sensors is not None
+    assert coordinator.data.sensors.twout_temp == 48.0
+    # Serial tail body[140:] must be zeroed before storage/diagnostics.
+    stored_0x10 = coordinator.data.raw_frames[0x10]
+    assert b"SECRET1234" not in stored_0x10
+    assert stored_0x10[140:] == bytes(len(stored_0x10) - 140)
+    registry = er.async_get(hass)
+    outlet_entity_id = registry.async_get_entity_id(
+        "sensor", DOMAIN, "APPL1_water_outlet"
+    )
+    assert outlet_entity_id is not None
+    assert hass.states.get(outlet_entity_id).state == "48.0"
 
 
 async def test_never_dual_unit_gets_no_new_entities(hass: HomeAssistant, mock_client):

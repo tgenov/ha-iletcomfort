@@ -40,6 +40,7 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
         "0x05_silent": {"supported": None, "error": None},
         "0x07_eco": {"supported": None, "error": None},
         "0x05_kjrh120l_silent": {"supported": True, "error": None},
+        "0x10_kjrh120l_unit_params": {"supported": None, "error": None},
     }
 
     caps.reset_probes()
@@ -49,6 +50,7 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
         "0x05_silent": {"supported": None, "error": None},
         "0x07_eco": {"supported": None, "error": None},
         "0x05_kjrh120l_silent": {"supported": None, "error": None},
+        "0x10_kjrh120l_unit_params": {"supported": None, "error": None},
     }
 
 
@@ -56,7 +58,7 @@ def test_probe_diagnostics_keys_and_order_are_a_contract() -> None:
     """The diagnostics ``probes`` keys and their order do not change (#360).
 
     ``DeviceCapabilities`` builds them from the ``probe_catalogue`` of every
-    dialect, so every dialect shows the same five keys.
+    dialect, so every dialect shows the same probe keys.
     """
     assert list(DeviceCapabilities().probes_as_dict()) == [
         "0x10_unit_params",
@@ -64,6 +66,7 @@ def test_probe_diagnostics_keys_and_order_are_a_contract() -> None:
         "0x05_silent",
         "0x07_eco",
         "0x05_kjrh120l_silent",
+        "0x10_kjrh120l_unit_params",
     ]
 
 
