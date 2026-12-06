@@ -104,7 +104,7 @@ def test_kjrh120l_hides_boost_and_mute(body, latched):
 def test_atw_read_only_projection():
     caps = _caps(ATW_SN8, _atw_state(ROTENSO))
 
-    assert caps.boost == EntitySupport(exists=True, possible=True, available=True)
+    assert caps.boost == EntitySupport()
     assert caps.mute == EntitySupport(exists=True, possible=True, available=True)
     assert caps.dhw_water_heater == EntitySupport(
         exists=True, possible=True, available=True, writable=False
@@ -134,7 +134,8 @@ def test_atw_without_c3_layout_keeps_entities_possible_only():
     assert caps.zone2_climate == EntitySupport(possible=True)
     assert caps.dhw_water_heater == EntitySupport(possible=True)
     assert caps.c3_controls == EntitySupport(possible=True)
-    assert caps.boost.exists
+    assert not caps.boost.exists
+    assert caps.mute.exists
 
 
 @pytest.mark.parametrize("control", [False, True])
@@ -249,7 +250,6 @@ async def test_kjrh120l_upgrade_removes_stale_boost_and_mute(hass, mock_client):
     [
         ("UNKNOWN8", bytes(60)),
         (AQUAPURA_SN8, bytes(60)),
-        (ATW_SN8, ROTENSO),
     ],
 )
 async def test_other_models_keep_boost_and_mute_unique_ids(hass, mock_client, sn8, body):
@@ -263,6 +263,19 @@ async def test_other_models_keep_boost_and_mute_unique_ids(hass, mock_client, sn
     assert _registered(hass, "switch", "APPL1_boost") == boost_id
     assert _registered(hass, "select", "APPL1_mute") == mute_id
     assert hass.states.get(boost_id) is not None
+    assert hass.states.get(mute_id) is not None
+
+
+async def test_atw_removes_unsupported_boost_and_keeps_mute(hass, mock_client):
+    """ATW drops the legacy Boost switch (#138) while keeping Silent Mode select."""
+    entry = _entry(hass)
+    _preregister_boost_and_mute(hass, entry)
+    mute_id = _registered(hass, "select", "APPL1_mute")
+
+    await _setup(hass, mock_client, entry, ATW_SN8, ROTENSO)
+
+    assert _registered(hass, "switch", "APPL1_boost") is None
+    assert _registered(hass, "select", "APPL1_mute") == mute_id
     assert hass.states.get(mute_id) is not None
 
 

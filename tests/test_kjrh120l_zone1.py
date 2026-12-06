@@ -413,7 +413,13 @@ async def test_non_kjrh_unit_gets_no_zone1_entities_even_with_flag(
     entry = await _setup(hass, mock_client, sn8, KJRH120L_SNAPSHOT_A, latched=True)
 
     assert not any(_entity_ids(hass).values())
-    assert _existing_entities_present(hass)
+    if sn8 == "171H120F":
+        registry = er.async_get(hass)
+        assert registry.async_get_entity_id("select", DOMAIN, "APPL1_mute") is not None
+        assert registry.async_get_entity_id("climate", DOMAIN, "APPL1_climate") is not None
+        assert registry.async_get_entity_id("switch", DOMAIN, "APPL1_boost") is None
+    else:
+        assert _existing_entities_present(hass)
 
     await hass.data[DOMAIN][entry.entry_id].async_refresh()
     await hass.async_block_till_done()

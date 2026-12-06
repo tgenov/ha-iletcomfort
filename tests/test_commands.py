@@ -169,9 +169,22 @@ async def test_async_send_command_wires_atw_c3_basic_opt_in(
     assert len(sent) == 2 and sent[0] == Q01
     assert bytes.fromhex(sent[1])[11:18] == bytes.fromhex("070323192c3003")
 
-    with pytest.raises(HomeAssistantError, match="only Heat and Off"):
+    # Cool mode switches mode byte 0x03 -> 0x02 and clamps Zone 1/2 targets into cool range.
+    await coord.async_send_command(SetHvacModeCommand("cool"))
+    sent = transport.pop()
+    assert len(sent) == 2 and sent[0] == Q01
+    cool_frame = bytes.fromhex(sent[1])
+    assert cool_frame[12] == 0x02
+    assert cool_frame[13] == 25  # Zone 1 clamped 35 -> 25 °C (cool max)
+    assert cool_frame[14] == 25  # Zone 2 stays 25 °C (within 5-25 °C)
+
+    # Cool mode on a unit without cap_cool raises HomeAssistantError without sending a SET.
+    no_cool = bytearray(KAISAI_DUAL_ZONE)
+    no_cool[2] &= ~0x02
+    no_cool_transport = _wire(coord, {Q01: _reply(bytes(no_cool))})
+    with pytest.raises(HomeAssistantError, match="Cool mode is not supported"):
         await coord.async_send_command(SetHvacModeCommand("cool"))
-    assert transport.pop() == []
+    assert no_cool_transport.pop() == [Q01]
 
 
 async def test_async_send_command_atw_without_opt_in_sends_nothing(

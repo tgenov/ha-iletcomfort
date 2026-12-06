@@ -62,7 +62,6 @@ from tests.test_api import ISSUE_11_STATUS_BODY
 from tests.test_c3_basic import (
     KAISAI_DUAL_ZONE,
     ROTENSO_BASELINE,
-    ROTENSO_COOLING_REPLY,
     ROTENSO_ECO_QUERY,
     SET_CURVE_OFF,
     SET_DHW_54,
@@ -339,17 +338,18 @@ ROWS: dict[str, Row] = {
     "atw_boost_is_legacy_only": Row(
         ATW_SN8, _atw_ctx(), SetBoostCommand(True), error=(ApiError, "171H120F"),
     ),
-    "atw_refuses_mode_change_to_cool": Row(
-        ATW_SN8, _atw_ctx(), SetHvacModeCommand("cool"),
-        error=(WriteRefused, "only Heat and Off"),
+    "atw_refuses_cool_without_cap_cool": Row(
+        ATW_SN8, _atw_ctx(), SetHvacModeCommand("cool"), (Q01,),
+        {Q01: ROTENSO_BASELINE}, error=(UnsupportedC3Write, "Cool mode is not supported"),
     ),
     "atw_refuses_kjrh_run_mode": Row(
         ATW_SN8, _atw_ctx(), SetZoneRunModeCommand(1, "cool"),
         error=(WriteRefused, "Cannot switch to cool"),
     ),
-    "atw_zone1_power_on_in_cool_refused_after_read": Row(
+    "atw_zone1_power_on_in_auto_refused_after_read": Row(
         ATW_SN8, _atw_ctx(), SetZonePowerCommand(1, True), (Q01,),
-        {Q01: ROTENSO_COOLING_REPLY}, error=(UnsupportedC3Write, "Heat mode"),
+        {Q01: _reply(bytes([*ROTENSO_BODY[:4], 1, *ROTENSO_BODY[5:]]))},
+        error=(UnsupportedC3Write, "Heat or Cool mode"),
     ),
     "atw_water_target_refused_on_room_mode_unit": Row(
         ATW_SN8, _atw_ctx(ROTENSO_ROOM_BODY), SetZoneTargetCommand(1, 30), (Q01,),

@@ -12,7 +12,13 @@ from ..adapter import BaseProtocolAdapter
 from ..probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from ..profile import ModelProfile
 from ..push_energy import PushEnergyRules
-from ..views import ClimateView, EntityCapabilities, EntitySupport, ViewContext
+from ..views import (
+    UNSUPPORTED,
+    ClimateView,
+    EntityCapabilities,
+    EntitySupport,
+    ViewContext,
+)
 from ..write import WriteContext, WritePlan
 from .control import (
     ATW_DHW_FALLBACK_RANGE,
@@ -165,8 +171,10 @@ class AtwAdapter(BaseProtocolAdapter):
         zone2_curve = control and double_zone
         fast_dhw = controllable is not None and controllable.cap_dhw
         return EntityCapabilities(
-            # Boost has no C3 write; Silent writes need the C3 opt-in.
-            boost=EntitySupport(exists=True, possible=True, available=True),
+            # Boost has no C3 write (plan_atw_write refuses SetBoostCommand);
+            # drop it so ATW units don't expose a permanently failing switch (#138).
+            # Silent writes need the C3 opt-in.
+            boost=UNSUPPORTED,
             mute=EntitySupport(
                 exists=True, possible=True, available=True, writable=control
             ),
