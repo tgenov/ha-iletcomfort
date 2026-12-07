@@ -21,7 +21,9 @@ override-dependencies = [
 ]
 
 [tool.ruff]
-target-version = "py314"
+# Match the Python 3.13 runtime of our hacs.json minimum HA floor (2025.11.0)
+# so ruff does not suggest Python 3.14-only syntax.
+target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint]

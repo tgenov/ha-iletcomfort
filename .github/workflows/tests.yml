@@ -37,3 +37,35 @@ jobs:
 
       - name: Run pytest
         run: uv run --no-sync pytest tests/ -v -n auto
+
+  # Verify backwards compatibility against the hacs.json minimum HA floor
+  # (2025.11.x / Python 3.13, via 2025.11.3) so newer HA submodule splits or
+  # Python 3.14-only syntax are caught before release (#138).
+  compat-min-ha:
+    name: pytest (HA 2025.11 / Python 3.13)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv and Python 3.13
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: .github/workflows/tests.yml
+          cache-suffix: compat-min-ha
+
+      - name: Install HA 2025.11 test environment
+        run: |
+          uv venv --no-config --python 3.13
+          # Freeze transitive resolution to the 2025.11 release window (--no-config
+          # ignores pyproject.toml's HA 2026.10 pillow>=13.0.0 override) so newer
+          # upstream breaks (e.g. pycares 5.x vs aiodns) do not break old HA.
+          uv pip install --no-config --exclude-newer 2025-12-01 "pytest-homeassistant-custom-component==0.13.297"
+
+      - name: Run pytest against HA 2025.11
+        env:
+          # python-build-standalone 3.13 loads hashed /etc/ssl/certs lazily;
+          # point OpenSSL at Ubuntu's CA bundle so cert_store_stats() sees it.
+          SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+        run: .venv/bin/pytest tests/ -v -n auto
