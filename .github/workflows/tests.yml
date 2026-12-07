@@ -57,10 +57,11 @@ jobs:
 
       - name: Install HA 2025.11 test environment
         run: |
-          uv venv --python 3.13
-          # Freeze transitive resolution to the 2025.11 release window so newer
+          uv venv --no-config --python 3.13
+          # Freeze transitive resolution to the 2025.11 release window (--no-config
+          # ignores pyproject.toml's HA 2026.10 pillow>=13.0.0 override) so newer
           # upstream breaks (e.g. pycares 5.x vs aiodns) do not break old HA.
-          uv pip install --exclude-newer 2025-12-01 "pytest-homeassistant-custom-component==0.13.297"
+          uv pip install --no-config --exclude-newer 2025-12-01 "pytest-homeassistant-custom-component==0.13.297"
 
       - name: Run pytest against HA 2025.11
         run: .venv/bin/pytest tests/ -v -n auto
