@@ -845,13 +845,16 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             elec_dto = data.get("electricityDTO") if isinstance(data, dict) else None
             energy_dto = data.get("energyDTO") if isinstance(data, dict) else None
             _LOGGER.debug(
-                "Cloud getEnergyLatest: electricity=(value=%r, unit=%r) "
-                "energy=(allEnergyProduce=%r, energyReProduce=%r, unit=%r) -> parsed=%s",
+                "Cloud getEnergyLatest: electricity=(value=%r, unit=%r, statisticalTime=%r) "
+                "energy=(allEnergyProduce=%r, energyReProduce=%r, unit=%r, statisticalTime=%r) "
+                "-> parsed=%s",
                 elec_dto.get("value") if isinstance(elec_dto, dict) else None,
                 elec_dto.get("unit") if isinstance(elec_dto, dict) else None,
+                elec_dto.get("statisticalTime") if isinstance(elec_dto, dict) else None,
                 energy_dto.get("allEnergyProduce") if isinstance(energy_dto, dict) else None,
                 energy_dto.get("energyReProduce") if isinstance(energy_dto, dict) else None,
                 energy_dto.get("unit") if isinstance(energy_dto, dict) else None,
+                energy_dto.get("statisticalTime") if isinstance(energy_dto, dict) else None,
                 reading,
             )
         if reading is not None:

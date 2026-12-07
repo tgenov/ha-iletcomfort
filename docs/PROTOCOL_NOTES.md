@@ -95,6 +95,18 @@
   2026-12-03 and 2026-12-04 (and the 2026-12-02 6-minute power dip) left `Heating Active` ON, IBH
   OFF, and emitted no new `0x04` push while the outdoor fan stopped and the compressor kept running,
   confirming neither `0x01` nor `0x04` carries a defrost flag on `171H120F`.
+  An on-site scheduled DHW disinfection trace on #129 (2026-12-07, v0.55.0, 10:12–14:35 CET) also
+  confirmed that when disinfection starts at 12:00 (with IBH + DHW active on the controller), **no
+  bit in `0x01`, `0x02`, `0x05`, or `0x07` changes** except `0x01` `body[22]` (`dhw_tank_temp`
+  climbing from 14 °C to 65 °C); `0x01` `body[1]` stays `0x01` throughout, and no event-driven `0x04`
+  arrived at 12:00 — HA only received `body[1]=0x14` (`0x04` DHW + `0x10` IBH, corpus case
+  `atw_hyundai_25byte_disinfection_0x04_issue129`) on the `13:00:11` top-of-hour `0x04` push (~1 h
+  lag), then `0x00` at `14:13:43` when disinfection ended. The same trace independently confirmed
+  `0x01` `body[23]=0x45` (69 = panel `E8`, water flow fault) on both MQTT push (`14:21:28`) and
+  poll (`14:22:28`), clearing to `0x00` at `14:26:30` / `14:26:40`, and showed all 250/250
+  `getEnergyLatest` responses returning literal `'0.00'` kW (`electricity.value`,
+  `allEnergyProduce`, `energyReProduce`) during heating, defrost, disinfection, and IBH — confirming
+  the zeros originate upstream in the cloud on this `171H120F` unit (which rejects `0x10`).
   `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
   `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
   `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
@@ -313,7 +325,9 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   in Galmet's 75-byte shape with non-zero group payloads that read like `hh,00,hh,00` time slots — the
   app's live water/outdoor values appear nowhere in it. `atw_sensors_are_placeholder` therefore matches
   the structure: `02,00`, then only `03,<c>,x,x,x,x` groups sharing one `c` (≥ 6 groups, at most a
-  single `00` between groups), plus the 38-byte active-schedule form (#128 Airwell Wellea M, #150
+  single `00` between groups), plus all-idle 38-byte `02,00` frames with mixed slot temperatures
+  (`#419`, corpus case `atw_mixed_idle_schedule_issue419`, confirmed on v0.55.0 with `0x10` rejected
+  `code=1214` and `0x05`/`0x07` supported), plus the 38-byte active-schedule form (#128 Airwell Wellea M, #150
   Sinclair MSH-100IB-3/9) with a 6-bit enable mask in `body[1]` and six `[03|05, temp, sh, sm, eh, em]`
   slots carrying valid `HH:MM` clock bytes and uniform `03,<c>` idle slots. The active-schedule
   form also comes as **75 bytes** (#120 NØRDIS, `02,05,…`): `02` then two blocks of
