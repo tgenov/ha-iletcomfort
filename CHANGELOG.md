@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.55.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.1...v0.55.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **compat:** import HA platform constants from top-level modules ([#138](https://github.com/tgenov/ha-iletcomfort/issues/138)) ([#460](https://github.com/tgenov/ha-iletcomfort/issues/460)) ([93fad5e](https://github.com/tgenov/ha-iletcomfort/commit/93fad5e68ab578af218cbe00e70f41356aac33ce))
+
 ## [0.55.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.0...v0.55.1) (2026-12-07)
 
 
