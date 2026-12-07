@@ -313,8 +313,18 @@ async def test_coordinator_logs_allowlisted_energy_latest_fields_at_debug(
     energy_client = MagicMock()
     energy_client.async_get_energy_latest = AsyncMock(return_value={
         "sn": "SECRET-SN-9999",
-        "electricityDTO": {"value": "0.00", "unit": "kW", "extra": "SECRET-EXTRA"},
-        "energyDTO": {"allEnergyProduce": "0.00", "energyReProduce": None, "unit": "kW"},
+        "electricityDTO": {
+            "value": "0.00",
+            "unit": "kW",
+            "statisticalTime": "2026-12-07 13:00:00",
+            "extra": "SECRET-EXTRA",
+        },
+        "energyDTO": {
+            "allEnergyProduce": "0.00",
+            "energyReProduce": None,
+            "unit": "kW",
+            "statisticalTime": None,
+        },
     })
 
     with (
@@ -336,5 +346,7 @@ async def test_coordinator_logs_allowlisted_energy_latest_fields_at_debug(
     assert "value='0.00'" in debug_lines[0]
     assert "allEnergyProduce='0.00'" in debug_lines[0]
     assert "unit='kW'" in debug_lines[0]
+    assert "statisticalTime='2026-12-07 13:00:00'" in debug_lines[0]
+    assert "statisticalTime=None" in debug_lines[0]
     assert "SECRET-SN-9999" not in debug_lines[0]
     assert "SECRET-EXTRA" not in debug_lines[0]

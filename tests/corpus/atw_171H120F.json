@@ -378,5 +378,73 @@
       "ibh_running": null,
       "atw_dhw_active": null
     }
+  },
+  {
+    "id": "atw_hyundai_25byte_disinfection_0x04_issue129",
+    "source_issue": "#129",
+    "hardware": "Hyundai HPSI-Split 12 kW (25-byte status + 38-byte 0x02 placeholder + 13:00:11 CET disinfection 0x04 push with DHW+IBH active, body[1]=0x14)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,01,75,90,03,03,2d,1e,32,30,41,23,19,05,37,19,19,05,3c,22,3c,14,35,00,00",
+      "0x02": "02,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00",
+      "0x04": "04,14,00,00,39,71,00,00,82,7f,00,2d,1e,32,30,ff,ff,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,f2,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,1e,00,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "set_temperature": 50,
+      "t5s_def": 45.0,
+      "box_bottom_temp": 53.0,
+      "error_code": 0,
+      "comp_running": null,
+      "ibh_running": true,
+      "atw_operation_flags": 20,
+      "atw_dhw_active": true,
+      "atw_tbh_running": false,
+      "total_kwh": 14705,
+      "total_thermal_kwh": 33407
+    },
+    "expected_sensors": {
+      "th_temp": 53.0,
+      "t4_temp": 0.0,
+      "odu_voltage": 242
+    }
+  },
+  {
+    "id": "atw_mixed_idle_schedule_issue419",
+    "source_issue": "#419",
+    "hardware": "171H120F ATW (25-byte status + 38-byte all-idle mixed-temp 0x02 schedule template + 0x05/0x07)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,0c,17,a0,03,03,1e,1e,32,30,37,19,19,05,37,19,19,05,3c,22,3c,14,32,00,00",
+      "0x02": "02,00,03,18,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00",
+      "0x05": "05,00,0c,00,0f,00,16,00,07,00",
+      "0x07": "07,00,08,00,13,00"
+    },
+    "expected_status": {
+      "mode": 0,
+      "mode_name": "Off",
+      "set_temperature": 50,
+      "t5s_def": 30.0,
+      "box_bottom_temp": 50.0,
+      "atw_silent_mode": false,
+      "atw_silent_level": 0,
+      "atw_eco_mode": false,
+      "atw_eco_timer": false,
+      "comp_running": null,
+      "error_code": 0
+    },
+    "expected_sensors": {
+      "th_temp": 50.0,
+      "t4_temp": null,
+      "twin_temp": null,
+      "twout_temp": null
+    }
   }
 ]
