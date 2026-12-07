@@ -58,7 +58,11 @@ def _hex_csv(csv: str) -> bytes:
 def _corpus_cases() -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
     for path in sorted(CORPUS_DIR.glob("*.json")):
-        cases.extend(json.loads(path.read_text(encoding="utf-8")))
+        cases.extend(
+            case
+            for case in json.loads(path.read_text(encoding="utf-8"))
+            if "frames" in case
+        )
     return cases
 
 

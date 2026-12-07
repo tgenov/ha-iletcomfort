@@ -8,7 +8,7 @@ Unknown models default to the **Standard** layout so they can never be corrupted
 
 | `sn8` | Controller / family | Examples | Read | Control |
 |---|---|---|---|---|
-| `171H120F` | [KJRH-120F (ATW)](#171h120f-kjrh-120f-air-to-water-units) | Rotenso Aquami, Hyundai HPSI-Split, Galmet, Kanion, Kaisai, Airwell, Nordis, Kosner, Inventor, Italtherm | Full (`0x01`/`0x10`/`0x0A`/`0x05`/`0x07` + optional `0x04` push) | Opt-in C3 control (Heat/Off, Zone 1/2, DHW, Fast DHW, curves, Silent, ECO) |
+| `171H120F` | [KJRH-120F (ATW)](#171h120f-kjrh-120f-air-to-water-units) | Rotenso Aquami, Hyundai HPSI-Split, Galmet, Kanion, Kaisai, Airwell, Nordis, Kosner, Inventor, Italtherm | Full (`0x01`/`0x10`/`0x0A`/`0x05`/`0x07` + optional `0x04` push) | Opt-in C3 control (Heat/Cool/Off, Zone 1/2, DHW, Fast DHW, curves, Silent, ECO) |
 | `17100003` | [KJRH-120L](#17100003-kjrh-120l-controller) | Solius Aerobox, Keramys | Status & sensors | Zone 1 power/target/mode/curve, DHW power/target/Fast DHW/TBH, Silent & level |
 | `17100007` | [KJRH-120L2](#17100007-kjrh-120l2-controller) | Kaisai KHC-12RY3-B | Page reads (`0x2010`/`0x2F10`/`0x2F12`) | Zone 1 power & target temperature (other settings app-only) |
 | `17186T3A` | [KJR-86T3](#17186t3a-kjr-86t3-dhw-controller) | Aquapura DHW variant | Table reads (`500`/`900`/`1000`) | DHW setpoint & Silent Mode (Level 1); power/mode app-only |
@@ -47,7 +47,7 @@ or `room_target` in room mode) matches the official app. Then:
 
 | Entity | What it does |
 |---|---|
-| **Heat Pump** (climate) | Zone-1 Heat/Off and water or room (0.5 °C) setpoint (limits come from the unit) |
+| **Heat Pump** (climate) | Zone-1 Heat/Cool/Off (Cool when the unit reports Cool capability) and water or room (0.5 °C) setpoint (limits come from the unit) |
 | **Zone 2** (climate) | Zone-2 Heat/Off and water setpoint (added automatically on dual-zone units) |
 | **Hot Water** (water heater) | DHW on/off and target temperature (when supported by the unit) |
 | **Fast DHW** (switch) | Fast DHW boost on/off (when supported by the unit) |
@@ -55,14 +55,10 @@ or `room_target` in room mode) matches the official app. Then:
 | **Silent Mode** (select / switch) | Off, Level 1, or Level 2 (Super Silent) via `select.*_silent_mode`, or on/off via `switch.*_silent_mode`; the unit's own schedules are kept |
 | **ECO Mode** (switch) | On/off (reads live `0x07` ECO state when supported); the unit's own schedules are kept |
 
-> **Note:** Do not use `switch.*_boost` on `171H120F` units — it uses the
-> legacy 62-byte ITS command format (use **Fast DHW** instead).
-
 Every command re-reads the current status first and changes only the requested
-field; commands are sent one at a time. Not supported: switching the operating
-mode, and cooling writes (a unit in Cool mode is shown as Cool, but Heat and
-setpoint changes are refused). Control requires the **HA is the primary client**
-operation mode.
+field; commands are sent one at a time. The legacy Boost switch is not created
+on `171H120F` units (use **Fast DHW** instead). Control requires the **HA is
+the primary client** operation mode.
 
 ### Push-only entities (`0x04`)
 
@@ -88,9 +84,9 @@ frame. A flag can change while the link is down, and an old "on" would be wrong.
   status frame (for example `69` = panel `E8`, water flow fault). In phone app
   mode the value changes only when a status frame arrives. Limit: when the unit
   is in **Auto** mode, the status frame does not match the decoded layout, and
-  the error code shows `0`. On KJRH-120L, KJR-86T3 and KJRH-120L2 controllers,
-  no fault field is known yet, so **Error Code** and **Error** show unknown
-  (#319).
+  the error code shows `0`. On `KJR-86T3` controllers, no fault field is known
+  yet, so **Error Code** and **Error** show unknown (#319). `KJRH-120L` (#401)
+  and `KJRH-120L2` (#402) decode their fault code fields.
 * **How old is a value?** The **Last Status Update** diagnostic sensor (all
   models) shows when the last status frame arrived (`source`: `poll` or `push`).
   In phone app mode a `171H120F` unit sends status frames only sporadically, so
@@ -170,10 +166,14 @@ pages (`0x2010`, `0x2F10`, `0x2F12`) instead (#272):
   verified against the returned page `0x2010` reply (#378). Switching between
   Heat and Cool run modes and all other settings remain refused — use the
   iLetComfort app for those.
-* **Sensors:** Water inlet and outlet, outdoor and condenser (T3) temperatures,
-  compressor frequency, run hours, high pressure, ODU current and voltage, total
-  electrical energy, and (disabled by default) water flow, DC bus voltage and
-  current, expansion valve opening, and total thermal energy.
+* **Sensors:** Water inlet and outlet, outdoor, condenser (T3), evaporator (T2),
+  discharge (Tp), and refrigerant (Tf) temperatures; compressor frequency, run
+  hours, high and low pressure, ODU current and voltage, error code, IBH running
+  status, total electrical energy, and (disabled by default) suction (Th) and
+  buffer tank temperatures, compressor target frequency, fan speed, heat pump
+  capacity, water flow, DC bus voltage and current, expansion valve opening, and
+  total thermal energy. Additional `0x2F10` fields (T1, T2b, pump outputs, and
+  component run hours) are recorded in diagnostics.
 * **Not created:** Boost, Silent Mode, Zone 2, and Hot Water entities.
 * **Phone app coexistence mode:** This controller sends no usable status push,
   so values reflect the setup read until HA restarts or the entry reloads. The

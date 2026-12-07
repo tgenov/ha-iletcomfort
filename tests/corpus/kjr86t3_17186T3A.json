@@ -1,0 +1,78 @@
+[
+  {
+    "id": "kjr86t3_dhw_on_55c_issue126",
+    "source_issue": "#126",
+    "hardware": "KJR-86T3 AQS Energie AQUAPURA DHW (On, DHW 55 C, tank 57.5 C, ambient 19.3 C, ODU serial zeroed)",
+    "sn8": "17186T3A",
+    "expected_profile": "kjr86t3",
+    "expected_variant": "kjr86t3",
+    "read_plan_replies": {
+      "status": [
+        "aa00c3000000000000030001f4ffff83ff00ffffff15ff0140022600ffff01ffff00ff000032ffffffffffffff0000",
+        "aa00c3000000000000030003e8ffff83ff00ffffff0fffff00000000ff01e0ffffffff00000000ffff00eaffffffff0000ffffffff00e400b100a700c1ffffffffffff7fff7fff7fffffffffffffff0000ffffffffffff003200647fff00000000cff4ffffffffffffffffffffffffffffffff0000028d0000028d00000000ffffffff00ffffff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000056380000000000000000000000000000ffff000000"
+      ],
+      "sensors": [
+        "aa00c3000000000000030003e8ffff83ff00ffffff0fffff00000000ff01e0ffffffff00000000ffff00eaffffffff0000ffffffff00e400b100a700c1ffffffffffff7fff7fff7fffffffffffffff0000ffffffffffff003200647fff00000000cff4ffffffffffffffffffffffffffffffff0000028d0000028d00000000ffffffff00ffffff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000056380000000000000000000000000000ffff000000",
+        "aa00c300000000000003000384ffff83ff00ffffff150000000000ff000001ff0000000000ffffff023f2f0000000000000000000000ffffffffffffffff00"
+      ]
+    },
+    "expected_status": {
+      "mode": 1,
+      "set_temperature": 55,
+      "t5s_def": 55.0,
+      "total_kwh": 532.36,
+      "error_code": null,
+      "mute_valid": false,
+      "comp_running": null,
+      "ibh_running": null,
+      "comp_frq": null
+    },
+    "expected_sensors": {
+      "th_temp": 57.5,
+      "t4_temp": 19.3,
+      "t3_temp": 16.7,
+      "tp_temp": 22.8,
+      "odu_voltage": 234,
+      "twin_temp": null,
+      "tf_temp": null,
+      "ctrl_flag": 0,
+      "mute_level": 0
+    }
+  },
+  {
+    "id": "kjr86t3_second_unit_v10_46c_issue130",
+    "source_issue": "#130",
+    "hardware": "KJR-86T3 second unit firmware V10 (DHW 46 C, ambient 14.1 C, total 210.49 kWh, ODU serial zeroed)",
+    "sn8": "17186T3A",
+    "expected_profile": "kjr86t3",
+    "expected_variant": "kjr86t3",
+    "read_plan_replies": {
+      "status": [
+        "aa00c3000000000000030001f4ffff83ff00ffffff15ff014001cc00ffff00ffff00ff000032ffffffffffffff0000",
+        "aa00c3000000000000030003e8ffff83ff00ffffff0fffff00000000ff01e0ffffffff00000000ffff00eeffffffff0000ffffffff01ae011d00ae008dffffffffffff7fff7fff7fffffffffffffff0000ffffffffffff003200647fff000000005239ffffffffffffffffffffffffffffffff000000ec000000e900000009ffffffff00ffffff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000056313000000000000000000000000000ffff000000"
+      ],
+      "sensors": [
+        "aa00c3000000000000030003e8ffff83ff00ffffff0fffff00000000ff01e0ffffffff00000000ffff00eeffffffff0000ffffffff01ae011d00ae008dffffffffffff7fff7fff7fffffffffffffff0000ffffffffffff003200647fff000000005239ffffffffffffffffffffffffffffffff000000ec000000e900000009ffffffff00ffffff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000056313000000000000000000000000000ffff000000",
+        "aa00c300000000000003000384ffff83ff00ffffff150000000000ff000001ff0000000000ffffff023f2f0000000000000000000000ffffffffffffffff00"
+      ]
+    },
+    "expected_status": {
+      "mode": 1,
+      "set_temperature": 46,
+      "t5s_def": 46.0,
+      "total_kwh": 210.49,
+      "error_code": null,
+      "mute_valid": false,
+      "comp_running": null,
+      "ibh_running": null
+    },
+    "expected_sensors": {
+      "t4_temp": 14.1,
+      "tp_temp": 43.0,
+      "t3_temp": 17.4,
+      "odu_voltage": 238,
+      "ctrl_flag": 0,
+      "mute_level": 0
+    }
+  }
+]

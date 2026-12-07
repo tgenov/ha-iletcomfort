@@ -55,6 +55,7 @@ CASES: list[dict[str, Any]] = [
     case
     for path in sorted(CORPUS_DIR.glob("*.json"))
     for case in json.loads(path.read_text())
+    if "frames" in case
 ]
 CASE_IDS = [case["id"] for case in CASES]
 

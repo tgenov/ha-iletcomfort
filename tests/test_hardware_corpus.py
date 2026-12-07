@@ -90,17 +90,27 @@ def _load_corpus() -> list[dict[str, Any]]:
 CORPUS_CASES = _load_corpus()
 
 
-@pytest.mark.parametrize("case", CORPUS_CASES, ids=[c["id"] for c in CORPUS_CASES])
-def test_hardware_corpus_decode_contract(case: dict[str, Any]) -> None:
-    """Every pinned hardware capture must decode identically to its contract."""
+def _decode_corpus_case(case: dict[str, Any]) -> tuple[Any, Any, dict[int, bytes]]:
+    """Decode status, sensors, and raw overlay frames for a corpus case.
+
+    Supports both classic subtype-body fixtures (``frames``) and multi-command
+    page/table dialects (``read_plan_replies``) executed through the adapter's
+    production ``plan_status_read`` / ``plan_sensors_read`` plans.
+    """
     sn8 = case["sn8"]
-    profile = resolve_profile(sn8)
-    assert profile.value == case["expected_profile"]
+    adapter = get_adapter(sn8)
+    if "read_plan_replies" in case:
+        replies = case["read_plan_replies"]
+        status = adapter.plan_status_read().decode(tuple(replies["status"]))
+        sensors = (
+            adapter.plan_sensors_read().decode(tuple(replies["sensors"]))
+            if "sensors" in replies
+            else None
+        )
+        return status, sensors, {}
 
     frames = case["frames"]
-    status = get_adapter(profile).decode_status(decode_its_status(_hex_csv(frames["0x01"])))
-    assert get_adapter(sn8).describe_variant(status) == case["expected_variant"]
-
+    status = adapter.decode_status(decode_its_status(_hex_csv(frames["0x01"])))
     sensors = None
     if "0x02" in frames:
         raw_0x02 = _hex_csv(frames["0x02"])
@@ -114,21 +124,38 @@ def test_hardware_corpus_decode_contract(case: dict[str, Any]) -> None:
     if "0x10" in frames:
         assert sensors is not None
 
+    raw_frames = {int(key, 16): _hex_csv(value) for key, value in frames.items()}
+    return status, sensors, raw_frames
+
+
+@pytest.mark.parametrize("case", CORPUS_CASES, ids=[c["id"] for c in CORPUS_CASES])
+def test_hardware_corpus_decode_contract(case: dict[str, Any]) -> None:
+    """Every pinned hardware capture must decode identically to its contract."""
+    sn8 = case["sn8"]
+    profile = resolve_profile(sn8)
+    assert profile.value == case["expected_profile"]
+
+    status, sensors, raw_frames = _decode_corpus_case(case)
+    assert get_adapter(sn8).describe_variant(status) == case["expected_variant"]
+
     # Run the production snapshot builder (poll + MQTT push share it, #225)
     # rather than a hand-written copy of the overlay chain. This covers
     # decoding in poll mode only, not the coordinator's probe gating (e.g.
     # 0x0A is only queried after 0x10 succeeds, but #139 pins 0x0a alone).
-    raw_frames = {int(key, 16): _hex_csv(value) for key, value in frames.items()}
     state = build_snapshot(get_adapter(sn8), status, sensors, raw_frames)
     assert state.profile is profile
     assert state.variant == case["expected_variant"]
     status = state.status
     sensors = state.sensors
 
-    # Corpus keys use the flat diagnostics names (kjrh120l_* / atw_*, #236).
+    # Corpus keys use the flat diagnostics names (kjrh120l_* / atw_*, #236)
+    # or dotted paths for nested sub-structs (e.g. kjrh120l2.zone1_power).
     flat_status = flatten_status(status)
     for field, expected in case.get("expected_status", {}).items():
-        assert flat_status[field] == expected, (
+        actual: Any = flat_status
+        for part in field.split("."):
+            actual = actual[part]
+        assert actual == expected, (
             f"{case['id']} ({case['source_issue']}): status.{field}"
         )
 
@@ -371,24 +398,21 @@ def test_boost_and_mute_exposure_contract(case: dict[str, Any]) -> None:
     """Boost and Silent Mode exposure contract across dialects (#192, #138).
 
     Deliberate changes:
-    - KJRH-120L (#192): no Boost/Silent write was ever captured, so neither is
-      exposed and their stale registry entries are removed.
-    - ATW (#138): Boost has no C3 write (``plan_atw_write`` unconditionally
-      refuses ``SetBoostCommand``), so Boost is not exposed and its stale
-      registry entry is removed; Silent Mode (``mute``) stays exposed.
+    - KJRH-120L (#192) & KJRH-120L2 (#272): no legacy Boost/Silent write exists,
+      so neither is exposed and stale registry entries are removed.
+    - ATW (#138) & KJR-86T3 (#126): no Boost write exists, so Boost is not
+      exposed; Silent Mode (``mute``) stays exposed.
     """
     sn8 = case["sn8"]
-    status = get_adapter(sn8).decode_status(
-        decode_its_status(bytearray(_hex_csv(case["frames"]["0x01"]))),
-    )
+    status, _sensors, _raw = _decode_corpus_case(case)
     state = build_snapshot(get_adapter(sn8), status, None, {})
     for latched in (False, True):
         for control in (False, True):
             caps = project_entity_capabilities(
                 sn8, state, ViewContext(c3_basic_control=control, kjrh120l_zone1_latched=latched)
             )
-            expect_boost = case["expected_profile"] not in ("kjrh120l", "atw")
-            expect_mute = case["expected_profile"] != "kjrh120l"
+            expect_boost = case["expected_profile"] in ("standard", "aquapura")
+            expect_mute = case["expected_profile"] not in ("kjrh120l", "kjrh120l2")
             assert caps.boost.exists is expect_boost
             assert caps.mute.exists is expect_mute
             assert caps.boost.possible is expect_boost

@@ -210,11 +210,12 @@ does not have `unit_class`. Do not state the minimum as a schema number.
 `energy_sync.py` connects the client, the parser and the planner to the
 recorder. The session rules are in AGENTS.md §3.
 
-- **Time rule.** `energy_sync.LABEL_TIME_RULE` is `None` (TODO #281). While it
-  is `None`, the options flow does not show "Import energy history", the
-  service refuses, and no sync runs. The request day is the local day in the
-  zone of the rule (`RequestWindow.local_day(day, rule.tz)`), and "today" is
-  today in that zone.
+- **Time rule.** `energy_sync.LABEL_TIME_RULE` is set to
+  `CANDIDATE_RULE_FIXED_UTC1` (`Etc/GMT-1`, fixed UTC+1; settled in #281 /
+  #296). If patched to `None` in tests, the options flow hides "Import energy
+  history", the service refuses, and no sync runs. The request day is the local
+  day in the zone of the rule (`RequestWindow.local_day(day, rule.tz)`), and
+  "today" is today in that zone.
 - **Backfill.** From the start date to `today − LOOKBACK_DAYS`, one day per
   request, oldest first. The lookback pass of the same run covers the last
   three days. `getAllInfoList` is not used: the hourly sums are equal to the
@@ -279,22 +280,21 @@ recorder. The session rules are in AGENTS.md §3.
 - **Unload.** `async_stop` cancels and waits for the sync tasks before it
   closes the client, and runs before the coordinator leaves `hass.data`.
 
-## Release checklist (#280)
+## Release status (#280 / #281 / #296)
 
-The energy history import is inert while `energy_sync.LABEL_TIME_RULE` is
-`None`. Everything else for the release is done: `hacs.json` states Home
-Assistant 2025.11.0.
+Enabled in v0.50.0 (#296) with `energy_sync.LABEL_TIME_RULE = CANDIDATE_RULE_FIXED_UTC1`
+(`Etc/GMT-1`, fixed UTC+1 all year) and `hacs.json` minimum Home Assistant
+**2025.11.0**.
 
-The vendor labels are the start of the hour in UTC+1 in winter (#281). It is
-not known if the vendor clock follows DST. The two candidates are module
-constants in `energy_sync.py`:
+The two candidates evaluated during #281 remain module constants in
+`energy_sync.py`:
 
 | Candidate | Rule | Summer label `12:00` |
 |---|---|---|
-| `CANDIDATE_RULE_FIXED_UTC1` | `TimeRule.local_start(ZoneInfo("Etc/GMT-1"))`, UTC+1 all year (POSIX sign: `Etc/GMT-1` is UTC+1) | 11:00 UTC |
+| `CANDIDATE_RULE_FIXED_UTC1` (active) | `TimeRule.local_start(ZoneInfo("Etc/GMT-1"))`, UTC+1 all year (POSIX sign: `Etc/GMT-1` is UTC+1) | 11:00 UTC |
 | `CANDIDATE_RULE_EUROPE_WARSAW` | `TimeRule.local_start(ZoneInfo("Europe/Warsaw"))`, CET/CEST | 10:00 UTC |
 
-Pre-#281 candidate behavior (now settled on `CANDIDATE_RULE_FIXED_UTC1`, pinned in `tests/test_energy_sync.py`):
+Candidate behavior on DST transition days (pinned in `tests/test_energy_sync.py`):
 
 - 2026-10-25, 24 labels `00:00`–`23:00` (the vendor response): FIXED gives
   24 consecutive hours. Europe/Warsaw gives 24 points with no issue, but the
@@ -303,27 +303,6 @@ Pre-#281 candidate behavior (now settled on `CANDIDATE_RULE_FIXED_UTC1`, pinned 
   `NONEXISTENT_LOCAL_TIME` issue (23 points).
 - 2026-03-29, 23 labels (no `02:00`): Europe/Warsaw is clean. FIXED gives 23
   points with no issue, but the hour 01:00 UTC has no point.
-
-Steps:
-
-1. Get a `--day 2026-03-29` run from a unit with history before April (#281).
-   - 23 labels: choose `CANDIDATE_RULE_EUROPE_WARSAW`.
-   - 24 labels: choose `CANDIDATE_RULE_FIXED_UTC1` only if the `02:00` hour has
-     real energy (non-zero and close to the hours next to it) from a unit that
-     ran that night. A vendor clock with DST can fill the missing spring hour
-     with a zero. The app's hourly chart for that day shows the `02:00` bar.
-   - Otherwise the run is inconclusive. Get another unit or another check.
-2. Set `LABEL_TIME_RULE` to that candidate and remove the TODO.
-3. Update the tests that assert `LABEL_TIME_RULE is None`:
-   - `test_the_time_rule_has_no_default` in `tests/test_energy_sync.py`;
-   - `tests/test_energy_sync_integration.py` (around line 82);
-   - `tests/test_energy_history_sensors.py` (around line 147, and the
-     docstrings at lines 6 and 146).
-
-   `test_no_time_rule_means_no_sync` in `tests/test_energy_sync.py` patches
-   `None` itself and can stay.
-4. Merge the docs PR #292 after you remove its two
-   `<!-- REMOVE when LABEL_TIME_RULE is set (#281) -->` notes.
 
 Notes:
 
