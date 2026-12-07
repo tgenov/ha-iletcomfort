@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.55.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.0...v0.55.1) (2026-12-07)
+
+
+### Miscellaneous Chores
+
+* trigger release 0.55.1 ([#457](https://github.com/tgenov/ha-iletcomfort/issues/457)) ([79cfb10](https://github.com/tgenov/ha-iletcomfort/commit/79cfb10088b959a62153331d0e0d54ff441e3348))
+
 ## [0.55.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.54.0...v0.55.0) (2026-12-07)
 
 
