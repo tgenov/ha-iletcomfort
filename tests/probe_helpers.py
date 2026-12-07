@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from unittest.mock import AsyncMock
 
 from custom_components.iletcomfort.protocols import OptionalProbe
 
@@ -14,12 +15,12 @@ def bind_optional_probes(
     *,
     default: bytes | BaseException = b"",
 ) -> None:
-    """Configure ``client.query_optional_probe`` to dispatch by ``spec.subtype``."""
+    """Configure ``client.async_query_optional_probe`` to dispatch by ``spec.subtype``."""
 
-    def _query(_appliance_code: str, spec: OptionalProbe) -> bytes:
+    async def _query(_appliance_code: str, spec: OptionalProbe) -> bytes:
         outcome = replies.get(spec.subtype, default)
         if isinstance(outcome, BaseException):
             raise outcome
         return outcome
 
-    client.query_optional_probe.side_effect = _query
+    client.async_query_optional_probe = AsyncMock(side_effect=_query)

@@ -170,10 +170,12 @@ def _atw_coordinator(hass: HomeAssistant) -> tuple[ILetComfortCoordinator, Magic
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
     client = cls.return_value
-    client.query_status.return_value = decode_atw_status(AIRWELL_0X01)
-    client.query_sensors.return_value = get_adapter(ModelProfile.ATW).decode_sensors(
-        decode_its_sensors(AIRWELL_0X02),
-        client.query_status.return_value,
+    client.async_query_status = AsyncMock(return_value=decode_atw_status(AIRWELL_0X01))
+    client.async_query_sensors = AsyncMock(
+        return_value=get_adapter(ModelProfile.ATW).decode_sensors(
+            decode_its_sensors(AIRWELL_0X02),
+            client.async_query_status.return_value,
+        )
     )
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
     return coord, client

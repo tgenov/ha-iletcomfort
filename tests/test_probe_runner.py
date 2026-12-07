@@ -33,13 +33,13 @@ def _frame(subtype: str) -> bytes:
 
 
 class _Client:
-    """Fake client: ``query_optional_probe`` returns or raises per capability."""
+    """Fake client: ``async_query_optional_probe`` returns or raises per capability."""
 
     def __init__(self, replies: dict[str, Any]) -> None:
         self.replies = replies
         self.calls: list[str] = []
 
-    def query_optional_probe(self, _code: str, spec: Any) -> bytes:
+    async def async_query_optional_probe(self, _code: str, spec: Any) -> bytes:
         self.calls.append(spec.capability)
         reply = self.replies[spec.capability]
         if isinstance(reply, BaseException):
@@ -47,13 +47,9 @@ class _Client:
         return reply  # type: ignore[no-any-return]
 
 
-async def _inline(func: Any, *args: Any) -> Any:
-    return func(*args)
-
-
 def _runner() -> tuple[OptionalProbeRunner, DeviceCapabilities]:
     capabilities = DeviceCapabilities()
-    return OptionalProbeRunner(capabilities, run_blocking=_inline), capabilities
+    return OptionalProbeRunner(capabilities), capabilities
 
 
 def _status() -> ITSStatus:

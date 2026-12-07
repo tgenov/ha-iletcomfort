@@ -84,8 +84,8 @@ def mock_dollin_client() -> Iterator[MagicMock]:
         client = cls.return_value
         client.load_token.return_value = True
         client.access_token = "token-1"
-        client.query_sensors.return_value = ITSSensors()
-        client.query_status.return_value = ITSStatus()
+        client.async_query_sensors = AsyncMock(return_value=ITSSensors())
+        client.async_query_status = AsyncMock(return_value=ITSStatus())
         client.list_appliances.return_value = [
             {"applianceCode": APPLIANCE_CODE, "sn": SERIAL, "sn8": "UNKNOWN8"}
         ]

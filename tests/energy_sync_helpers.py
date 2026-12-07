@@ -151,6 +151,12 @@ class FakeEnergyClient:
         if token in self.rejected_tokens:
             raise EnergyAuthError("Energy service rejected the access token (code=14005)", code=14005)
 
+    async def async_get_start_date(self, sn: str) -> Any:
+        return self.get_start_date(sn)
+
+    async def async_get_hour_info_list(self, sn: str, day: date) -> Any:
+        return self.get_hour_info_list(sn, day)
+
     def get_start_date(self, sn: str) -> Any:
         assert sn == SERIAL
         self._check("start", None)

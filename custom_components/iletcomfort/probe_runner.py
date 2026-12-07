@@ -13,14 +13,14 @@ rest, so the coordinator never names a dialect subtype:
   reusable subtype that this poll did not ask for;
 - the subtypes asked for in the current poll, for the probe outcomes.
 
-No Home Assistant import: blocking client calls run through ``run_blocking``
-(``hass.async_add_executor_job`` in the coordinator).
+No Home Assistant import: client calls run asynchronously over the injected
+``aiohttp`` client.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,8 +29,6 @@ from .capabilities import DeviceCapabilities, ProbeState
 from .protocols import OptionalProbe, ProbeOutcome, ProtocolAdapter
 
 _LOGGER = logging.getLogger(__name__)
-
-RunBlocking = Callable[..., Awaitable[Any]]
 
 
 @dataclass(frozen=True)
@@ -53,11 +51,8 @@ class ProbeRound:
 class OptionalProbeRunner:
     """Session probe state and the last valid reply of each optional subtype."""
 
-    def __init__(
-        self, capabilities: DeviceCapabilities, *, run_blocking: RunBlocking
-    ) -> None:
+    def __init__(self, capabilities: DeviceCapabilities) -> None:
         self._capabilities = capabilities
-        self._run_blocking = run_blocking
         # Last valid optional subtype bodies, retained as transient-error
         # fallback so a single cloud blip never drops telemetry to unknown or
         # resets TOTAL_INCREASING energy (#118).
@@ -152,12 +147,7 @@ class OptionalProbeRunner:
         if not probe.should_probe:
             return None
         try:
-            if getattr(client, "uses_async_transport", False) is True:
-                body = await client.async_query_optional_probe(appliance_code, spec)
-            else:
-                body = await self._run_blocking(
-                    client.query_optional_probe, appliance_code, spec
-                )
+            body = await client.async_query_optional_probe(appliance_code, spec)
         except AuthError:
             raise
         except ApiError as err:

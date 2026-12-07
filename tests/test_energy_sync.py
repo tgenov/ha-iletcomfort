@@ -830,11 +830,9 @@ async def test_turning_the_option_off_clears_the_backfill_progress(hass: HomeAss
 
 
 async def test_a_login_that_times_out_is_tried_one_time_only(hass: HomeAssistant) -> None:
-    """14005, then the re-auth login raises a Timeout: no retry logs in again."""
-    import requests
-
+    """14005, then the re-auth login raises a TimeoutError: no retry logs in again."""
     h = _harness(hass, rejected_tokens={"token-1"})
-    h.host.client.login_error = requests.Timeout("login timed out")
+    h.host.client.login_error = TimeoutError("login timed out")
 
     await h.sync.async_run(initial=True)
 

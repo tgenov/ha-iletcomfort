@@ -234,11 +234,11 @@ async def test_coordinator_stores_only_the_masked_0x10_frame(
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
     client = cls.return_value
-    client.query_status.return_value = decode_atw_status(
-        NORDIS_ATW_STATUS_FRAMES["issue132"]
+    client.async_query_status = AsyncMock(
+        return_value=decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     )
-    client.query_sensors.return_value = decode_its_sensors(
-        ATW_PLACEHOLDER_SENSORS_BODY
+    client.async_query_sensors = AsyncMock(
+        return_value=decode_its_sensors(ATW_PLACEHOLDER_SENSORS_BODY)
     )
     bind_optional_probes(
         client,

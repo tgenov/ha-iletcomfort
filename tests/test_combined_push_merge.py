@@ -400,8 +400,8 @@ async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
         )
         client = cls.return_value
         client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
-        client.query_status.return_value = on
-        client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
+        client.async_query_status = AsyncMock(return_value=on)
+        client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_HYUNDAI_0x02))
         bind_optional_probes(client, {})
 
         async def _push_during_gap(_seconds: float) -> None:
@@ -598,8 +598,8 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
         coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
         client = cls.return_value
         client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
-        client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
-        client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
+        client.async_query_status = AsyncMock(return_value=_status(_frame(NORDIS, "0x01")))
+        client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_frame(NORDIS, "0x02")))
         bind_optional_probes(
             client,
             {0x10: _frame(NORDIS, "0x10"), 0x0A: _frame(NORDIS, "0x0a")},
@@ -617,7 +617,7 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
                     total_kwh=NORDIS_0x10_TOTAL_KWH - 50, thermal_kwh=1, flags=0, outdoor=2
                 )
             )
-            client.query_sensors.return_value = ITSSensors(
+            client.async_query_sensors.return_value = ITSSensors(
                 raw_body=telemetry_0x02, twin_temp=30.0
             )
             client.query_optional_probe.reset_mock()
@@ -661,8 +661,8 @@ def _make_coordinator(hass: HomeAssistant, mode: str, uid: str, *, push: bool = 
     coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
     client = cls.return_value
     client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
-    client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
-    client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
+    client.async_query_status = AsyncMock(return_value=_status(_frame(NORDIS, "0x01")))
+    client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_frame(NORDIS, "0x02")))
     bind_optional_probes(
         client,
         {0x10: _frame(NORDIS, "0x10"), 0x0A: _frame(NORDIS, "0x0a")},
@@ -702,7 +702,9 @@ async def test_phone_app_poll_never_reuses_a_stale_0x10_frame(hass: HomeAssistan
     coordinator, client = _make_coordinator(hass, OPERATION_MODE_PHONE_APP, "pa-reuse")
     first = await _refresh(coordinator)
     assert 0x10 in first.raw_frames
-    client.query_sensors.return_value = ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
+    client.async_query_sensors = AsyncMock(
+        return_value=ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
+    )
     second = await _refresh(coordinator)
 
     assert 0x10 not in second.raw_frames
@@ -1208,7 +1210,9 @@ async def test_plain_ha_primary_keeps_the_0x10_counters_on_a_skipped_probe(
         hass, OPERATION_MODE_HA_PRIMARY, "plain-reuse", push=False
     )
     first = await _refresh(coordinator)
-    client.query_sensors.return_value = ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
+    client.async_query_sensors = AsyncMock(
+        return_value=ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
+    )
     client.query_optional_probe.reset_mock()
     second = await _refresh(coordinator)
 
@@ -1248,8 +1252,8 @@ async def test_plain_ha_primary_never_latches_or_stores_a_source(
     coordinator.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
     client = cls.return_value
     client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
-    client.query_status.return_value = _status(_frame(NORDIS, "0x01"))
-    client.query_sensors.return_value = ITSSensors(raw_body=_frame(NORDIS, "0x02"))
+    client.async_query_status = AsyncMock(return_value=_status(_frame(NORDIS, "0x01")))
+    client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_frame(NORDIS, "0x02")))
     bind_optional_probes(
         client,
         {0x10: _frame(NORDIS, "0x10"), 0x0A: _frame(NORDIS, "0x0a")},
@@ -1364,8 +1368,8 @@ async def test_coordinator_poll_wins_over_a_push_from_before_the_poll(
 ) -> None:
     """A push between polls is older than the next poll's start: the poll wins."""
     coordinator, client = _make_coordinator(hass, OPERATION_MODE_HA_PRIMARY, "before-poll")
-    client.query_status.return_value = _status(_frame(HYUNDAI, "0x01"))
-    client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
+    client.async_query_status = AsyncMock(return_value=_status(_frame(HYUNDAI, "0x01")))
+    client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_HYUNDAI_0x02))
     await _refresh(coordinator)
     push_status(coordinator, ITSStatus(raw_body=_zone1_off(_frame(HYUNDAI, "0x01"))))
     assert coordinator.data.status.mode_name == "Off"

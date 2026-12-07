@@ -213,11 +213,11 @@ def _atw_coordinator(hass: HomeAssistant) -> tuple[ILetComfortCoordinator, Magic
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"applianceCode": "APPL1", "sn8": ATW_SN8}
     client = cls.return_value
-    client.query_status.return_value = decode_atw_status(
-        NORDIS_ATW_STATUS_FRAMES["issue132"]
+    client.async_query_status = AsyncMock(
+        return_value=decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     )
-    client.query_sensors.return_value = decode_its_sensors(
-        ATW_PLACEHOLDER_SENSORS_BODY
+    client.async_query_sensors = AsyncMock(
+        return_value=decode_its_sensors(ATW_PLACEHOLDER_SENSORS_BODY)
     )
     return coord, client
 
@@ -384,7 +384,7 @@ async def test_coordinator_sensors_cache_fallback_preserves_0x02_and_keeps_0x10_
 
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         coord.data = await coord._poll()
-        client.query_sensors.side_effect = ApiError("transient sensors timeout")
+        client.async_query_sensors.side_effect = ApiError("transient sensors timeout")
         data2 = await coord._poll()
 
     assert data2.raw_frames[0x02].startswith(b"\x02\x00\x03\x1e")
@@ -393,7 +393,7 @@ async def test_coordinator_sensors_cache_fallback_preserves_0x02_and_keeps_0x10_
     assert (
         sum(
             1
-            for call in client.query_optional_probe.call_args_list
+            for call in client.async_query_optional_probe.call_args_list
             if call.args[1].subtype == 0x10
         )
         == 2
@@ -464,7 +464,7 @@ async def test_coordinator_transient_0x10_failure_uses_cached_body_without_zero_
         ),
     }
 
-    def _probe(_appliance_code: str, spec: OptionalProbe) -> bytes:
+    async def _probe(_appliance_code: str, spec: OptionalProbe) -> bytes:
         seq = outcomes.get(spec.subtype)
         if seq is None:
             return b""
@@ -473,7 +473,7 @@ async def test_coordinator_transient_0x10_failure_uses_cached_body_without_zero_
             raise outcome
         return outcome
 
-    client.query_optional_probe.side_effect = _probe
+    client.async_query_optional_probe = AsyncMock(side_effect=_probe)
 
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         data1 = await coord._poll()

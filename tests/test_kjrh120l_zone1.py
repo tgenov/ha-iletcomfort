@@ -326,7 +326,7 @@ def mock_client():
     ):
         client = cls.return_value
         client.load_token.return_value = True
-        client.query_sensors.return_value = ITSSensors()
+        client.async_query_sensors = AsyncMock(return_value=ITSSensors())
         yield client
 
 
@@ -351,7 +351,7 @@ async def _setup(
     )
     entry.add_to_hass(hass)
     client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": sn8}]
-    client.query_status.return_value = _status_for(sn8, body)
+    client.async_query_status = AsyncMock(return_value=_status_for(sn8, body))
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry
@@ -424,7 +424,7 @@ async def test_non_kjrh_unit_gets_no_zone1_entities_even_with_flag(
     await hass.data[DOMAIN][entry.entry_id].async_refresh()
     await hass.async_block_till_done()
     assert not any(_entity_ids(hass).values())
-    mock_client.send_hex_command.assert_not_called()
+    mock_client.async_send_hex_command.assert_not_called()
 
 
 async def test_never_dual_kjrh_unit_gets_no_zone1_entities(
@@ -467,7 +467,7 @@ async def test_zone_switched_off_after_setup_keeps_entities_available(
     hass: HomeAssistant, mock_client
 ):
     entry = await _setup(hass, mock_client, KJRH120L_SN8, KJRH120L_SNAPSHOT_A)
-    mock_client.query_status.return_value = _status_for(
+    mock_client.async_query_status.return_value = _status_for(
         KJRH120L_SN8, KJRH120L_SNAPSHOT_B
     )
 
@@ -507,7 +507,7 @@ async def test_late_capability_adds_entities_without_reload(
     coordinator = hass.data[DOMAIN][entry.entry_id]
     assert not any(_entity_ids(hass).values())
 
-    mock_client.query_status.return_value = _status_for(
+    mock_client.async_query_status.return_value = _status_for(
         KJRH120L_SN8, KJRH120L_SNAPSHOT_A
     )
     await coordinator.async_refresh()

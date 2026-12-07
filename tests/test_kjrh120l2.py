@@ -666,8 +666,12 @@ async def test_setup_exposes_read_only_page_entities(hass) -> None:
         client.list_appliances.return_value = [
             {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8}
         ]
-        client.query_status.return_value = decode_kjrh120l2_status(CONFIG, ENERGY)
-        client.query_sensors.return_value = decode_kjrh120l2_sensors(TELEMETRY)
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l2_status(CONFIG, ENERGY)
+        )
+        client.async_query_sensors = AsyncMock(
+            return_value=decode_kjrh120l2_sensors(TELEMETRY)
+        )
         entry = MockConfigEntry(
             domain=DOMAIN,
             unique_id="user@example.com:APPL1",
@@ -696,7 +700,7 @@ async def test_setup_exposes_read_only_page_entities(hass) -> None:
         coordinator = hass.data[DOMAIN][entry.entry_id]
         assert coordinator.data.compressor_frequency == 47
         assert coordinator.data.raw_frames == {0x01: CONFIG}
-        client.send_hex_command.assert_not_called()
+        client.async_send_hex_command.assert_not_called()
 
         diagnostics = await async_get_config_entry_diagnostics(hass, entry)
         payload = json.loads(json.dumps(diagnostics))
@@ -730,10 +734,14 @@ async def test_climate_service_sends_validated_target_write(hass) -> None:
         client.list_appliances.return_value = [
             {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8}
         ]
-        client.query_status.return_value = decode_kjrh120l2_status(CONFIG, ENERGY)
-        client.query_sensors.return_value = decode_kjrh120l2_sensors(TELEMETRY)
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l2_status(CONFIG, ENERGY)
+        )
+        client.async_query_sensors = AsyncMock(
+            return_value=decode_kjrh120l2_sensors(TELEMETRY)
+        )
         client.query_hex_command.return_value = PAGE_2010_HEATING
-        client.send_hex_command.return_value = WRITE_REPLY_TARGET_63
+        client.async_send_hex_command = AsyncMock(return_value=WRITE_REPLY_TARGET_63)
         entry = MockConfigEntry(
             domain=DOMAIN,
             unique_id="user@example.com:APPL1",
@@ -757,7 +765,7 @@ async def test_climate_service_sends_validated_target_write(hass) -> None:
             {"entity_id": climate_id, "temperature": 63},
             blocking=True,
         )
-        sent = [call.args for call in client.send_hex_command.call_args_list]
+        sent = [call.args for call in client.async_send_hex_command.call_args_list]
         assert sent == [
             ("APPL1", build_kjrh120l2_page_query(KJRH120L2_PAGE_CONFIG)),
             ("APPL1", WRITE_ZONE1_TARGET_63_HEX),

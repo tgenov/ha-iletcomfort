@@ -47,7 +47,6 @@ import asyncio
 import functools
 import logging
 import re
-import threading
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
@@ -56,7 +55,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Final, Protocol, TypeVar, cast
 from zoneinfo import ZoneInfo
 
-import requests
+import aiohttp
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
@@ -280,14 +279,14 @@ class SyncHost(Protocol):
 
 
 class EnergyClient(Protocol):
-    """The calls of ``EnergyCloudClient`` that the sync uses (blocking)."""
+    """The async calls of ``EnergyCloudClient`` that the sync uses."""
 
     @property
     def active_host(self) -> str | None: ...
 
-    def get_start_date(self, sn: str) -> Any: ...
+    async def async_get_start_date(self, sn: str) -> Any: ...
 
-    def get_hour_info_list(self, sn: str, day: date) -> Any: ...
+    async def async_get_hour_info_list(self, sn: str, day: date) -> Any: ...
 
     def close(self) -> None: ...
 
@@ -361,7 +360,8 @@ def _recorder_loaded(hass: HomeAssistant) -> bool:
 _PASS_ERRORS: Final = (
     EnergyCloudError,
     ApiError,
-    requests.RequestException,
+    aiohttp.ClientError,
+    TimeoutError,
     ValueError,
     HomeAssistantError,
 )
@@ -425,7 +425,7 @@ def _classify(err: Exception) -> tuple[str, int | None]:
         return "api", code
     if isinstance(err, EnergyResponseError):
         return "response", None
-    if isinstance(err, EnergyTransportError | requests.RequestException):
+    if isinstance(err, EnergyTransportError | aiohttp.ClientError | TimeoutError):
         return "transport", None
     if isinstance(err, AuthError):  # the re-auth login of the coordinator failed
         return "auth", None
@@ -476,9 +476,6 @@ class EnergyHistorySync:
         self._run_lock = asyncio.Lock()
         self._request_lock = asyncio.Lock()
         self._last_request_at: float | None = None
-        # Held by the blocking client calls and by close(), so close() waits
-        # for a request that is still running in the executor.
-        self._client_lock = threading.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
         self._stopping = False
         self._reauth_available = True
@@ -605,15 +602,7 @@ class EnergyHistorySync:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        await self.hass.async_add_executor_job(self._close_client)
-
-    def _close_client(self) -> None:
-        with self._client_lock:
-            self._client.close()
-
-    def _call_client(self, func: Callable[..., T], *args: Any) -> T:
-        with self._client_lock:
-            return func(*args)
+        self._client.close()
 
     def _spawn(self, coro: Coroutine[Any, Any, None], name: str) -> None:
         if self._stopping:
@@ -819,7 +808,7 @@ class EnergyHistorySync:
 
     async def _async_start_day(self, serial: str) -> date | None:
         if not self._start_checked:
-            data = await self._async_request(self._client.get_start_date, serial)
+            data = await self._async_request(self._client.async_get_start_date, serial)
             self._start_day = parse_start_date(data)
             self._start_checked = True
             if self._start_day is None:
@@ -834,7 +823,9 @@ class EnergyHistorySync:
             self._set_reason(self._start_reason)
         return self._start_day
 
-    async def _async_request(self, func: Callable[..., T], *args: Any) -> T:
+    async def _async_request(
+        self, func: Callable[..., Awaitable[T]], *args: Any
+    ) -> T:
         """Send one energy request, with bounded retries (#278 note 5)."""
         attempt = 0
         while True:
@@ -852,8 +843,10 @@ class EnergyHistorySync:
                 )
                 await self._sleep(delay)
 
-    async def _async_request_once(self, func: Callable[..., T], *args: Any) -> T:
-        """Send one energy request: rate limit, lock, executor and the session rules."""
+    async def _async_request_once(
+        self, func: Callable[..., Awaitable[T]], *args: Any
+    ) -> T:
+        """Send one energy request: rate limit, lock, and the session rules."""
         async with self._request_lock:
             # Rate limit: at least ``request_delay`` between two requests of
             # this entry, also across runs and service calls.
@@ -863,16 +856,10 @@ class EnergyHistorySync:
                     await self._sleep(wait)
             self._last_request_at = time.monotonic()
             self.status.requests += 1
-            use_async = getattr(self._client, "uses_async_transport", False) is True
-            async_method: Callable[..., Awaitable[T]] | None = (
-                getattr(self._client, f"async_{func.__name__}", None)
-                if use_async
-                else None
-            )
+
             def _mark_reauth_used() -> None:
                 self._reauth_available = False
 
-            call = functools.partial(self._call_client, func, *args)
             try:
                 if (
                     self._host.session.policy.allows_background_polling
@@ -880,23 +867,14 @@ class EnergyHistorySync:
                 ):
                     # HA primary: the coordinator's single-flight re-auth on
                     # 14005/12001. A 500 is an EnergyApiError and never logs in.
-                    if async_method is not None:
-                        return await self._host.session.async_run_authenticated_coro(
-                            functools.partial(async_method, *args),
-                            reason="energy history",
-                            on_reauth_attempt=_mark_reauth_used,
-                        )
-                    return await self._host.session.async_run_authenticated(
-                        call,
+                    return await self._host.session.async_run_authenticated_coro(
+                        functools.partial(func, *args),
                         reason="energy history",
                         on_reauth_attempt=_mark_reauth_used,
                     )
                 # Phone app mode (never log in, #278 note 1), or the one
                 # re-auth of this pass is used: an auth error ends the pass.
-                if async_method is not None:
-                    return await async_method(*args)
-                result: T = await self.hass.async_add_executor_job(call)
-                return result
+                return await func(*args)
             except (EnergySignatureError, EnergyRegionError) as err:
                 raise self._permanent(err) from None
 
@@ -910,7 +888,7 @@ class EnergyHistorySync:
         results: list[ParseResult] = []
         windows: list[RequestWindow] = []
         for day in days:
-            data = await self._async_request(self._client.get_hour_info_list, serial, day)
+            data = await self._async_request(self._client.async_get_hour_info_list, serial, day)
             window = RequestWindow.local_day(day, rule.tz)
             result = parse_hourly(data, window, rule)
             self.status.parse_issues.update(kind.value for kind in result.counts().elements())
@@ -1078,7 +1056,13 @@ async def _async_handle_import(call: ServiceCall) -> None:
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="start_date_failed",
         ) from err
-    except (EnergyCloudError, AuthError, ApiError, requests.RequestException) as err:
+    except (
+        EnergyCloudError,
+        AuthError,
+        ApiError,
+        aiohttp.ClientError,
+        TimeoutError,
+    ) as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="start_date_failed",
         ) from err

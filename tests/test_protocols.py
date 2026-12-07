@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import requests
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -122,7 +121,7 @@ async def test_async_execute_command_reauths_once_and_refreshes(
 
     calls = 0
 
-    def flaky() -> str:
+    async def flaky() -> str:
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -141,7 +140,7 @@ async def test_async_execute_command_reauths_once_and_refreshes(
     [
         ApiError("code=1214"),
         ValueError("out of range"),
-        requests.ConnectionError("timeout"),
+        TimeoutError("timeout"),
     ],
 )
 async def test_async_execute_command_translates_errors_without_refresh(
@@ -150,7 +149,7 @@ async def test_async_execute_command_translates_errors_without_refresh(
     coord = _coordinator(hass)
     coord.async_request_refresh = AsyncMock()  # type: ignore[method-assign]
 
-    def failing() -> None:
+    async def failing() -> None:
         raise exc
 
     with pytest.raises(HomeAssistantError, match="Heat pump command failed"):
@@ -165,7 +164,7 @@ async def test_async_execute_command_propagates_reauth_failure(
     coord._async_login = AsyncMock(side_effect=AuthError("bad creds"))  # type: ignore[method-assign]
     coord.async_request_refresh = AsyncMock()  # type: ignore[method-assign]
 
-    def failing() -> None:
+    async def failing() -> None:
         raise AuthError("expired")
 
     with pytest.raises(HomeAssistantError, match="Heat pump command failed"):

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+from unittest.mock import AsyncMock
 
 import pytest
 
+from custom_components.iletcomfort.api import ITSSensors
 from custom_components.iletcomfort.protocols import appliance_sn8, sn8_from_serial
 from tests.test_entity_capabilities import (  # noqa: F401 - fixture
     ROTENSO,
@@ -108,7 +110,10 @@ async def test_setup_with_empty_cloud_sn8_selects_dialect_from_serial(
         ]
         from tests.test_entity_capabilities import _status_for
 
-        mock_client.query_status.return_value = _status_for("171H120F", ROTENSO)
+        mock_client.async_query_status = AsyncMock(
+            return_value=_status_for("171H120F", ROTENSO)
+        )
+        mock_client.async_query_sensors = AsyncMock(return_value=ITSSensors())
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         coordinator = hass.data["iletcomfort"][entry.entry_id]

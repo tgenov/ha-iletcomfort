@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from cryptography import x509
@@ -288,7 +288,7 @@ def test_build_tls_context_loads_the_client_certificate(tmp_path):
 
 async def test_push_client_connects_with_the_built_tls_context(hass, fake_paho):
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
         on_status=lambda status: None, on_connected_change=lambda up: None,
@@ -307,7 +307,7 @@ async def test_push_client_connects_with_the_built_tls_context(hass, fake_paho):
 async def test_push_client_subscribes_to_own_topics_on_connect(hass, fake_paho):
     statuses, conn = [], []
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
 
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
@@ -325,7 +325,7 @@ async def test_push_client_subscribes_to_own_topics_on_connect(hass, fake_paho):
 async def test_push_client_delivers_decoded_status(hass, fake_paho):
     statuses = []
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
 
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
@@ -347,7 +347,7 @@ async def test_push_client_debug_logs_unhandled_scoped_command_frame(
     import logging
 
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass,
         api,
@@ -388,7 +388,7 @@ async def test_push_client_masks_the_atw_0x10_serial_in_debug_log(
     )
 
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass,
         api,
@@ -424,7 +424,7 @@ async def test_push_client_masks_the_kjr86t3_serial_in_debug_log(
     from tests.test_kjr86t3 import FAKE_SERIAL, ISSUE130_TABLE_1000
 
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass,
         api,
@@ -474,7 +474,7 @@ async def test_push_client_debug_logs_handled_frames_with_retain_flag(
     import logging
 
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass,
         api,
@@ -518,7 +518,7 @@ async def test_push_frame_log_normalises_paho16_int_retain_and_comma_hex(
     import logging
 
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass,
         api,
@@ -551,7 +551,7 @@ async def test_push_frame_log_does_not_invent_a_retain_flag(hass, fake_paho, cap
     import logging
 
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass,
         api,
@@ -572,7 +572,7 @@ async def test_push_frame_log_does_not_invent_a_retain_flag(hass, fake_paho, cap
 async def test_push_client_reports_disconnect(hass, fake_paho):
     conn = []
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
 
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
@@ -589,7 +589,7 @@ async def test_push_client_reports_disconnect(hass, fake_paho):
 
 async def test_push_client_stop_is_clean(hass, fake_paho):
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
         on_status=lambda *_: None, on_connected_change=lambda *_: None,
@@ -605,7 +605,7 @@ async def test_push_client_removes_cert_files_on_stop(hass, fake_paho):
     import os
 
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
         on_status=lambda *_: None, on_connected_change=lambda *_: None,
@@ -621,7 +621,7 @@ async def test_push_client_removes_cert_files_on_stop(hass, fake_paho):
 async def test_push_client_never_logs_key_material(hass, fake_paho, caplog):
     import logging
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
         on_status=lambda *_: None, on_connected_change=lambda *_: None,
@@ -647,7 +647,7 @@ async def test_push_client_schedules_renewal_from_certificate_expiry(
         lambda _: datetime.now(UTC) + timedelta(days=30),
     )
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
         on_status=lambda *_: None, on_connected_change=lambda *_: None,
@@ -671,7 +671,7 @@ async def test_failed_certificate_renewal_keeps_current_connection(
         lambda _: datetime.now(UTC) + timedelta(days=30),
     )
     api = MagicMock()
-    api.create_app_cert.side_effect = [_cert(), RuntimeError("mint failed")]
+    api.async_create_app_cert = AsyncMock(side_effect=[_cert(), RuntimeError("mint failed")])
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
         on_status=lambda *_: None, on_connected_change=lambda *_: None,
@@ -702,7 +702,7 @@ async def test_successful_certificate_renewal_retires_old_transport_and_files(
         lambda _: datetime.now(UTC) + timedelta(days=30),
     )
     api = MagicMock()
-    api.create_app_cert.side_effect = [_cert(), _cert()]
+    api.async_create_app_cert = AsyncMock(side_effect=[_cert(), _cert()])
     client = ILetComfortPushClient(
         hass, api, region="us", appliance_code="APPL1",
         on_status=lambda *_: None, on_connected_change=lambda *_: None,
@@ -747,7 +747,7 @@ def test_decode_push_energy_payload_hyundai_issue129():
 async def test_push_client_dispatches_0x04_energy_callback(hass, fake_paho):
     received_energy: list[tuple[bytes, bool]] = []
     api = MagicMock()
-    api.create_app_cert.return_value = _cert()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
     client = ILetComfortPushClient(
         hass,
         api,

@@ -143,10 +143,12 @@ async def test_capture_probe_snapshot_slots_and_diagnostics(hass) -> None:
         client.list_appliances.return_value = [
             {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
         ]
-        client.query_status.return_value = decode_kjrh120l2_status(
-            KJRH120L2_CONFIG, KJRH120L2_ENERGY
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
         )
-        client.query_sensors.return_value = decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        client.async_query_sensors = AsyncMock(
+            return_value=decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        )
 
         entry = await _setup_entry(hass)
         resp_a = await hass.services.async_call(
@@ -198,17 +200,19 @@ async def test_capture_probe_pages_and_subtypes(hass) -> None:
         client.list_appliances.return_value = [
             {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
         ]
-        client.query_status.return_value = decode_kjrh120l2_status(
-            KJRH120L2_CONFIG, KJRH120L2_ENERGY
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
         )
-        client.query_sensors.return_value = decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        client.async_query_sensors = AsyncMock(
+            return_value=decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        )
 
         q_2010 = build_kjrh120l2_page_query(KJRH120L2_PAGE_CONFIG)
         q_2f10 = build_kjrh120l2_page_query(0x2F10)
         q_2f12 = build_kjrh120l2_page_query(0x2F12)
         q_2f17 = build_kjrh120l2_page_query(0x2F17)
 
-        def fake_query(_code: str, cmd: str) -> str:
+        async def fake_query(_code: str, cmd: str) -> str:
             if cmd == q_2010:
                 return PAGE_2010_HEATING
             if cmd == q_2f10:
@@ -223,7 +227,7 @@ async def test_capture_probe_pages_and_subtypes(hass) -> None:
                 return build_c3_frame(0x03, bytes(body))
             return KJRH120L2_ECHO
 
-        client.query_hex_command.side_effect = fake_query
+        client.async_query_hex_command = AsyncMock(side_effect=fake_query)
         entry = await _setup_entry(hass)
 
         pages_resp = await hass.services.async_call(
@@ -264,27 +268,31 @@ async def test_capture_probe_energy_temp_profile(hass) -> None:
         client.list_appliances.return_value = [
             {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
         ]
-        client.query_status.return_value = decode_kjrh120l2_status(
-            KJRH120L2_CONFIG, KJRH120L2_ENERGY
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
         )
-        client.query_sensors.return_value = decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        client.async_query_sensors = AsyncMock(
+            return_value=decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        )
 
         energy_client = MagicMock()
         energy_client.active_host = "https://eu.ibuildinghvac.com"
-        energy_client.get_hour_info_list.side_effect = lambda _sn, d: {
-            "electricityInfoDTOS": [
-                {
-                    "type": "all",
-                    "electricityInfoListDTOS": [
-                        {"statisticalTime": f"{d} 04:00:00", "value": "99.9", "unit": "kWh"}
-                    ],
-                }
-            ],
-            "t4DTOS": [
-                {"statisticalTime": f"{d} 04:00:00", "value": "14.0", "unit": "℃"},
-                {"statisticalTime": f"{d} 15:00:00", "value": "28.0", "unit": "℃"},
-            ],
-        }
+        energy_client.async_get_hour_info_list = AsyncMock(
+            side_effect=lambda _sn, d: {
+                "electricityInfoDTOS": [
+                    {
+                        "type": "all",
+                        "electricityInfoListDTOS": [
+                            {"statisticalTime": f"{d} 04:00:00", "value": "99.9", "unit": "kWh"}
+                        ],
+                    }
+                ],
+                "t4DTOS": [
+                    {"statisticalTime": f"{d} 04:00:00", "value": "14.0", "unit": "℃"},
+                    {"statisticalTime": f"{d} 15:00:00", "value": "28.0", "unit": "℃"},
+                ],
+            }
+        )
         e_cls.return_value = energy_client
 
         entry = await _setup_entry(hass)
@@ -327,10 +335,12 @@ async def test_phone_app_mode_allows_snapshot_but_refuses_cloud_probes(hass) -> 
         client.list_appliances.return_value = [
             {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
         ]
-        client.query_status.return_value = decode_kjrh120l2_status(
-            KJRH120L2_CONFIG, KJRH120L2_ENERGY
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
         )
-        client.query_sensors.return_value = decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        client.async_query_sensors = AsyncMock(
+            return_value=decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        )
 
         entry = await _setup_entry(hass, phone_app=True)
         # Snapshot works using cached state (no extra cloud calls).
@@ -351,7 +361,7 @@ async def test_phone_app_mode_allows_snapshot_but_refuses_cloud_probes(hass) -> 
                     {"config_entry_id": entry.entry_id, "mode": mode},
                     blocking=True,
                 )
-        client.query_hex_command.assert_not_called()
+        client.async_query_hex_command.assert_not_called()
 
 
 async def test_capture_probe_rejects_unloaded_entry(hass) -> None:
@@ -407,8 +417,12 @@ async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_
         client.list_appliances.return_value = [
             {"applianceCode": "APPL1", "sn8": KJRH120L_SN8, "sn": PLANTED_SERIAL}
         ]
-        client.query_status.return_value = decode_kjrh120l_status(bytes(kjrh_status_body))
-        client.query_sensors.return_value = ITSSensors(raw_body=bytes([0x02, 0xFE] + [0] * 97))
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l_status(bytes(kjrh_status_body))
+        )
+        client.async_query_sensors = AsyncMock(
+            return_value=ITSSensors(raw_body=bytes([0x02, 0xFE] + [0] * 97))
+        )
         bind_optional_probes(client, {0x05: ApiError("code=1214")})
 
         def _reply_frame(body: bytes) -> str:
@@ -416,7 +430,7 @@ async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_
             frame += body
             return (frame + bytes([(~sum(frame[1:]) + 1) & 0xFF])).hex()
 
-        def fake_query(_code: str, cmd: str) -> str:
+        async def fake_query(_code: str, cmd: str) -> str:
             sent_commands.append(cmd)
             if cmd == "ffff101010ff":
                 return _reply_frame(bytes(kjrh_0x10))
@@ -424,7 +438,7 @@ async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_
                 return _reply_frame(bytes(kjrh_status_body))
             raise ApiError("Command failed: System error (code=1214)")
 
-        client.query_hex_command.side_effect = fake_query
+        client.async_query_hex_command = AsyncMock(side_effect=fake_query)
         entry = await _setup_entry(hass)
         sent_commands.clear()
 
@@ -478,11 +492,11 @@ async def test_subtypes_probe_uses_adapter_build_query_for_every_dialect(
     sent: list[str] = []
 
     class _FakeSession:
-        async def async_run_authenticated(self, func, *, reason: str):
-            return func()
+        async def async_run_authenticated_coro(self, func, *, reason: str):
+            return await func()
 
     class _FakeClient:
-        def query_hex_command(self, _code: str, cmd: str) -> str:
+        async def async_query_hex_command(self, _code: str, cmd: str) -> str:
             sent.append(cmd)
             raise ApiError("Command failed: System error (code=1214)")
 
