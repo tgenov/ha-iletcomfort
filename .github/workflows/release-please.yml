@@ -55,6 +55,28 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+      - name: Enable auto-merge on release PR
+        if: ${{ steps.head.outputs.current == 'true' && steps.release.outputs.prs_created == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          PR_JSON: ${{ steps.release.outputs.pr }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::RELEASE_PLEASE_TOKEN is not set; skipping auto-merge."
+            exit 0
+          fi
+          pr_number=$(jq -r '.number // empty' <<< "$PR_JSON")
+          if [ -z "$pr_number" ]; then
+            echo "::notice::No release PR number found; skipping auto-merge."
+            exit 0
+          fi
+          already=$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$already" = "true" ]; then
+            echo "Auto-merge already enabled on PR #$pr_number."
+            exit 0
+          fi
+          gh pr merge "$pr_number" --auto --squash --repo "$GITHUB_REPOSITORY"
+
   # A release that release-please makes with GITHUB_TOKEN does not start other
   # workflows, so the HACS zip is built here. If this job fails, run the
   # hacs-zip workflow by hand with the tag: a re-run of this workflow does not

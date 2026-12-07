@@ -170,10 +170,11 @@ Model decoding is gated on the `sn8` model code (shared by all units of a model;
   in one runner via `tests.yml`) + `Validate Conventional Commits title`, and `enforce_admins=true`.
   **No direct pushes** — they're rejected. Land changes via a PR (CI auto-runs, ~30s) and merge.
 - **release-please** drives versioning from Conventional Commits on `main` (`feat:` → minor, `fix:`/
-  `docs:` → patch/none). When using the default `GITHUB_TOKEN`, its release PRs are **bot-authored,
-  so CI does not fire** on them and `enforce_admins` blocks override → **close+reopen the release PR
-  as a real user** to trigger checks, then merge (or set the `RELEASE_PLEASE_TOKEN` repo secret so
-  release PRs trigger CI automatically). Repo **auto-merge is disabled**.
+  `docs:` → patch/none). It uses the `RELEASE_PLEASE_TOKEN` repo secret so release PRs trigger CI
+  and enable `--auto --squash` merge automatically (repo auto-merge is enabled). If
+  `RELEASE_PLEASE_TOKEN` expires, workflow runs fail with 401 until rotated or removed; if unset,
+  it falls back to `GITHUB_TOKEN`, where bot-authored release PRs do not trigger CI → close+reopen
+  the release PR as a real user to trigger checks, then merge.
 - **Release gate:** normal pushes to `main` run `release-please` immediately to open/update the
   release PR (PR checks already passed). Release commits (`chore(main): release ...`) run
   `validate.yml` (`hassfest` + `HACS`, `workflow_call`, read-only token) through `release-please.yml`
