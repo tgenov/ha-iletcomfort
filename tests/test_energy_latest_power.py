@@ -299,3 +299,38 @@ async def test_coordinator_disables_energy_latest_for_unknown_region(
     assert state.instant_power_kw is None
     assert coord._energy_latest_disabled is True
     assert coord._energy_latest_client is None
+
+
+async def test_coordinator_logs_allowlisted_energy_latest_fields_at_debug(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """DEBUG log includes only allowlisted DTO fields, never serials or extra keys (#129)."""
+    coord, _client = _make_coordinator(hass)
+    energy_client = MagicMock()
+    energy_client.get_energy_latest.return_value = {
+        "sn": "SECRET-SN-9999",
+        "electricityDTO": {"value": "0.00", "unit": "kW", "extra": "SECRET-EXTRA"},
+        "energyDTO": {"allEnergyProduce": "0.00", "energyReProduce": None, "unit": "kW"},
+    }
+
+    with (
+        caplog.at_level("DEBUG", logger="custom_components.iletcomfort.coordinator"),
+        patch(
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
+            return_value=energy_client,
+        ),
+        patch(
+            "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+        ),
+    ):
+        state = await coord._poll()
+
+    assert state.instant_power_kw == 0.0
+    assert state.instant_thermal_power_kw == 0.0
+    debug_lines = [r.message for r in caplog.records if "Cloud getEnergyLatest:" in r.message]
+    assert len(debug_lines) == 1
+    assert "value='0.00'" in debug_lines[0]
+    assert "allEnergyProduce='0.00'" in debug_lines[0]
+    assert "unit='kW'" in debug_lines[0]
+    assert "SECRET-SN-9999" not in debug_lines[0]
+    assert "SECRET-EXTRA" not in debug_lines[0]
