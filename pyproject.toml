@@ -40,6 +40,14 @@ ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 
+# Home Assistant splits internal platform `.const` submodules across minor
+# releases (e.g. `binary_sensor.const` in 2026.9+/2026.10+), while continuing
+# to re-export those symbols from `homeassistant.components.<platform>` across
+# all supported HA versions (2025.11.0+, #138).
+[[tool.mypy.overrides]]
+module = "homeassistant.*"
+implicit_reexport = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"

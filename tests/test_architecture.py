@@ -584,3 +584,42 @@ def test_ha_runtime_modules_do_not_import_requests() -> None:
         "HA runtime modules must use native async aiohttp, not requests:\n"
         + "\n".join(violations)
     )
+
+
+def test_entity_platforms_do_not_import_platform_submodules() -> None:
+    """Import HA entity platform symbols from top-level component modules (#138).
+
+    Home Assistant splits internal platform submodules such as
+    ``homeassistant.components.binary_sensor.const`` or ``.entity`` out in newer
+    releases (2026.9+/2026.10+), which breaks integration setup with
+    ModuleNotFoundError on older supported HA versions within our hacs.json
+    floor (2025.11.0+). Top-level ``homeassistant.components.<platform>``
+    modules re-export those symbols across all supported Home Assistant releases.
+    """
+    platform_roots = {
+        f"homeassistant.components.{path.stem}" for path in ENTITY_PLATFORM_FILES
+    }
+    forbidden_submodule_names = {"const", "entity"}
+    violations: list[str] = []
+    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+        tree = _parse(path)
+        rel = path.relative_to(PACKAGE_ROOT)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if any(alias.name.startswith(f"{root}.") for root in platform_roots):
+                        violations.append(f"{rel}:{node.lineno} imports {alias.name}")
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                if any(node.module.startswith(f"{root}.") for root in platform_roots):
+                    violations.append(f"{rel}:{node.lineno} imports from {node.module}")
+                elif node.module in platform_roots:
+                    for alias in node.names:
+                        if alias.name in forbidden_submodule_names:
+                            violations.append(
+                                f"{rel}:{node.lineno} imports {alias.name} from {node.module}"
+                            )
+    assert not violations, (
+        "Import Home Assistant entity platform symbols from top-level "
+        "homeassistant.components.<platform> instead of internal submodules:\n"
+        + "\n".join(violations)
+    )
