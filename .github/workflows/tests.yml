@@ -37,3 +37,28 @@ jobs:
 
       - name: Run pytest
         run: uv run --no-sync pytest tests/ -v -n auto
+
+  # Verify backwards compatibility against the hacs.json minimum HA floor
+  # (2025.11.x / Python 3.13, via 2025.11.3) so newer HA submodule splits or
+  # Python 3.14-only syntax are caught before release (#138).
+  compat-min-ha:
+    name: pytest (HA 2025.11 / Python 3.13)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv and Python 3.13
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: .github/workflows/tests.yml
+          cache-suffix: compat-min-ha
+
+      - name: Install HA 2025.11 test environment
+        run: |
+          uv venv --python 3.13
+          uv pip install "pytest-homeassistant-custom-component==0.13.297"
+
+      - name: Run pytest against HA 2025.11
+        run: .venv/bin/pytest tests/ -v -n auto
