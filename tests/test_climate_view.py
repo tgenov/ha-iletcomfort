@@ -197,14 +197,19 @@ def test_atw_read_only_lists_cool_for_cool_capable_unit():
     assert view.hvac_mode == "heat"
 
 
-def test_atw_controlled_view_selects_heat_off_only():
+def test_atw_controlled_view_selects_capable_modes():
+    # KAISAI has cap_heat=True and cap_cool=True -> Off, Heat, Cool.
     view = _view(ATW_SN8, decode_atw_status(KAISAI), CONTROL)
 
-    assert view.hvac_modes == ("off", "heat")
+    assert view.hvac_modes == ("off", "heat", "cool")
     assert view.read_only_reason is None
-    assert view.settable_hvac_modes is None  # plan_write refuses Cool
+    assert view.settable_hvac_modes is None
     assert view.target_temperature == 35.0
     assert (view.min_temp, view.max_temp) == (25.0, 55.0)
+
+    # Heat-only unit (cap_cool=False) offers only Off and Heat.
+    heat_only = _view(ATW_SN8, decode_atw_status(ROTENSO), CONTROL)
+    assert heat_only.hvac_modes == ("off", "heat")
 
 
 def test_atw_controlled_view_reports_cooling_unit():

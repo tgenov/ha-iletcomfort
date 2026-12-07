@@ -220,6 +220,7 @@ class UnsupportedC3Write(ValueError):
 def apply_basic_changes(
     status: C3BasicStatus,
     *,
+    mode: int | None = None,
     zone1_power: bool | None = None,
     zone2_power: bool | None = None,
     dhw_power: bool | None = None,
@@ -233,11 +234,26 @@ def apply_basic_changes(
 ) -> C3BasicStatus:
     """Return ``status`` with the requested changes, or raise.
 
-    Only changes validated on hardware are accepted. The operating mode byte
-    is always written back unchanged, so a Zone-1 or Zone-2 power-on, curve, or
-    setpoint change is refused unless the unit is already in Heat mode:
-    powering a zone on must never start cooling.
+    Only changes validated on hardware are accepted. Heat and Cool modes are
+    supported (gated on ``cap_heat`` / ``cap_cool``); switching Heat <-> Cool
+    clamps water targets into the destination mode's reported range so a Heat
+    setpoint is never sent in Cool mode (or vice versa, #138). Auto mode
+    writes remain refused until validated.
     """
+    if mode is not None:
+        if mode == C3_MODE_HEAT:
+            if not status.cap_heat:
+                raise UnsupportedC3Write("Heat mode is not supported on this unit")
+        elif mode == C3_MODE_COOL:
+            if not status.cap_cool:
+                raise UnsupportedC3Write("Cool mode is not supported on this unit")
+        else:
+            raise UnsupportedC3Write(
+                f"Operating mode {mode} is not supported; only Heat and Cool can be set"
+            )
+    new_mode = status.mode if mode is None else mode
+    target_status = status if new_mode == status.mode else replace(status, mode=new_mode)
+
     zone2_requested = (
         zone2_power is not None
         or zone2_curve is not None
@@ -245,7 +261,7 @@ def apply_basic_changes(
     )
     if zone2_requested and not status.double_zone:
         raise UnsupportedC3Write("Zone-2 control is not supported on this unit")
-    zone_heat_change = (
+    zone_change = (
         bool(zone1_power)
         or bool(zone2_power)
         or zone1_water_target is not None
@@ -254,10 +270,19 @@ def apply_basic_changes(
         or zone1_curve is not None
         or zone2_curve is not None
     )
-    if zone_heat_change and status.mode != C3_MODE_HEAT:
+    if zone_change:
+        if new_mode not in (C3_MODE_HEAT, C3_MODE_COOL):
+            raise UnsupportedC3Write(
+                "Zone control is only supported in Heat or Cool mode; switching "
+                "out of Auto mode must be done explicitly"
+            )
+        if new_mode == C3_MODE_HEAT and not status.cap_heat:
+            raise UnsupportedC3Write("Heat mode is not supported on this unit")
+        if new_mode == C3_MODE_COOL and not status.cap_cool:
+            raise UnsupportedC3Write("Cool mode is not supported on this unit")
+    if bool(zone2_power) and mode is None and new_mode != C3_MODE_HEAT:
         raise UnsupportedC3Write(
-            "Zone control is only supported in Heat mode; switching the "
-            "operating mode has not been validated"
+            "Zone-2 power-on is only supported in Heat mode"
         )
     dhw_change = (
         dhw_power is not None or dhw_target is not None or fast_dhw is not None
@@ -291,24 +316,40 @@ def apply_basic_changes(
             raise UnsupportedC3Write(
                 "Zone-1 water setpoint writes require water-temperature control"
             )
-        low, high = status.zone1_water_range
+        low, high = target_status.zone1_water_range
         if not (0 < low < high) or not (low <= zone1_water_target <= high):
             raise ValueError(
                 f"Zone-1 target {zone1_water_target} °C outside {low:g}-{high:g} °C"
             )
         new_zone1_target = int(round(zone1_water_target))
+    elif new_mode != status.mode and status.zone1_water_temp:
+        low, high = target_status.zone1_water_range
+        if not (0 < low < high):
+            raise ValueError(
+                f"Invalid Zone-1 water range {low:g}-{high:g} °C for mode {new_mode}"
+            )
+        new_zone1_target = int(round(max(low, min(float(status.zone1_target), high))))
     new_zone2_target = status.zone2_target
     if zone2_water_target is not None:
         if not status.zone2_water_temp:
             raise UnsupportedC3Write(
                 "Zone-2 water setpoint writes require water-temperature control"
             )
-        low2, high2 = status.zone2_water_range
+        low2, high2 = target_status.zone2_water_range
         if not (0 < low2 < high2) or not (low2 <= zone2_water_target <= high2):
             raise ValueError(
                 f"Zone-2 target {zone2_water_target} °C outside {low2:g}-{high2:g} °C"
             )
         new_zone2_target = int(round(zone2_water_target))
+    elif new_mode != status.mode and status.double_zone and status.zone2_water_temp:
+        low2, high2 = target_status.zone2_water_range
+        if not (0 < low2 < high2):
+            raise ValueError(
+                f"Invalid Zone-2 water range {low2:g}-{high2:g} °C for mode {new_mode}"
+            )
+        new_zone2_target = int(
+            round(max(low2, min(float(status.zone2_target), high2)))
+        )
     new_room_target = status.room_target
     if room_target is not None:
         if status.zone1_water_temp:
@@ -325,6 +366,7 @@ def apply_basic_changes(
         new_room_target = round(float(room_target) * 2) / 2
     return replace(
         status,
+        mode=new_mode,
         zone1_power=new_zone1_power,
         zone2_power=new_zone2_power,
         zone1_curve=new_zone1_curve,

@@ -40,6 +40,7 @@ from custom_components.iletcomfort.api import (
 )
 from custom_components.iletcomfort.c3_basic import (
     C3_MODE_COOL,
+    C3_MODE_HEAT,
     FEATURE_ECO,
     FEATURE_SILENT,
     C3BasicStatus,
@@ -537,12 +538,82 @@ def test_zeroed_or_inverted_bounds_reject_setpoint_writes():
     "changes",
     [{"zone1_power": True}, {"zone1_water_target": 20}, {"zone1_curve": False}],
 )
-def test_zone1_writes_refused_in_cooling_mode(changes):
-    """A Heat request must never power on (or tune) an existing Cool mode."""
-    cooling = decode_c3_basic(_cooling(_body(ROTENSO_BASELINE)))
+def test_zone1_writes_refused_in_auto_mode(changes):
+    """Auto mode writes remain refused until validated on hardware."""
+    auto_body = bytearray(_body(ROTENSO_BASELINE))
+    auto_body[4] = 1  # C3_MODE_AUTO
+    auto_status = decode_c3_basic(auto_body)
+    assert auto_status is not None
+    with pytest.raises(UnsupportedC3Write, match="Heat or Cool mode"):
+        apply_basic_changes(auto_status, **changes)
+
+
+def test_cool_mode_switching_and_tuning_with_italtherm_138_capture():
+    """Real Italtherm Hydrablock 12 M (#138, 171H120F) Cool mode capture."""
+    # body[2]=0x73 (cap_heat=True, cap_cool=True, cap_dhw=False), body[4]=0x02 (Cool),
+    # zone1_target=23 °C, heat 35-60 °C, cool 5-25 °C.
+    italtherm_cool = bytes.fromhex(
+        "0101730002021717233a3c231905371919053c223c28f10000"
+    )
+    cooling = decode_c3_basic(italtherm_cool)
     assert cooling is not None
-    with pytest.raises(UnsupportedC3Write):
-        apply_basic_changes(cooling, **changes)
+    assert cooling.is_cooling_mode is True
+    assert cooling.zone1_target == 23
+    assert cooling.zone1_water_range == (5.0, 25.0)
+
+    # Tuning cooling setpoint in Cool mode works within cool limits (5-25 °C).
+    tuned = apply_basic_changes(cooling, zone1_water_target=18)
+    assert tuned.mode == C3_MODE_COOL
+    assert tuned.zone1_target == 18
+
+    # Switching Cool -> Heat clamps 23 °C up into heat range (35-60 °C) -> 35 °C.
+    to_heat = apply_basic_changes(cooling, zone1_power=True, mode=C3_MODE_HEAT)
+    assert to_heat.mode == C3_MODE_HEAT
+    assert to_heat.zone1_target == 35
+    heat_frame = bytes.fromhex(build_basic_set(to_heat))
+    assert heat_frame[12] == C3_MODE_HEAT
+    assert heat_frame[13] == 35
+
+    # Switching Heat -> Cool clamps 35 °C down into cool range (5-25 °C) -> 25 °C.
+    to_cool = apply_basic_changes(to_heat, zone1_power=True, mode=C3_MODE_COOL)
+    assert to_cool.mode == C3_MODE_COOL
+    assert to_cool.zone1_target == 25
+    cool_frame = bytes.fromhex(build_basic_set(to_cool))
+    assert cool_frame[12] == C3_MODE_COOL
+    assert cool_frame[13] == 25
+
+    # Heat-only unit (cap_cool=False) refuses switching to Cool mode.
+    with pytest.raises(UnsupportedC3Write, match="Cool mode is not supported"):
+        apply_basic_changes(_baseline(), zone1_power=True, mode=C3_MODE_COOL)
+
+    # Cool-only unit (cap_heat=False) refuses switching to Heat mode.
+    cool_only = bytearray(italtherm_cool)
+    cool_only[2] &= ~0x01
+    cool_only_status = decode_c3_basic(cool_only)
+    assert cool_only_status is not None
+    with pytest.raises(UnsupportedC3Write, match="Heat mode is not supported"):
+        apply_basic_changes(cool_only_status, zone1_power=True, mode=C3_MODE_HEAT)
+
+    # Invalid destination water range refuses mode switch (Zone 1 & Zone 2).
+    bad_range = bytearray(italtherm_cool)
+    bad_range[10] = bad_range[11] = 0  # zeroed heat range
+    bad_range_status = decode_c3_basic(bad_range)
+    assert bad_range_status is not None
+    with pytest.raises(ValueError, match="Invalid Zone-1 water range"):
+        apply_basic_changes(bad_range_status, zone1_power=True, mode=C3_MODE_HEAT)
+
+    bad_z2 = bytearray(KAISAI_DUAL_ZONE)
+    bad_z2[16] = bad_z2[17] = 0  # zeroed Zone-2 cool range
+    bad_z2_status = decode_c3_basic(bad_z2)
+    assert bad_z2_status is not None
+    with pytest.raises(ValueError, match="Invalid Zone-2 water range"):
+        apply_basic_changes(bad_z2_status, zone1_power=True, mode=C3_MODE_COOL)
+
+    # Zone-2 power-on without explicit mode is refused while unit is in Cool mode.
+    cooling_z2 = decode_c3_basic(_cooling(KAISAI_DUAL_ZONE))
+    assert cooling_z2 is not None
+    with pytest.raises(UnsupportedC3Write, match="Zone-2 power-on"):
+        apply_basic_changes(cooling_z2, zone2_power=True)
 
 
 def test_cooling_mode_still_allows_zone1_off_and_dhw():
@@ -790,7 +861,8 @@ async def test_c3_write_errors_surface_in_ha(hass: HomeAssistant, error):
 @pytest.mark.parametrize(
     ("reply", "command"),
     [
-        (ROTENSO_COOLING_REPLY, SetZonePowerCommand(zone=1, on=True)),
+        # Fresh read reports Auto mode: refused before any SET.
+        (ROTENSO_BASELINE.replace(",a0,03,03,", ",a0,01,03,"), SetZonePowerCommand(zone=1, on=True)),
         # 55 °C is inside the cached 20-60 °C range (so not clamped), but the
         # fresh read reports a 50 °C maximum: refused before any SET.
         (ROTENSO_BASELINE.replace("3c,22,3c,14", "3c,22,32,14"), SetDhwTargetCommand(55)),
@@ -896,7 +968,7 @@ async def test_climate_control_heat_off_and_setpoint(hass: HomeAssistant):
         _rotenso_set(zone1=55),
     ]
     with pytest.raises(HomeAssistantError):
-        await climate.async_set_hvac_mode(HVACMode.COOL)
+        await climate.async_set_hvac_mode(HVACMode.AUTO)
     assert coordinator.async_execute_plan.await_count == 4
 
 
@@ -923,18 +995,22 @@ async def test_climate_control_room_mode_and_invalid_bounds(hass: HomeAssistant)
     assert (climate.min_temp, climate.max_temp) == (10.0, 40.0)
 
 
-async def test_climate_heat_request_on_cooling_unit_is_refused_end_to_end(
+async def test_climate_heat_request_on_cooling_unit_switches_to_heat_and_clamps(
     hass: HomeAssistant,
 ):
     coordinator = _control_coordinator(hass)
     coordinator.data = make_state(decode_atw_status(_cooling(_body(ROTENSO_BASELINE))), coordinator.data.sensors, sn8=ATW_SN8)
     client = ILetComfortClient()
-    client.send_hex_command = MagicMock(return_value=ROTENSO_COOLING_REPLY)  # type: ignore[method-assign]
+    client.send_hex_command = MagicMock(  # type: ignore[method-assign]
+        side_effect=[ROTENSO_COOLING_REPLY, "aa,0b,c3,00,00,00,00,00,00,02,01,00"]
+    )
     coordinator.client = client
 
-    with pytest.raises(HomeAssistantError, match="Heat mode"):
-        await ILetComfortClimate(coordinator).async_set_hvac_mode(HVACMode.HEAT)
-    assert client.send_hex_command.call_count == 1  # no SET sent
+    await ILetComfortClimate(coordinator).async_set_hvac_mode(HVACMode.HEAT)
+    assert client.send_hex_command.call_count == 2
+    sent_frame = bytes.fromhex(client.send_hex_command.call_args_list[1].args[1])
+    assert sent_frame[11] & 0x01 == 0x01  # zone1_power ON
+    assert sent_frame[12] == C3_MODE_HEAT  # switched Cool -> Heat
 
     coordinator.async_execute_plan = AsyncMock()  # type: ignore[method-assign]
     await ILetComfortClimate(coordinator).async_set_hvac_mode(HVACMode.OFF)
@@ -1118,7 +1194,7 @@ async def test_c3_switches_added_only_with_opt_in(hass: HomeAssistant):
     coordinator = _control_coordinator(hass, enabled=False)
     added: list = []
     await switch.async_setup_entry(hass, coordinator.entry, added.extend)
-    assert [e.unique_id for e in added] == ["APPL1_boost"]
+    assert [e.unique_id for e in added] == []
     assert coordinator._listeners == {}
 
     opt_in = _coordinator(hass, frame=None, sn8=None)
@@ -1127,7 +1203,7 @@ async def test_c3_switches_added_only_with_opt_in(hass: HomeAssistant):
     await switch.async_setup_entry(hass, opt_in.entry, added_opt_in.extend)
     assert [e.unique_id for e in added_opt_in] == ["APPL1_boost"]
     # Three listeners while sn8 is unknown: KJRH-120L Zone-1, C3 switches and
-    # the Boost registry cleanup (#192), which waits for the profile to settle.
+    # the Boost registry cleanup (#192, #138), which waits for the profile to settle.
     assert len(opt_in._listeners) == 3
 
     opt_in.appliance_meta = {"sn8": ATW_SN8}
@@ -1152,7 +1228,6 @@ async def test_c3_switches_omit_fast_dhw_when_unit_lacks_cap_dhw(hass: HomeAssis
     added: list = []
     await switch.async_setup_entry(hass, coordinator.entry, added.extend)
     assert sorted(e.unique_id for e in added) == [
-        "APPL1_boost",
         "APPL1_eco_mode",
         "APPL1_silent_mode",
         "APPL1_zone1_curve",
@@ -1238,17 +1313,21 @@ def test_decode_and_write_kaisai_dual_zone():
         with pytest.raises(UnsupportedC3Write, match="Zone-2"):
             apply_basic_changes(_baseline(), **kwargs)
 
-    # Cool mode refuses Zone-2 power-on / target / curve, but allows Zone-2 power-off.
-    cooling = decode_c3_basic(_cooling(KAISAI_DUAL_ZONE))
-    assert cooling is not None
-    assert cooling.zone2_water_range == (5.0, 25.0)
+    # Auto mode refuses Zone-2 power-on / target / curve, while Cool allows tuning & power-off.
+    auto_z2 = bytearray(KAISAI_DUAL_ZONE)
+    auto_z2[4] = 1
+    auto_basic = decode_c3_basic(auto_z2)
+    assert auto_basic is not None
     for kwargs in (
         {"zone2_power": True},
         {"zone2_water_target": 20},
         {"zone2_curve": False},
     ):
-        with pytest.raises(UnsupportedC3Write, match="Heat mode"):
-            apply_basic_changes(cooling, **kwargs)
+        with pytest.raises(UnsupportedC3Write, match="Heat or Cool mode"):
+            apply_basic_changes(auto_basic, **kwargs)
+    cooling = decode_c3_basic(_cooling(KAISAI_DUAL_ZONE))
+    assert cooling is not None
+    assert cooling.zone2_water_range == (5.0, 25.0)
     off_cool = bytes.fromhex(
         build_basic_set(apply_basic_changes(cooling, zone2_power=False))
     )
@@ -1352,7 +1431,6 @@ async def test_zone2_curve_switch_added_for_dual_zone_opt_in(hass: HomeAssistant
     added: list = []
     await switch.async_setup_entry(hass, coordinator.entry, added.extend)
     assert sorted(e.unique_id for e in added) == [
-        "APPL1_boost",
         "APPL1_eco_mode",
         "APPL1_fast_dhw",
         "APPL1_silent_mode",

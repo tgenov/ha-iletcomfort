@@ -368,12 +368,14 @@ def test_platform_unique_id_stability_contract() -> None:
 
 @pytest.mark.parametrize("case", CORPUS_CASES, ids=lambda case: case["id"])
 def test_boost_and_mute_exposure_contract(case: dict[str, Any]) -> None:
-    """Boost and Silent Mode keep existing for every model except the KJRH-120L.
+    """Boost and Silent Mode exposure contract across dialects (#192, #138).
 
-    Deliberate change in #192: no Boost/Silent write was ever captured for the
-    KJRH-120L (they sent DHW-OFF before #229 and refuse since), so its dialect
-    no longer exposes them and their stale registry entries are removed. Every
-    other model keeps both entities with the pinned unique_ids above.
+    Deliberate changes:
+    - KJRH-120L (#192): no Boost/Silent write was ever captured, so neither is
+      exposed and their stale registry entries are removed.
+    - ATW (#138): Boost has no C3 write (``plan_atw_write`` unconditionally
+      refuses ``SetBoostCommand``), so Boost is not exposed and its stale
+      registry entry is removed; Silent Mode (``mute``) stays exposed.
     """
     sn8 = case["sn8"]
     status = get_adapter(sn8).decode_status(
@@ -385,8 +387,9 @@ def test_boost_and_mute_exposure_contract(case: dict[str, Any]) -> None:
             caps = project_entity_capabilities(
                 sn8, state, ViewContext(c3_basic_control=control, kjrh120l_zone1_latched=latched)
             )
-            expected = case["expected_profile"] != "kjrh120l"
-            assert caps.boost.exists is expected
-            assert caps.mute.exists is expected
-            assert caps.boost.possible is expected
-            assert caps.mute.possible is expected
+            expect_boost = case["expected_profile"] not in ("kjrh120l", "atw")
+            expect_mute = case["expected_profile"] != "kjrh120l"
+            assert caps.boost.exists is expect_boost
+            assert caps.mute.exists is expect_mute
+            assert caps.boost.possible is expect_boost
+            assert caps.mute.possible is expect_mute

@@ -9,6 +9,8 @@ from ...c3_basic import (
     BODY_BASIC,
     BODY_ECO,
     BODY_SILENCE,
+    C3_MODE_COOL,
+    C3_MODE_HEAT,
     C3BasicStatus,
     apply_basic_changes,
     build_basic_set,
@@ -98,8 +100,18 @@ def _c3_zone_range(low: float, high: float) -> tuple[float, float]:
 
 
 def _c3_controlled_modes(basic: C3BasicStatus) -> tuple[str, ...]:
-    # Only Heat/Off can be selected; Cool is listed only to report a unit that
-    # is already cooling (mode switching is not validated).
+    """Zone-1 selectable modes: Off, Heat (when capable), Cool (when capable, #138)."""
+    modes: list[str] = [HVAC_OFF]
+    if basic.cap_heat or (basic.zone1_power and not basic.is_cooling_mode):
+        modes.append(HVAC_HEAT)
+    if basic.cap_cool or basic.is_cooling_mode:
+        modes.append(HVAC_COOL)
+    return tuple(modes)
+
+
+def _c3_zone2_controlled_modes(basic: C3BasicStatus) -> tuple[str, ...]:
+    # Zone 2 only sends SetZonePowerCommand (Heat/Off); Cool is listed only to
+    # report a unit that is already cooling.
     return (HVAC_OFF, HVAC_HEAT, HVAC_COOL) if basic.is_cooling_mode else HEAT_OFF_MODES
 
 
@@ -169,7 +181,7 @@ def atw_zone2_climate_view(status: ITSStatus | None, ctx: ViewContext) -> Climat
         return NO_ZONE2_VIEW
     control = ctx.c3_basic_control
     if control:
-        modes = _c3_controlled_modes(basic)
+        modes = _c3_zone2_controlled_modes(basic)
     else:
         modes = read_only_c3_hvac_modes(
             cap_heat=basic.cap_heat,
@@ -265,11 +277,15 @@ def plan_atw_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
     if isinstance(command, SetHvacModeCommand):
         if basic is None:
             raise ApiError(ATW_LEGACY_WRITE_REFUSED)
-        if command.mode not in ("off", "heat"):
-            raise WriteRefused(
-                f"{command.mode} is not supported; only Heat and Off can be set"
-            )
-        return _c3_basic_plan(zone1_power=command.mode == "heat")
+        if command.mode == "off":
+            return _c3_basic_plan(zone1_power=False)
+        if command.mode == "heat":
+            return _c3_basic_plan(zone1_power=True, mode=C3_MODE_HEAT)
+        if command.mode == "cool":
+            return _c3_basic_plan(zone1_power=True, mode=C3_MODE_COOL)
+        raise WriteRefused(
+            f"{command.mode} is not supported; only Heat, Cool, and Off can be set"
+        )
     if isinstance(command, SetTargetTemperatureCommand):
         if basic is None:
             raise ApiError(ATW_LEGACY_WRITE_REFUSED)
