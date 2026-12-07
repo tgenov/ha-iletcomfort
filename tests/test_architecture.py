@@ -564,3 +564,23 @@ def test_protocols_have_no_ha_or_io_imports() -> None:
     assert not violations, (
         "protocols/ must remain 100% pure sans-I/O:\n" + "\n".join(violations)
     )
+
+
+def test_ha_runtime_modules_do_not_import_requests() -> None:
+    """Only low-level client modules (cloud.py, energy_cloud.py) may import requests.
+
+    The Home Assistant runtime (coordinator, config_flow, energy_sync, mqtt,
+    probe_capture, probe_runner, entity platforms) must stay native async aiohttp.
+    """
+    allowed = {"cloud.py", "energy_cloud.py"}
+    violations: list[str] = []
+    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+        if path.name in allowed:
+            continue
+        modules, _ = _imported_roots_and_names(_parse(path))
+        if "requests" in modules:
+            violations.append(str(path.relative_to(PACKAGE_ROOT)))
+    assert not violations, (
+        "HA runtime modules must use native async aiohttp, not requests:\n"
+        + "\n".join(violations)
+    )

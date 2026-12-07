@@ -63,9 +63,7 @@ def _entry(region: str | None) -> MockConfigEntry:
 async def test_coordinator_us_region_routes_to_us_dollin(hass: HomeAssistant):
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         ILetComfortCoordinator(hass, entry)
 
     mock_cls.assert_called_once()
@@ -75,9 +73,7 @@ async def test_coordinator_us_region_routes_to_us_dollin(hass: HomeAssistant):
 async def test_coordinator_eu_region_routes_to_eu_dollin(hass: HomeAssistant):
     entry = _entry(REGION_EU)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         ILetComfortCoordinator(hass, entry)
 
     assert mock_cls.call_args.kwargs["api_base"] == "https://eu.dollin.net"
@@ -89,9 +85,7 @@ async def test_coordinator_defaults_to_us_when_region_missing(
     """Legacy v1 entries with no CONF_REGION should still resolve to US."""
     entry = _entry(region=None)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         ILetComfortCoordinator(hass, entry)
 
     assert mock_cls.call_args.kwargs["api_base"] == "https://us.dollin.net"
@@ -104,7 +98,7 @@ async def test_token_file_is_scoped_per_entry(hass: HomeAssistant):
     entry_a.add_to_hass(hass)
     entry_b.add_to_hass(hass)
 
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True):
         coord_a = ILetComfortCoordinator(hass, entry_a)
         coord_b = ILetComfortCoordinator(hass, entry_b)
 
@@ -124,9 +118,7 @@ async def test_poll_falls_back_to_cache_on_truncated_frame(hass: HomeAssistant):
     """
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
@@ -134,8 +126,8 @@ async def test_poll_falls_back_to_cache_on_truncated_frame(hass: HomeAssistant):
     cached_sensors = ITSSensors()
     coord.data = make_state(cached_status, cached_sensors, sn8=coord.sn8)
 
-    client.query_status.side_effect = ApiError("truncated frame")
-    client.query_sensors.side_effect = ApiError("truncated frame")
+    client.async_query_status.side_effect = ApiError("truncated frame")
+    client.async_query_sensors.side_effect = ApiError("truncated frame")
 
     with patch(
         "custom_components.iletcomfort.coordinator.asyncio.sleep",
@@ -160,9 +152,7 @@ async def test_single_transient_failure_logs_debug_not_warning(
 
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
@@ -173,16 +163,16 @@ async def test_single_transient_failure_logs_debug_not_warning(
         new=AsyncMock(),
     ):
         # One failing poll ...
-        client.query_status.side_effect = ApiError("502 Bad Gateway")
-        client.query_sensors.side_effect = ApiError("502 Bad Gateway")
+        client.async_query_status.side_effect = ApiError("502 Bad Gateway")
+        client.async_query_sensors.side_effect = ApiError("502 Bad Gateway")
         with caplog.at_level(logging.DEBUG):
             await coord._poll()
 
         # ... immediately followed by a healthy one.
-        client.query_status.side_effect = None
-        client.query_status.return_value = ITSStatus(mode=1)
-        client.query_sensors.side_effect = None
-        client.query_sensors.return_value = ITSSensors()
+        client.async_query_status.side_effect = None
+        client.async_query_status.return_value = ITSStatus(mode=1)
+        client.async_query_sensors.side_effect = None
+        client.async_query_sensors.return_value = ITSSensors()
         await coord._poll()
 
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
@@ -207,9 +197,7 @@ async def test_intermittent_failures_never_warn(hass: HomeAssistant, caplog):
 
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
@@ -224,14 +212,14 @@ async def test_intermittent_failures_never_warn(hass: HomeAssistant, caplog):
         with caplog.at_level(logging.WARNING):
             for _ in range(6):
                 # Fail this poll.
-                client.query_status.side_effect = ApiError("code=1214, msg=System error")
-                client.query_sensors.side_effect = ApiError("RemoteDisconnected")
+                client.async_query_status.side_effect = ApiError("code=1214, msg=System error")
+                client.async_query_sensors.side_effect = ApiError("RemoteDisconnected")
                 await coord._poll()
                 # Recover next poll.
-                client.query_status.side_effect = None
-                client.query_status.return_value = good_status
-                client.query_sensors.side_effect = None
-                client.query_sensors.return_value = good_sensors
+                client.async_query_status.side_effect = None
+                client.async_query_status.return_value = good_status
+                client.async_query_sensors.side_effect = None
+                client.async_query_sensors.return_value = good_sensors
                 await coord._poll()
 
     assert not [r for r in caplog.records if r.levelno == logging.WARNING]
@@ -250,15 +238,13 @@ async def test_sustained_failures_warn_once_at_threshold_then_debug(
 
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
     coord.data = make_state(ITSStatus(mode=1), ITSSensors(), sn8=coord.sn8)
-    client.query_status.side_effect = ApiError("502 Bad Gateway")
-    client.query_sensors.side_effect = ApiError("502 Bad Gateway")
+    client.async_query_status.side_effect = ApiError("502 Bad Gateway")
+    client.async_query_sensors.side_effect = ApiError("502 Bad Gateway")
 
     total_polls = SUSTAINED_FAILURE_THRESHOLD + 2
     warning_polls: list[int] = []
@@ -285,15 +271,13 @@ async def test_recovery_after_sustained_logs_info_once(hass: HomeAssistant, capl
 
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
     coord.data = make_state(ITSStatus(mode=1), ITSSensors(), sn8=coord.sn8)
-    client.query_status.side_effect = ApiError("502 Bad Gateway")
-    client.query_sensors.side_effect = ApiError("502 Bad Gateway")
+    client.async_query_status.side_effect = ApiError("502 Bad Gateway")
+    client.async_query_sensors.side_effect = ApiError("502 Bad Gateway")
 
     with patch(
         "custom_components.iletcomfort.coordinator.asyncio.sleep",
@@ -302,10 +286,10 @@ async def test_recovery_after_sustained_logs_info_once(hass: HomeAssistant, capl
         for _ in range(SUSTAINED_FAILURE_THRESHOLD):
             await coord._poll()
 
-        client.query_status.side_effect = None
-        client.query_status.return_value = ITSStatus(mode=1)
-        client.query_sensors.side_effect = None
-        client.query_sensors.return_value = ITSSensors()
+        client.async_query_status.side_effect = None
+        client.async_query_status.return_value = ITSStatus(mode=1)
+        client.async_query_sensors.side_effect = None
+        client.async_query_sensors.return_value = ITSSensors()
         with caplog.at_level(logging.INFO):
             await coord._poll()
 
@@ -325,9 +309,7 @@ async def test_first_refresh_populates_appliance_meta_by_code(hass: HomeAssistan
     """
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
@@ -359,9 +341,7 @@ async def test_ensure_appliance_meta_failure_leaves_none_and_does_not_block(
     """A list_appliances error must not blank metadata-collection nor block refresh."""
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
@@ -384,7 +364,7 @@ async def test_sn8_property_reads_appliance_meta(hass: HomeAssistant):
     """The coordinator exposes the appliance sn8 used to select a decode profile."""
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True):
         coord = ILetComfortCoordinator(hass, entry)
 
     assert coord.sn8 is None  # no metadata yet
@@ -400,9 +380,7 @@ async def test_poll_passes_sn8_and_applies_atw_overrides(hass: HomeAssistant):
     twin_temp (Water Inlet) honest."""
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     coord.appliance_meta = {"sn8": "171H120F"}
@@ -410,8 +388,8 @@ async def test_poll_passes_sn8_and_applies_atw_overrides(hass: HomeAssistant):
     # The client already applies the ATW status profile, so its query_status
     # returns box_bottom_temp=46 with twin_temp still 0 from the sensors decode.
     atw_status = ITSStatus(box_bottom_temp=46.0, set_temperature=50, t5s_def=21.0)
-    client.query_status.return_value = atw_status
-    client.query_sensors.return_value = ITSSensors(twin_temp=0.0)
+    client.async_query_status.return_value = atw_status
+    client.async_query_sensors.return_value = ITSSensors(twin_temp=0.0)
 
     with patch(
         "custom_components.iletcomfort.coordinator.asyncio.sleep",
@@ -420,8 +398,8 @@ async def test_poll_passes_sn8_and_applies_atw_overrides(hass: HomeAssistant):
         result = await coord._poll()
 
     # sn8 must be forwarded to both queries (so KJRH-120L gets the short cmd).
-    assert client.query_status.call_args.args == ("APPL1", "171H120F")
-    assert client.query_sensors.call_args.args == ("APPL1", "171H120F")
+    assert client.async_query_status.call_args.args == ("APPL1", "171H120F")
+    assert client.async_query_sensors.call_args.args == ("APPL1", "171H120F")
     # th_temp (DHW Tank Temperature sensor) now reflects the tank reading.
     assert result.sensors.th_temp == 46.0
     # Water Inlet (twin_temp) stays honest — never the tank value.
@@ -432,15 +410,13 @@ async def test_poll_standard_leaves_sensors_untouched(hass: HomeAssistant):
     """With no sn8 the poll resolves STANDARD and never rewrites the sensors."""
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
-    client.query_status.return_value = ITSStatus(box_bottom_temp=99.0, mode=1)
+    client.async_query_status.return_value = ITSStatus(box_bottom_temp=99.0, mode=1)
     sensors = ITSSensors(twin_temp=12.0)
-    client.query_sensors.return_value = sensors
+    client.async_query_sensors.return_value = sensors
 
     with patch(
         "custom_components.iletcomfort.coordinator.asyncio.sleep",
@@ -448,8 +424,8 @@ async def test_poll_standard_leaves_sensors_untouched(hass: HomeAssistant):
     ):
         result = await coord._poll()
 
-    assert client.query_status.call_args.args == ("APPL1", None)
-    assert client.query_sensors.call_args.args == ("APPL1", None)
+    assert client.async_query_status.call_args.args == ("APPL1", None)
+    assert client.async_query_sensors.call_args.args == ("APPL1", None)
     assert result.sensors is sensors  # STANDARD is a no-op (object identity)
     assert result.sensors.twin_temp == 12.0  # unchanged by STANDARD
 
@@ -459,9 +435,7 @@ async def test_async_send_command_plans_in_the_sn8_dialect(hass: HomeAssistant):
     gets its short command and not the legacy C3 frame (#113)."""
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
 
     coord.appliance_meta = {"sn8": "17100003"}
@@ -471,7 +445,7 @@ async def test_async_send_command_plans_in_the_sn8_dialect(hass: HomeAssistant):
     await coord.async_send_command(SetDhwTargetCommand(60))
 
     warm = get_adapter("17100003").plan_status_read().commands[0]
-    assert client.send_hex_command.call_args_list == [
+    assert client.async_send_hex_command.call_args_list == [
         call("APPL1", warm),  # warm-up status read for a static plan (#306)
         call("APPL1", "0007013cff"),
     ]
@@ -486,22 +460,20 @@ async def test_phone_app_mode_rejects_account_control(hass: HomeAssistant):
 
     entry = _entry_operation_mode(OPERATION_MODE_PHONE_APP)
     entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as cls:
         coordinator = ILetComfortCoordinator(hass, entry)
 
     with pytest.raises(HomeAssistantError, match="HA primary"):
         await coordinator.async_send_command(SetTargetTemperatureCommand(42))
 
-    cls.return_value.send_hex_command.assert_not_called()
+    cls.return_value.async_send_hex_command.assert_not_called()
 
 
 def _degraded_coordinator(hass: HomeAssistant) -> tuple[ILetComfortCoordinator, MagicMock]:
     """Build a coordinator wired so both queries fall back to cache."""
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
     client = mock_cls.return_value
     coord.data = make_state(ITSStatus(mode=1), ITSSensors(), sn8=coord.sn8)
@@ -515,8 +487,8 @@ def _issue_id(coord: ILetComfortCoordinator) -> str:
 async def test_offline_repair_card_created_after_threshold(hass: HomeAssistant):
     """After OFFLINE_REPAIR_THRESHOLD consecutive both-degraded polls, a Repair appears."""
     coord, client = _degraded_coordinator(hass)
-    client.query_status.side_effect = ApiError("truncated frame")
-    client.query_sensors.side_effect = ApiError("truncated frame")
+    client.async_query_status.side_effect = ApiError("truncated frame")
+    client.async_query_sensors.side_effect = ApiError("truncated frame")
 
     registry = ir.async_get(hass)
     issue_id = _issue_id(coord)
@@ -543,8 +515,8 @@ async def test_offline_repair_card_masks_appliance_code_placeholder(
     full device-unique id (it surfaces in shareable screenshots/diagnostics)."""
     coord, client = _degraded_coordinator(hass)
     coord.appliance_code = "153931629126443"
-    client.query_status.side_effect = ApiError("truncated frame")
-    client.query_sensors.side_effect = ApiError("truncated frame")
+    client.async_query_status.side_effect = ApiError("truncated frame")
+    client.async_query_sensors.side_effect = ApiError("truncated frame")
 
     registry = ir.async_get(hass)
     issue_id = _issue_id(coord)
@@ -566,8 +538,8 @@ async def test_offline_repair_card_not_created_when_only_one_query_fails(
 ):
     """Sensors-only failure (or status-only) must not surface the offline Repair."""
     coord, client = _degraded_coordinator(hass)
-    client.query_status.return_value = ITSStatus(mode=1)
-    client.query_sensors.side_effect = ApiError("truncated frame")
+    client.async_query_status.return_value = ITSStatus(mode=1)
+    client.async_query_sensors.side_effect = ApiError("truncated frame")
 
     registry = ir.async_get(hass)
     issue_id = _issue_id(coord)
@@ -585,8 +557,8 @@ async def test_offline_repair_card_not_created_when_only_one_query_fails(
 async def test_offline_repair_card_cleared_on_recovery(hass: HomeAssistant):
     """A single healthy poll clears the Repair card."""
     coord, client = _degraded_coordinator(hass)
-    client.query_status.side_effect = ApiError("truncated frame")
-    client.query_sensors.side_effect = ApiError("truncated frame")
+    client.async_query_status.side_effect = ApiError("truncated frame")
+    client.async_query_sensors.side_effect = ApiError("truncated frame")
 
     registry = ir.async_get(hass)
     issue_id = _issue_id(coord)
@@ -599,10 +571,10 @@ async def test_offline_repair_card_cleared_on_recovery(hass: HomeAssistant):
             await coord._poll()
         assert registry.async_get_issue(DOMAIN, issue_id) is not None
 
-        client.query_status.side_effect = None
-        client.query_status.return_value = ITSStatus(mode=1)
-        client.query_sensors.side_effect = None
-        client.query_sensors.return_value = ITSSensors()
+        client.async_query_status.side_effect = None
+        client.async_query_status.return_value = ITSStatus(mode=1)
+        client.async_query_sensors.side_effect = None
+        client.async_query_sensors.return_value = ITSSensors()
         await coord._poll()
 
     assert registry.async_get_issue(DOMAIN, issue_id) is None
@@ -613,8 +585,8 @@ async def test_offline_repair_card_reraised_after_recovery_then_redegradation(
 ):
     """After clear → degraded again, the Repair card must reappear on threshold."""
     coord, client = _degraded_coordinator(hass)
-    client.query_status.side_effect = ApiError("truncated frame")
-    client.query_sensors.side_effect = ApiError("truncated frame")
+    client.async_query_status.side_effect = ApiError("truncated frame")
+    client.async_query_sensors.side_effect = ApiError("truncated frame")
 
     registry = ir.async_get(hass)
     issue_id = _issue_id(coord)
@@ -628,16 +600,16 @@ async def test_offline_repair_card_reraised_after_recovery_then_redegradation(
         assert registry.async_get_issue(DOMAIN, issue_id) is not None
 
         # Recover.
-        client.query_status.side_effect = None
-        client.query_status.return_value = ITSStatus(mode=1)
-        client.query_sensors.side_effect = None
-        client.query_sensors.return_value = ITSSensors()
+        client.async_query_status.side_effect = None
+        client.async_query_status.return_value = ITSStatus(mode=1)
+        client.async_query_sensors.side_effect = None
+        client.async_query_sensors.return_value = ITSSensors()
         await coord._poll()
         assert registry.async_get_issue(DOMAIN, issue_id) is None
 
         # Degrade again.
-        client.query_status.side_effect = ApiError("truncated frame")
-        client.query_sensors.side_effect = ApiError("truncated frame")
+        client.async_query_status.side_effect = ApiError("truncated frame")
+        client.async_query_sensors.side_effect = ApiError("truncated frame")
         for _ in range(OFFLINE_REPAIR_THRESHOLD):
             await coord._poll()
 
@@ -648,27 +620,27 @@ async def test_poll_recovers_missing_model_metadata(hass: HomeAssistant):
     """A failed startup lookup must not pin subsequent polls to STANDARD."""
     entry = _entry(REGION_EU)
     entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as cls:
         coord = ILetComfortCoordinator(hass, entry)
     client = cls.return_value
     matching = {"applianceCode": "APPL1", "sn8": "171H120F"}
     client.list_appliances.side_effect = [ApiError("temporary failure"), [matching]]
     await coord._ensure_appliance_meta()
     assert coord.appliance_meta is None
-    client.query_status.return_value = ITSStatus()
-    client.query_sensors.return_value = ITSSensors()
+    client.async_query_status.return_value = ITSStatus()
+    client.async_query_sensors.return_value = ITSSensors()
     with patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()):
         await coord._poll()
         await coord._poll()
     assert coord.appliance_meta == matching
-    client.query_status.assert_called_with("APPL1", "171H120F")
+    client.async_query_status.assert_called_with("APPL1", "171H120F")
     assert client.list_appliances.call_count == 2
 
 
 async def test_metadata_never_uses_a_different_appliance(hass: HomeAssistant):
     entry = _entry(REGION_EU)
     entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as cls:
         coord = ILetComfortCoordinator(hass, entry)
     cls.return_value.list_appliances.return_value = [
         {"applianceCode": "OTHER", "sn8": "17100003"}
@@ -684,13 +656,13 @@ async def test_model_discovery_drops_incompatible_cache(hass: HomeAssistant):
 
     entry = _entry(REGION_EU)
     entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as cls:
         coord = ILetComfortCoordinator(hass, entry)
     client = cls.return_value
     coord.data = make_state(ITSStatus(mode=19), ITSSensors(), sn8=coord.sn8)
     coord._last_on_state = (1, 30)
     client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": "171H120F"}]
-    client.query_status.side_effect = ApiError("offline")
+    client.async_query_status.side_effect = ApiError("offline")
     with pytest.raises(UpdateFailed):
         await coord._async_update_data()
     assert coord.data is None
@@ -700,7 +672,7 @@ async def test_model_discovery_drops_incompatible_cache(hass: HomeAssistant):
 async def test_metadata_retries_a_record_without_model_code(hass: HomeAssistant):
     entry = _entry(REGION_EU)
     entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as cls:
         coord = ILetComfortCoordinator(hass, entry)
     client = cls.return_value
     client.list_appliances.side_effect = [
@@ -1063,16 +1035,14 @@ def _kjrh_poll_coordinator(
 
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"applianceCode": "APPL1", "sn8": sn8}
     client = mock_cls.return_value
-    client.query_status.return_value = get_adapter(sn8).decode_status(
+    client.async_query_status.return_value = get_adapter(sn8).decode_status(
         decode_its_status(bytearray(body)),
     )
-    client.query_sensors.return_value = ITSSensors()
+    client.async_query_sensors.return_value = ITSSensors()
     return coord
 
 
@@ -1104,7 +1074,7 @@ async def test_kjrh120l_latch_survives_zone_switched_off(hass: HomeAssistant):
 
     coord = _kjrh_poll_coordinator(hass, "17100003", KJRH120L_SNAPSHOT_A)
     await _poll_once(coord)
-    coord.client.query_status.return_value = decode_kjrh120l_status(
+    coord.client.async_query_status.return_value = decode_kjrh120l_status(
         KJRH120L_SNAPSHOT_B
     )
     await _poll_once(coord)
@@ -1149,7 +1119,7 @@ async def test_capability_flag_alone_does_not_make_non_kjrh_capable(
     hass.config_entries.async_update_entry(
         entry, data={**entry.data, CONF_KJRH120L_ZONE1_CAPABLE: True}
     )
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True):
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"sn8": "171H120F"}
 
@@ -1177,9 +1147,7 @@ async def test_async_send_command_sends_kjrh120l_run_mode_with_clamped_setpoint(
 ):
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"sn8": "17100003"}
     coord.data = make_state(
@@ -1191,7 +1159,7 @@ async def test_async_send_command_sends_kjrh120l_run_mode_with_clamped_setpoint(
 
     # Snapshot A's 50 C heating target is clamped into the 5-25 C Cool range.
     warm = get_adapter("17100003").plan_status_read().commands[0]
-    assert mock_cls.return_value.send_hex_command.call_args_list == [
+    assert mock_cls.return_value.async_send_hex_command.call_args_list == [
         call("APPL1", warm),
         call("APPL1", "00030102ff00040119ff"),
     ]
@@ -1204,13 +1172,11 @@ async def test_async_send_command_wraps_write_errors(hass: HomeAssistant, error)
 
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"sn8": "17100003"}
     coord.async_request_refresh = AsyncMock()
-    mock_cls.return_value.send_hex_command.side_effect = error
+    mock_cls.return_value.async_send_hex_command.side_effect = error
 
     with pytest.raises(HomeAssistantError, match="Heat pump command failed") as exc_info:
         await coord.async_send_command(SetZonePowerCommand(zone=1, on=True))
@@ -1222,9 +1188,7 @@ async def test_async_send_command_wraps_write_errors(hass: HomeAssistant, error)
 async def test_async_send_command_reauths_then_retries_zone1_write(hass: HomeAssistant):
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.iletcomfort.coordinator.ILetComfortClient"
-    ) as mock_cls:
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as mock_cls:
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"sn8": "17100003"}
     coord.async_request_refresh = AsyncMock()
@@ -1232,13 +1196,13 @@ async def test_async_send_command_reauths_then_retries_zone1_write(hass: HomeAss
     client = mock_cls.return_value
     # The SET is rejected with an auth error, so the transaction (warm-up read
     # and SET) runs again after one re-auth.
-    client.send_hex_command.side_effect = ["status", AuthError("expired"), "status", "ok"]
+    client.async_send_hex_command.side_effect = ["status", AuthError("expired"), "status", "ok"]
 
     await coord.async_send_command(SetZonePowerCommand(zone=1, on=True))
 
     coord._async_login.assert_awaited_once()
     warm = get_adapter("17100003").plan_status_read().commands[0]
-    assert client.send_hex_command.call_args_list == [
+    assert client.async_send_hex_command.call_args_list == [
         call("APPL1", warm),
         call("APPL1", "00000101ff"),
         call("APPL1", warm),
@@ -1246,7 +1210,7 @@ async def test_async_send_command_reauths_then_retries_zone1_write(hass: HomeAss
     ]
 
 
-@pytest.mark.parametrize("failing_method", ["query_status", "query_sensors"])
+@pytest.mark.parametrize("failing_method", ["async_query_status", "async_query_sensors"])
 async def test_poll_does_not_swallow_programming_errors_as_cache_fallback(
     hass: HomeAssistant,
     failing_method: str,
@@ -1254,13 +1218,13 @@ async def test_poll_does_not_swallow_programming_errors_as_cache_fallback(
     """TypeError in status/sensors decoding propagates instead of masking as cache fallback (#425)."""
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True):
         coord = ILetComfortCoordinator(hass, entry)
     coord.data = make_state(ITSStatus(mode=1), ITSSensors())
     coord.appliance_meta = {"applianceCode": "APPL1", "sn8": "00000000"}
-    coord.client.query_status = MagicMock(return_value=ITSStatus(mode=1))
-    coord.client.query_sensors = MagicMock(return_value=ITSSensors())
-    setattr(coord.client, failing_method, MagicMock(side_effect=TypeError("decoder bug")))
+    coord.client.async_query_status = AsyncMock(return_value=ITSStatus(mode=1))
+    coord.client.async_query_sensors = AsyncMock(return_value=ITSSensors())
+    setattr(coord.client, failing_method, AsyncMock(side_effect=TypeError("decoder bug")))
 
     with (
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
@@ -1280,7 +1244,7 @@ async def test_operation_mode_setter_keeps_phone_app_flags_in_sync(
 
     entry = _entry(REGION_US)
     entry.add_to_hass(hass)
-    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient"):
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True):
         coord = ILetComfortCoordinator(hass, entry)
 
     assert coord._phone_app is False

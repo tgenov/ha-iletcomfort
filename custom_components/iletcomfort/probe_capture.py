@@ -267,30 +267,19 @@ async def _run_pages_probe(
     captured_at: datetime,
 ) -> dict[str, Any]:
     results: dict[str, Any] = {}
-    use_async = getattr(coordinator.client, "uses_async_transport", False) is True
     async with coordinator._write_lock:
         for page in PROBE_PAGES:
             key = f"0x{page:04x}"
             cmd = _build_page_query(page)
             try:
-                if use_async:
-                    raw_hex = await coordinator.session.async_run_authenticated_coro(
-                        partial(
-                            coordinator.client.async_query_hex_command,
-                            coordinator.appliance_code,
-                            cmd,
-                        ),
-                        reason=f"diagnostic page probe {key}",
-                    )
-                else:
-                    raw_hex = await coordinator.session.async_run_authenticated(
-                        partial(
-                            coordinator.client.query_hex_command,
-                            coordinator.appliance_code,
-                            cmd,
-                        ),
-                        reason=f"diagnostic page probe {key}",
-                    )
+                raw_hex = await coordinator.session.async_run_authenticated_coro(
+                    partial(
+                        coordinator.client.async_query_hex_command,
+                        coordinator.appliance_code,
+                        cmd,
+                    ),
+                    reason=f"diagnostic page probe {key}",
+                )
             except ApiError as err:
                 results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
                 continue
@@ -325,30 +314,19 @@ async def _run_subtypes_probe(
 ) -> dict[str, Any]:
     results: dict[str, Any] = {}
     adapter = get_adapter(coordinator.sn8)
-    use_async = getattr(coordinator.client, "uses_async_transport", False) is True
     async with coordinator._write_lock:
         for subtype in PROBE_SUBTYPES:
             key = f"0x{subtype:02x}"
             cmd = adapter.build_query(subtype)
             try:
-                if use_async:
-                    raw_hex = await coordinator.session.async_run_authenticated_coro(
-                        partial(
-                            coordinator.client.async_query_hex_command,
-                            coordinator.appliance_code,
-                            cmd,
-                        ),
-                        reason=f"diagnostic subtype probe {key}",
-                    )
-                else:
-                    raw_hex = await coordinator.session.async_run_authenticated(
-                        partial(
-                            coordinator.client.query_hex_command,
-                            coordinator.appliance_code,
-                            cmd,
-                        ),
-                        reason=f"diagnostic subtype probe {key}",
-                    )
+                raw_hex = await coordinator.session.async_run_authenticated_coro(
+                    partial(
+                        coordinator.client.async_query_hex_command,
+                        coordinator.appliance_code,
+                        cmd,
+                    ),
+                    reason=f"diagnostic subtype probe {key}",
+                )
             except ApiError as err:
                 results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
                 continue
@@ -414,16 +392,10 @@ async def _run_energy_temp_profile_probe(
         for offset in range(days):
             target_day = start_day + timedelta(days=offset)
             try:
-                if getattr(energy_client, "uses_async_transport", False) is True:
-                    data = await coordinator.session.async_run_authenticated_coro(
-                        partial(energy_client.async_get_hour_info_list, sn, target_day),
-                        reason="diagnostic energy temperature profile",
-                    )
-                else:
-                    data = await coordinator.session.async_run_authenticated(
-                        partial(energy_client.get_hour_info_list, sn, target_day),
-                        reason="diagnostic energy temperature profile",
-                    )
+                data = await coordinator.session.async_run_authenticated_coro(
+                    partial(energy_client.async_get_hour_info_list, sn, target_day),
+                    reason="diagnostic energy temperature profile",
+                )
             except EnergyCloudError as err:
                 errors.append(
                     {
@@ -445,7 +417,7 @@ async def _run_energy_temp_profile_probe(
             else:
                 day_entries.append((target_day, data))
     finally:
-        await coordinator.hass.async_add_executor_job(energy_client.close)
+        energy_client.close()
 
     return {
         "mode": PROBE_MODE_ENERGY_TEMP_PROFILE,

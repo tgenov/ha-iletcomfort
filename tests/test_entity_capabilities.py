@@ -191,7 +191,7 @@ def mock_client():
     ):
         client = cls.return_value
         client.load_token.return_value = True
-        client.query_sensors.return_value = ITSSensors()
+        client.async_query_sensors = AsyncMock(return_value=ITSSensors())
         yield client
 
 
@@ -228,7 +228,7 @@ def _registered(hass: HomeAssistant, platform: str, unique_id: str) -> str | Non
 
 async def _setup(hass, client: MagicMock, entry, sn8, body) -> None:
     client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": sn8}]
-    client.query_status.return_value = _status_for(sn8, body)
+    client.async_query_status = AsyncMock(return_value=_status_for(sn8, body))
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
@@ -291,7 +291,9 @@ async def test_sn8_resolving_to_kjrh120l_after_setup_removes_live_entities(
     assert mute_id is not None and hass.states.get(mute_id) is not None
 
     mock_client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": KJRH_SN8}]
-    mock_client.query_status.return_value = _status_for(KJRH_SN8, KJRH120L_SNAPSHOT_B)
+    mock_client.async_query_status = AsyncMock(
+        return_value=_status_for(KJRH_SN8, KJRH120L_SNAPSHOT_B)
+    )
     coordinator = hass.data[DOMAIN][entry.entry_id]
     await coordinator.async_refresh()
     await hass.async_block_till_done()

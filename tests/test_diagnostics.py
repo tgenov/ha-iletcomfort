@@ -220,11 +220,11 @@ async def test_diagnostics_preserves_raw_frames_and_probe_state_for_atw(
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"applianceCode": APPLIANCE_CODE, "sn8": ATW_SN8}
     client = cls.return_value
-    client.query_status.return_value = decode_atw_status(
-        NORDIS_ATW_STATUS_FRAMES["issue132"]
+    client.async_query_status = AsyncMock(
+        return_value=decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     )
-    client.query_sensors.return_value = decode_its_sensors(
-        ATW_PLACEHOLDER_SENSORS_BODY
+    client.async_query_sensors = AsyncMock(
+        return_value=decode_its_sensors(ATW_PLACEHOLDER_SENSORS_BODY)
     )
     bind_optional_probes(
         client,
@@ -293,11 +293,11 @@ async def test_diagnostics_do_not_contain_the_kjr86t3_serial(hass: HomeAssistant
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"applianceCode": APPLIANCE_CODE, "sn8": KJR86T3_SN8}
     client = cls.return_value
-    client.query_status.return_value = decode_kjr86t3_status(
-        ISSUE130_TABLE_500, ISSUE130_TABLE_1000
+    client.async_query_status = AsyncMock(
+        return_value=decode_kjr86t3_status(ISSUE130_TABLE_500, ISSUE130_TABLE_1000)
     )
-    client.query_sensors.return_value = decode_kjr86t3_sensors(
-        ISSUE130_TABLE_1000, TABLE_900
+    client.async_query_sensors = AsyncMock(
+        return_value=decode_kjr86t3_sensors(ISSUE130_TABLE_1000, TABLE_900)
     )
     with patch(
         "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
@@ -342,11 +342,11 @@ async def test_diagnostics_do_not_contain_the_atw_0x10_serial(hass: HomeAssistan
         coord = ILetComfortCoordinator(hass, entry)
     coord.appliance_meta = {"applianceCode": APPLIANCE_CODE, "sn8": ATW_SN8}
     client = cls.return_value
-    client.query_status.return_value = decode_atw_status(
-        NORDIS_ATW_STATUS_FRAMES["issue132"]
+    client.async_query_status = AsyncMock(
+        return_value=decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     )
-    client.query_sensors.return_value = decode_its_sensors(
-        ATW_PLACEHOLDER_SENSORS_BODY
+    client.async_query_sensors = AsyncMock(
+        return_value=decode_its_sensors(ATW_PLACEHOLDER_SENSORS_BODY)
     )
     bind_optional_probes(
         client,

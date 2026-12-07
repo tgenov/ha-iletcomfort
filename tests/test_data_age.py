@@ -174,8 +174,8 @@ async def test_coordinator_poll_passes_the_status_receive_time(
 ) -> None:
     coord = _coordinator(hass, OPERATION_MODE_HA_PRIMARY)
     coord.appliance_meta = {"applianceCode": "APPL1", "sn8": SN8}
-    coord.client.query_status.return_value = _decode(STATUS_E8_CLEAR)
-    coord.client.query_sensors.return_value = ITSSensors()
+    coord.client.async_query_status = AsyncMock(return_value=_decode(STATUS_E8_CLEAR))
+    coord.client.async_query_sensors = AsyncMock(return_value=ITSSensors())
     with (
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
         patch("custom_components.iletcomfort.coordinator.dt_util.utcnow", return_value=T_POLL),
@@ -185,7 +185,7 @@ async def test_coordinator_poll_passes_the_status_receive_time(
     assert state.last_status_source == "poll"
 
     coord.data = state
-    coord.client.query_status.side_effect = ApiError("cloud 502")
+    coord.client.async_query_status.side_effect = ApiError("cloud 502")
     with (
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
         patch(

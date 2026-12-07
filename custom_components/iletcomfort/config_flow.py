@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 import aiohttp
-import requests
 import voluptuous as vol
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -145,43 +144,32 @@ class ILetComfortConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         appliances: list[dict[str, Any]] | None = None
         try:
+            await session.async_login()
+        except AuthError as err:
+            _LOGGER.warning("Auth error during login: %s", err)
+            errors["base"] = "invalid_auth"
+        except (aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.warning("Network error during login: %s", err)
+            errors["base"] = "cannot_connect"
+        except ApiError as err:
+            _LOGGER.warning("API error during login: %s", err)
+            errors["base"] = "cannot_connect"
+        except Exception:
+            _LOGGER.exception("Unexpected error during login")
+            errors["base"] = "unknown"
+
+        if not errors:
             try:
-                await session.async_login()
-            except AuthError as err:
-                _LOGGER.warning("Auth error during login: %s", err)
-                errors["base"] = "invalid_auth"
-            except (
-                aiohttp.ClientError,
-                TimeoutError,
-                requests.exceptions.RequestException,
-            ) as err:
-                _LOGGER.warning("Network error during login: %s", err)
+                appliances = await session.async_discover_appliances()
+            except (aiohttp.ClientError, TimeoutError) as err:
+                _LOGGER.warning("Network error during device discovery: %s", err)
                 errors["base"] = "cannot_connect"
             except ApiError as err:
-                _LOGGER.warning("API error during login: %s", err)
+                _LOGGER.warning("API error during device discovery: %s", err)
                 errors["base"] = "cannot_connect"
             except Exception:
-                _LOGGER.exception("Unexpected error during login")
+                _LOGGER.exception("Unexpected error during device discovery")
                 errors["base"] = "unknown"
-
-            if not errors:
-                try:
-                    appliances = await session.async_discover_appliances()
-                except (
-                    aiohttp.ClientError,
-                    TimeoutError,
-                    requests.exceptions.RequestException,
-                ) as err:
-                    _LOGGER.warning("Network error during device discovery: %s", err)
-                    errors["base"] = "cannot_connect"
-                except ApiError as err:
-                    _LOGGER.warning("API error during device discovery: %s", err)
-                    errors["base"] = "cannot_connect"
-                except Exception:
-                    _LOGGER.exception("Unexpected error during device discovery")
-                    errors["base"] = "unknown"
-        finally:
-            await self.hass.async_add_executor_job(client.close)
 
         return appliances, errors
 

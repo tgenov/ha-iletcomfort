@@ -105,14 +105,20 @@ def _coordinator(
     coordinator.appliance_meta = dict(meta) if sn8 is not None else None
     client = cls.return_value
     client.list_appliances.return_value = [dict(meta)] if sn8 is not None else []
-    client.query_status.return_value = get_adapter(ATW_SN8).decode_status(
-        ITSStatus(raw_body=_frame(case_id, "0x01"))
+    client.async_query_status = AsyncMock(
+        return_value=get_adapter(ATW_SN8).decode_status(
+            ITSStatus(raw_body=_frame(case_id, "0x01"))
+        )
     )
     if case_id == HYUNDAI:
-        client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
+        client.async_query_sensors = AsyncMock(
+            return_value=ITSSensors(raw_body=_HYUNDAI_0x02)
+        )
         bind_optional_probes(client, {0x10: ApiError("code=1214 System error")})
     else:
-        client.query_sensors.return_value = ITSSensors(raw_body=_frame(case_id, "0x02"))
+        client.async_query_sensors = AsyncMock(
+            return_value=ITSSensors(raw_body=_frame(case_id, "0x02"))
+        )
         bind_optional_probes(
             client,
             {0x10: _frame(case_id, "0x10"), 0x0A: _frame(case_id, "0x0a")},
@@ -144,7 +150,7 @@ async def test_a_latched_source_is_stored_in_entry_data(hass: HomeAssistant) -> 
 
 async def test_a_push_latched_by_a_live_0x04_is_stored(hass: HomeAssistant) -> None:
     coordinator, client, entry = _coordinator(hass, NORDIS)
-    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    client.async_query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     await _refresh(coordinator)
     assert CONF_COUNTER_SOURCE not in entry.data  # "push" waits for a live frame
 
@@ -201,7 +207,7 @@ async def test_an_older_replay_after_a_restart_can_dip_the_total_once(
     frame corrects it.
     """
     coordinator, client, _ = _coordinator(hass, NORDIS, stored=_record("push", False))
-    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    client.async_query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     seen = [_counters(await _refresh(coordinator))]
     _retained(coordinator, 6990, 29990)
     seen.append(_counters(coordinator.data))
@@ -235,7 +241,7 @@ async def test_a_stored_push_is_kept_after_a_poll_fallback_on_the_next_restart(
 async def test_a_stored_final_push_publishes_a_replay_at_once(hass: HomeAssistant) -> None:
     """(b) A final "push" latches on restore and publishes the replay."""
     coordinator, client, _ = _coordinator(hass, NORDIS, stored=_record("push", True))
-    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    client.async_query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     seen = [_counters(await _refresh(coordinator))]
     _retained(coordinator, 7000, 30000)
     seen.append(_counters(coordinator.data))
@@ -288,7 +294,7 @@ async def test_a_stored_poll_falls_back_after_three_polls_without_0x10(
 ) -> None:
     """(e) 0x10 is not asked (no template) while live 0x04 frames arrive."""
     coordinator, client, entry = _coordinator(hass, NORDIS, stored=_record("poll", True))
-    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    client.async_query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     seen = [_counters(await _refresh(coordinator))]
     push_energy(coordinator, _energy(7000, 30000))  # live
     seen.append(_counters(coordinator.data))
@@ -305,7 +311,7 @@ async def test_a_stored_poll_falls_back_after_three_polls_without_0x10(
     assert "stored counter source poll cannot deliver this session" in caplog.text
     assert all(
         call.args[1].subtype != 0x10
-        for call in client.query_optional_probe.call_args_list
+        for call in client.async_query_optional_probe.call_args_list
     )
 
 
@@ -335,7 +341,7 @@ async def test_a_stored_source_is_restored_when_the_model_code_arrives_late(
     coordinator, client, entry = _coordinator(
         hass, NORDIS, stored=_record("push", False), sn8=None
     )
-    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    client.async_query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     await _refresh(coordinator)
     meta = {"applianceCode": APPLIANCE_CODE, "sn8": ATW_SN8}
     client.list_appliances.return_value = [meta]

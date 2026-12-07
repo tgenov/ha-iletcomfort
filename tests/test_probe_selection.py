@@ -169,23 +169,27 @@ def _make_coordinator(
     frames = _frames(case)
     adapter = get_adapter(case_sn8)
     client = cls.return_value
-    client.query_status.return_value = adapter.decode_status(
-        decode_its_status(bytearray(frames[0x01]))
+    client.async_query_status = AsyncMock(
+        return_value=adapter.decode_status(
+            decode_its_status(bytearray(frames[0x01]))
+        )
     )
-    client.query_sensors.return_value = (
-        decode_its_sensors(bytearray(frames[0x02]))
-        if 0x02 in frames
-        else decode_its_sensors(bytearray())
+    client.async_query_sensors = AsyncMock(
+        return_value=(
+            decode_its_sensors(bytearray(frames[0x02]))
+            if 0x02 in frames
+            else decode_its_sensors(bytearray())
+        )
     )
     replies: dict[str, bytes | BaseException] = dict(REPLIES)
 
-    def _query_optional_probe(_appliance_code: str, spec: OptionalProbe) -> bytes:
+    async def _query_optional_probe(_appliance_code: str, spec: OptionalProbe) -> bytes:
         outcome = replies[spec.capability]
         if isinstance(outcome, BaseException):
             raise outcome
         return outcome
 
-    client.query_optional_probe.side_effect = _query_optional_probe
+    client.async_query_optional_probe = AsyncMock(side_effect=_query_optional_probe)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
     return coord, client, replies
 
@@ -193,7 +197,7 @@ def _make_coordinator(
 def _probe_calls(client: MagicMock) -> list[str]:
     return [
         _SHORT[call.args[1].capability]
-        for call in client.query_optional_probe.call_args_list
+        for call in client.async_query_optional_probe.call_args_list
         if call.args[1].capability in _SHORT
     ]
 
@@ -213,7 +217,7 @@ async def test_probe_sequence_with_every_subtype_answering(
 
     state = await _poll(coord)
     first = _probe_calls(client)
-    client.query_optional_probe.reset_mock()
+    client.async_query_optional_probe.reset_mock()
     await _poll(coord)
     second = _probe_calls(client)
 
@@ -234,7 +238,7 @@ async def test_rejected_0x10_disables_it_and_never_queries_0x0a(
 
     await _poll(coord)
     first = _probe_calls(client)
-    client.query_optional_probe.reset_mock()
+    client.async_query_optional_probe.reset_mock()
     await _poll(coord)
     second = _probe_calls(client)
 
@@ -258,7 +262,7 @@ async def test_every_probe_rejected_disables_all_for_the_session(
 
     await _poll(coord)
     first = _probe_calls(client)
-    client.query_optional_probe.reset_mock()
+    client.async_query_optional_probe.reset_mock()
     await _poll(coord)
 
     expected = EXPECTED_ALL_OK[case["id"]]
@@ -285,7 +289,7 @@ async def test_transient_error_after_support_keeps_cached_frame(
     coord.data = first
     for key in replies:
         replies[key] = ApiError("transient")
-    client.query_optional_probe.reset_mock()
+    client.async_query_optional_probe.reset_mock()
 
     second = await _poll(coord)
 
@@ -464,13 +468,13 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
         coord.appliance_meta = {"applianceCode": "APPL1", "sn8": after}
 
     seen: dict[str, Any] = {}
-    status = client.query_status.return_value
+    status = client.async_query_status.return_value
 
-    def _query_status(*_args: Any) -> Any:
+    async def _query_status(*_args: Any) -> Any:
         seen["data_at_query"] = coord.data
         return status
 
-    client.query_status.side_effect = _query_status
+    client.async_query_status.side_effect = _query_status
     with patch.object(coord, "_ensure_appliance_meta", new=_fetch_meta):
         await _poll(coord)
 

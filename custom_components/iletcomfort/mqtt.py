@@ -437,7 +437,7 @@ class ILetComfortPushClient:
         task.add_done_callback(_clear)
 
     async def _async_create_certificate(self) -> AppCert:
-        return await self._hass.async_add_executor_job(self._client.create_app_cert)
+        return await self._client.async_create_app_cert()
 
     async def _async_materialize_credentials(
         self, cert: AppCert

@@ -126,7 +126,7 @@ class _Transport:
         self.replies = replies or {}
         self.sent: list[str] = []
 
-    def __call__(self, _appliance_code: str, command_hex: str) -> str:
+    async def __call__(self, _appliance_code: str, command_hex: str) -> str:
         self.sent.append(command_hex)
         return self.replies.get(command_hex, "ack")
 
@@ -137,7 +137,7 @@ class _Transport:
 
 def _wire(coord: ILetComfortCoordinator, replies: dict[str, str] | None = None) -> _Transport:
     transport = _Transport(replies)
-    coord.client.send_hex_command = transport  # type: ignore[method-assign]
+    coord.client.async_send_hex_command = transport  # type: ignore[method-assign]
     return transport
 
 

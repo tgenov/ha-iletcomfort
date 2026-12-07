@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import aiohttp
 import pytest
-import requests
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
@@ -143,20 +143,15 @@ async def test_auth_error_maps_to_invalid_auth(hass: HomeAssistant):
 @pytest.mark.parametrize(
     "exc",
     [
-        requests.exceptions.ConnectionError("connection refused"),
-        requests.exceptions.Timeout("timed out"),
-        requests.exceptions.RequestException("generic transport failure"),
+        aiohttp.ClientConnectionError("connection refused"),
+        TimeoutError("timed out"),
+        aiohttp.ClientError("generic transport failure"),
     ],
 )
 async def test_network_errors_map_to_cannot_connect(
     hass: HomeAssistant, exc: Exception
 ):
-    """requests.exceptions.* from the client must produce 'cannot_connect'.
-
-    Before the fix, the flow caught built-in ConnectionError/TimeoutError
-    which never matched requests.exceptions.* — real network failures fell
-    through to the 'unknown' branch.
-    """
+    """aiohttp/TimeoutError transport failures from the client must produce 'cannot_connect'."""
     patcher, _, _ = _patch_client(login_side_effect=exc)
     with patcher:
         result = await hass.config_entries.flow.async_init(
@@ -202,7 +197,7 @@ async def test_discovery_request_exception_maps_to_cannot_connect(
     patcher, _, mock_instance = _patch_client()
     # Override discovery to raise after login succeeds.
     mock_instance.list_appliances.side_effect = (
-        requests.exceptions.ConnectionError("transient")
+        aiohttp.ClientConnectionError("transient")
     )
     with patcher:
         result = await hass.config_entries.flow.async_init(

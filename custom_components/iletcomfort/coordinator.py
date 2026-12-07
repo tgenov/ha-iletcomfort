@@ -6,14 +6,13 @@ import asyncio
 import dataclasses
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
-import requests
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HassJob, HassJobType, HomeAssistant, callback
@@ -40,7 +39,7 @@ from .api import (
 )
 from .c3_basic import C3BasicStatus
 from .capabilities import DeviceCapabilities
-from .cloud import async_call_with_stale_retry, call_with_stale_retry
+from .cloud import async_call_with_stale_retry
 from .commands import HeatPumpCommand
 from .const import (
     CONF_APPLIANCE_CODE,
@@ -98,7 +97,6 @@ from .protocols import (
     project_climate_view,
     project_entity_capabilities,
     project_zone2_climate_view,
-    run_write_plan,
 )
 from .push_supervisor import (
     PRIMARY_PUSH_RETRY_SECONDS as PRIMARY_PUSH_RETRY_SECONDS,
@@ -263,9 +261,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         # Centralized runtime probe / capability state (#171), and the runner
         # of the dialect's optional subtype probes (#348).
         self.capabilities = DeviceCapabilities()
-        self.probe_runner = OptionalProbeRunner(
-            self.capabilities, run_blocking=hass.async_add_executor_job
-        )
+        self.probe_runner = OptionalProbeRunner(self.capabilities)
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
         # Optional cloud ``getEnergyLatest`` live power polling (#412).
@@ -648,16 +644,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         # push that arrives from now on wins over this poll's status reply,
         # which can show the state from before the push.
         poll_started_at = time.monotonic()
-        use_async = getattr(self.client, "uses_async_transport", False) is True
         try:
-            if use_async:
-                status: ITSStatus = await self.client.async_query_status(
-                    self.appliance_code, sn8
-                )
-            else:
-                status = await self.hass.async_add_executor_job(
-                    self.client.query_status, self.appliance_code, sn8,
-                )
+            status: ITSStatus = await self.client.async_query_status(
+                self.appliance_code, sn8
+            )
             status_received_at = dt_util.utcnow()
             self._apply_transition(
                 self.health_machine.record_query_result("status", succeeded=True),
@@ -669,7 +659,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             ApiError,
             aiohttp.ClientError,
             TimeoutError,
-            requests.RequestException,
             ValueError,
             OSError,
         ) as err:
@@ -687,14 +676,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         await asyncio.sleep(2)
 
         try:
-            if use_async:
-                sensors: ITSSensors = await self.client.async_query_sensors(
-                    self.appliance_code, sn8
-                )
-            else:
-                sensors = await self.hass.async_add_executor_job(
-                    self.client.query_sensors, self.appliance_code, sn8,
-                )
+            sensors: ITSSensors = await self.client.async_query_sensors(
+                self.appliance_code, sn8
+            )
             self._apply_transition(
                 self.health_machine.record_query_result("sensors", succeeded=True),
                 publish=False,
@@ -705,7 +689,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             ApiError,
             aiohttp.ClientError,
             TimeoutError,
-            requests.RequestException,
             ValueError,
             OSError,
         ) as err:
@@ -841,16 +824,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
                 websession=async_get_clientsession(self.hass),
             )
         try:
-            if getattr(self._energy_latest_client, "uses_async_transport", False) is True:
-                data = await self.session.async_run_authenticated_coro(
-                    partial(self._energy_latest_client.async_get_energy_latest, sn),
-                    reason="energy latest power",
-                )
-            else:
-                data = await self.session.async_run_authenticated(
-                    partial(self._energy_latest_client.get_energy_latest, sn),
-                    reason="energy latest power",
-                )
+            data = await self.session.async_run_authenticated_coro(
+                partial(self._energy_latest_client.async_get_energy_latest, sn),
+                reason="energy latest power",
+            )
         except (EnergySignatureError, EnergyRegionError) as err:
             self._energy_latest_disabled = True
             _LOGGER.info(
@@ -976,7 +953,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
                 translation_key="setup_connection_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
-        except (ApiError, aiohttp.ClientError, TimeoutError, requests.RequestException) as err:
+        except (ApiError, aiohttp.ClientError, TimeoutError) as err:
             raise ConfigEntryNotReady(
                 f"Could not connect to iLetComfort cloud: {err}",
                 translation_domain=DOMAIN,
@@ -990,8 +967,10 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
 
         await self.async_sync_push()
 
-    async def async_execute_command(self, action: Callable[[], Any]) -> Any:
-        """Run a blocking write command with uniform safety, re-auth, and refresh.
+    async def async_execute_command(
+        self, action: Callable[[], Awaitable[Any]]
+    ) -> Any:
+        """Run an async write command with uniform safety, re-auth, and refresh.
 
         Centralizes the write contract for every protocol dialect (#172):
         1. Rejects writes in read-only phone-app coexistence mode.
@@ -1006,7 +985,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
 
         try:
             async with self._write_lock:
-                result = await self.session.async_run_authenticated(
+                result = await self.session.async_run_authenticated_coro(
                     action, reason="set"
                 )
         except (
@@ -1015,7 +994,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             ValueError,
             aiohttp.ClientError,
             TimeoutError,
-            requests.RequestException,
         ) as err:
             raise HomeAssistantError(
                 f"Heat pump command failed: {err}",
@@ -1082,64 +1060,26 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             else None
         )
 
-        if getattr(self.client, "uses_async_transport", False) is True:
-            self._require_writable()
+        async def _async_send(command_hex: str) -> str:
+            return await self.client.async_send_hex_command(
+                appliance_code, command_hex
+            )
 
-            async def _async_send(command_hex: str) -> str:
-                return await self.client.async_send_hex_command(
-                    appliance_code, command_hex
-                )
-
-            async def _async_read(command_hex: str) -> str:
-                return await async_call_with_stale_retry(
-                    lambda: _async_send(command_hex)
-                )
-
-            async def _async_run() -> dict[str, Any]:
-                if warm_up is not None:
-                    await _async_read(warm_up)
-                res = await async_run_write_plan(plan, _async_send, read=_async_read)
-                _LOGGER.debug("write %s -> %s", plan.description, res["sent"])
-                return res
-
-            try:
-                async with self._write_lock:
-                    async_result = await self.session.async_run_authenticated_coro(
-                        _async_run, reason="set"
-                    )
-            except (
-                ApiError,
-                AuthError,
-                ValueError,
-                aiohttp.ClientError,
-                TimeoutError,
-                requests.RequestException,
-            ) as err:
-                raise HomeAssistantError(
-                    f"Heat pump command failed: {err}",
-                    translation_domain=DOMAIN,
-                    translation_key="command_failed",
-                    translation_placeholders={"error": str(err)},
-                ) from err
-            await self.async_request_refresh()
-            return async_result
-
-        def _send(command_hex: str) -> str:
-            return self.client.send_hex_command(appliance_code, command_hex)
-
-        def _read(command_hex: str) -> str:
+        async def _async_read(command_hex: str) -> str:
             # The fresh read is a query: repeat it once after a stale keep-alive
-            # connection (#306). The SET in ``_send`` is never repeated.
-            return call_with_stale_retry(lambda: _send(command_hex))
+            # connection (#306). The SET in ``_async_send`` is never repeated.
+            return await async_call_with_stale_retry(
+                lambda: _async_send(command_hex)
+            )
 
-        def _run() -> dict[str, Any]:
+        async def _async_run() -> dict[str, Any]:
             if warm_up is not None:
-                _read(warm_up)
-            result = run_write_plan(plan, _send, read=_read)
-            _LOGGER.debug("write %s -> %s", plan.description, result["sent"])
-            return result
+                await _async_read(warm_up)
+            res = await async_run_write_plan(plan, _async_send, read=_async_read)
+            _LOGGER.debug("write %s -> %s", plan.description, res["sent"])
+            return res
 
-        result: dict[str, Any] = await self.async_execute_command(_run)
+        result: dict[str, Any] = await self.async_execute_command(_async_run)
         return result
 
     # -- MQTT real-time push (issue #55 phone-app mode; #312 HA-primary option) --
@@ -1176,7 +1116,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         if self._energy_latest_client is not None:
             client = self._energy_latest_client
             self._energy_latest_client = None
-            await self.hass.async_add_executor_job(client.close)
+            client.close()
         await super().async_shutdown()
 
     def _on_push_energy(self, energy_body: bytes, retain: bool) -> None:

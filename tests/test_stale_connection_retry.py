@@ -192,6 +192,7 @@ def test_v2_token_rejection_carries_the_code():
 
 from unittest.mock import AsyncMock  # noqa: E402
 
+import aiohttp  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
@@ -201,6 +202,7 @@ from custom_components.iletcomfort.protocols import get_adapter  # noqa: E402
 from tests.test_coordinator import _entry  # noqa: E402
 
 STATUS_REPLY = "aa,23,c3,00,00,00,00,00,00,03,01,01,75"
+ASYNC_STALE = aiohttp.ServerDisconnectedError("Remote end closed connection")
 
 
 def _coordinator(hass: HomeAssistant, sn8: str = "17100003"):
@@ -220,9 +222,9 @@ async def test_rmw_plan_retries_the_fresh_read_and_sends_the_set_once(hass):
         encode=lambda body: "SET",
         description="rmw",
     )
-    client.send_hex_command.side_effect = [STALE, STATUS_REPLY, "ok"]
+    client.async_send_hex_command = AsyncMock(side_effect=[ASYNC_STALE, STATUS_REPLY, "ok"])
     await coord.async_execute_plan(plan)
-    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
+    sent = [c.args[1] for c in client.async_send_hex_command.call_args_list]
     assert sent == ["QUERY", "QUERY", "SET"]
 
 
@@ -230,19 +232,19 @@ async def test_static_plan_warms_the_connection_with_a_retried_status_read(hass)
     coord, client = _coordinator(hass)
     warm_up = get_adapter("17100003").plan_status_read().commands[0]
     plan = WritePlan.static("SET", description="static")
-    client.send_hex_command.side_effect = [STALE, STATUS_REPLY, "ok"]
+    client.async_send_hex_command = AsyncMock(side_effect=[ASYNC_STALE, STATUS_REPLY, "ok"])
     await coord.async_execute_plan(plan)
-    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
+    sent = [c.args[1] for c in client.async_send_hex_command.call_args_list]
     assert sent == [warm_up, warm_up, "SET"]
 
 
 async def test_static_plan_fails_without_a_set_when_the_warm_up_read_fails(hass):
     coord, client = _coordinator(hass)
     plan = WritePlan.static("SET", description="static")
-    client.send_hex_command.side_effect = [STALE, STALE]
+    client.async_send_hex_command = AsyncMock(side_effect=[ASYNC_STALE, ASYNC_STALE])
     with pytest.raises(HomeAssistantError, match="Heat pump command failed"):
         await coord.async_execute_plan(plan)
-    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
+    sent = [c.args[1] for c in client.async_send_hex_command.call_args_list]
     assert "SET" not in sent
     coord.async_request_refresh.assert_not_awaited()
 
@@ -258,10 +260,10 @@ async def test_a_set_that_raises_connection_error_is_not_retried(hass, static):
             encode=lambda body: "SET",
             description="rmw",
         )
-    client.send_hex_command.side_effect = [STATUS_REPLY, STALE, "ok"]
+    client.async_send_hex_command = AsyncMock(side_effect=[STATUS_REPLY, ASYNC_STALE, "ok"])
     with pytest.raises(HomeAssistantError, match="Heat pump command failed"):
         await coord.async_execute_plan(plan)
-    sent = [c.args[1] for c in client.send_hex_command.call_args_list]
+    sent = [c.args[1] for c in client.async_send_hex_command.call_args_list]
     assert sent.count("SET") == 1
 
 

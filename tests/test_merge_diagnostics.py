@@ -118,13 +118,15 @@ def _coordinator(
     coordinator.appliance_meta = dict(meta)
     client = cls.return_value
     client.list_appliances.return_value = [dict(meta)]
-    client.query_status.return_value = _status(_frame(case_id, "0x01"))
+    client.async_query_status = AsyncMock(return_value=_status(_frame(case_id, "0x01")))
     if case_id == HYUNDAI:
-        client.query_sensors.return_value = ITSSensors(raw_body=_HYUNDAI_0x02)
+        client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_HYUNDAI_0x02))
         # The #129 unit rejects 0x10 (code 1214).
         bind_optional_probes(client, {0x10: ApiError("code=1214 System error")})
     else:
-        client.query_sensors.return_value = ITSSensors(raw_body=_frame(case_id, "0x02"))
+        client.async_query_sensors = AsyncMock(
+            return_value=ITSSensors(raw_body=_frame(case_id, "0x02"))
+        )
         bind_optional_probes(
             client,
             {0x10: _frame(case_id, "0x10"), 0x0A: _frame(case_id, "0x0a")},
@@ -254,7 +256,7 @@ async def test_a_confirmed_0x10_that_a_poll_skips_shows_the_reused_subtypes(
     """NØRDIS #120: confirmed 0x10 latches poll; a skipped probe reuses 0x10/0x0A."""
     coordinator, client, entry = _coordinator(hass, NORDIS)
     await _refresh(coordinator)
-    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_TELEMETRY_0x02))
     client.query_optional_probe.reset_mock()
     await _refresh(coordinator)
     assert all(
@@ -351,7 +353,7 @@ async def test_a_push_candidate_latches_from_a_live_0x04_and_is_not_final(
 ) -> None:
     """0x10 not asked (the 0x02 is not a template): "push", latched only by live 0x04."""
     coordinator, client, entry = _coordinator(hass, NORDIS)
-    client.query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
+    client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_TELEMETRY_0x02))
     await _refresh(coordinator)
     assert all(
         call.args[1].subtype != 0x10

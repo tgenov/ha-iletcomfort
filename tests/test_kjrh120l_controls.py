@@ -644,7 +644,7 @@ def mock_client():
     ):
         client = cls.return_value
         client.load_token.return_value = True
-        client.query_sensors.return_value = ITSSensors()
+        client.async_query_sensors = AsyncMock(return_value=ITSSensors())
         bind_optional_probes(client, {0x05: SILENT_REAL_BODY})
         yield client
 
@@ -661,8 +661,10 @@ async def _setup(hass: HomeAssistant, client: MagicMock, body: bytes, *, latched
     entry = MockConfigEntry(domain=DOMAIN, unique_id="user@example.com:APPL1", data=data, version=2)
     entry.add_to_hass(hass)
     client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": KJRH120L_SN8}]
-    client.query_status.return_value = get_adapter(KJRH120L_SN8).decode_status(
-        decode_its_status(bytearray(body))
+    client.async_query_status = AsyncMock(
+        return_value=get_adapter(KJRH120L_SN8).decode_status(
+            decode_its_status(bytearray(body))
+        )
     )
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -694,10 +696,10 @@ async def test_latched_dual_unit_gets_new_entities_and_probes_0x05(
     assert hass.states.get(ids["APPL1_kjrh120l_silent_level"]).state == "Super silent"
     probed_caps = [
         call.args[1].capability
-        for call in mock_client.query_optional_probe.call_args_list
+        for call in mock_client.async_query_optional_probe.call_args_list
     ]
     assert probed_caps == ["kjrh120l_silent", "kjrh120l_unit_params"]
-    mock_client.send_hex_command.assert_not_called()
+    mock_client.async_send_hex_command.assert_not_called()
 
 
 async def test_rejected_0x05_leaves_level_unavailable(hass: HomeAssistant, mock_client):
@@ -716,7 +718,7 @@ async def test_rejected_0x05_leaves_level_unavailable(hass: HomeAssistant, mock_
     assert hass.states.get(ids["APPL1_kjrh120l_silent_level"]).state == STATE_UNAVAILABLE
     assert hass.states.get(ids["APPL1_kjrh120l_silent"]).state == STATE_OFF
     # Both probes disabled for the session after their first rejection.
-    assert mock_client.query_optional_probe.call_count == 2
+    assert mock_client.async_query_optional_probe.call_count == 2
     assert coordinator.capabilities.probe("kjrh120l_silent").supported is False
     assert coordinator.capabilities.probe("kjrh120l_unit_params").supported is False
     assert coordinator.capabilities.probe("atw_silent").supported is None
@@ -835,7 +837,7 @@ async def test_never_dual_unit_gets_no_new_entities(hass: HomeAssistant, mock_cl
     await _setup(hass, mock_client, KJRH120L_SNAPSHOT_B, latched=False)
 
     assert not any(_entity_ids(hass).values())
-    mock_client.query_optional_probe.assert_not_called()
+    mock_client.async_query_optional_probe.assert_not_called()
 
 
 def test_cool_mode_zone1_curve_reads_body79_and_writes_0x35():
