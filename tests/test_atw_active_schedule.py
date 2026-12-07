@@ -226,7 +226,7 @@ def _corpus_0x02_frames() -> list[tuple[str, bytes, bool]]:
     frames = []
     for path in sorted(CORPUS_DIR.glob("*.json")):
         for case in json.loads(path.read_text(encoding="utf-8")):
-            raw = case["frames"].get("0x02")
+            raw = case.get("frames", {}).get("0x02")
             if raw is not None:
                 expected = case.get("expected_atw_0x02_placeholder") is True
                 frames.append((case["id"], _bytes(raw), expected))

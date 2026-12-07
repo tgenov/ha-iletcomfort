@@ -45,7 +45,7 @@ Legend:
 
 ---
 
-## 3. Subtype `0x10` Unit Parameters (`protocols/atw.py`, `apply_atw_unit_params`)
+## 3. Subtype `0x10` Unit Parameters (`protocols/atw/decode.py`, `apply_atw_unit_params`)
 
 Signed 8-bit °C values use `0x7F` as disconnected sentinel (`_ATW_UNIT_SENSOR_DISCONNECTED`).
 
@@ -74,17 +74,19 @@ Signed 8-bit °C values use `0x7F` as disconnected sentinel (`_ATW_UNIT_SENSOR_D
 | `58..59` | `unit_capacity_kw` | uint16 BE ÷ 100, kW | **Hardware-Verified** | Kanion #341 (`3.02` / `2.20 kW` vs. controller "HEAT PUMP CAPACITY", two paired captures). **Dollin-Divergent:** midea-local `current_unit_capacity` reads one byte (`body[58]`). Exposed disabled-by-default as "Heat Pump Capacity" (#366). |
 | `67..70` | `total_kwh` | uint32 BE, kWh | **Hardware-Verified** | NØRDIS #120 (`6463`), Airwell #139 (`6549`), Galmet #118 (`1517` vs. Sinum `1517`), Kanion #341 (`729` / `730` vs. controller "POWER CONSUM") |
 | `71..74` | `total_thermal_kwh` | uint32 BE, kWh | **Hardware-Verified** | Galmet #118 (`7759` vs. RS-485 Sinum `7760`); exposed disabled-by-default |
-| `45..46` | `pressure_low` | uint16 BE | **Candidate (`midea-local`)** | Left unmapped (`2100` on #118, #120 and #341 in every frame; the #341 controller shows only P1) |
-| `75..86` | `instant_power`, etc. | uint32/uint16 BE | **Candidate (`midea-local`)** | Not yet hardware-validated or exposed. All zero on Kanion #341 (the controller capacity is at `58..59`). |
+| `33` | `pump_outdoor` (`body[33] & 0x40`) | bool | **Hardware-Verified** | `fgPumpOOn` (Lua L4664); decoded in `apply_atw_unit_params` (#399). |
+| `45..46` | `pressure_l` | uint16 BE (`0xFFFF` → `None`) | **Hardware-Verified** | Low-side pressure; decoded in `apply_atw_unit_params` (#399). |
+| `83..84` | `instant_power_kw` | uint16 BE ÷ 100, kW (`0xFFFF` → `None`) | **Hardware-Verified** | Instantaneous electrical power (`T_0000_C3_171H120F.lua` L4732; corroborated on #120/#132 standby 0.05 kW and #118 running 0.78 kW; #408). |
+| `85..86` | `instant_renew_power_kw` | uint16 BE ÷ 100, kW (`0xFFFF` → `None`) | **Hardware-Verified** | Instantaneous renewable/thermal power (`T_0000_C3_171H120F.lua` L4734; corroborated on #120/#132 standby 0.00 kW and #118 running 4.26 kW; #408). |
 
 ---
 
 ## 4. Subtype `0x0A` HMI Parameters & Subtypes `0x05` / `0x07` (Silent / ECO)
 
-- **`0x0A` (`apply_atw_hmi_params`, `protocols/atw.py`):**
+- **`0x0A` (`apply_atw_hmi_params`, `protocols/atw/decode.py`):**
   - `body[4..5]` (`comp_total_run_hours`, uint16 BE): **Hardware-Verified (Dollin)** on NØRDIS #120 (`0x1c8f` = `7311 Hrs`) and Airwell #139 (`0x0980` = `2432 Hrs`).
   - `body[2..3]` (`comp_run_minutes`, compressor run time in minutes, uint16 BE): **Hardware-Verified** on Kanion #341 (`0x0e24` = `3620 MIN`, `0x0e6e` = `3694 MIN`, two paired captures) and consistent with NØRDIS #120 (`0x0022` = 34 min). It rose 74 in 75 min while the compressor ran; when it resets is not known, so "Compressor Run Time" is `MEASUREMENT`, not `TOTAL_INCREASING`. Live only: a reused or retained `0x0A` gives only the run-hours counter (#366).
-- **`0x05` / `0x07` (`apply_atw_silent`, `apply_atw_eco`, `protocols/atw.py`, #139 / #188):**
+- **`0x05` / `0x07` (`apply_atw_silent`, `apply_atw_eco`, `protocols/atw/decode.py`, #139 / #188):**
   - **Silence (`0x05`, 10B, Hardware-Verified Airwell #139):** `body[1] & 0x01` = Silent ON/OFF, `& 0x02` = Timer 1, `& 0x08` = Super Silent level (retained even when OFF); `body[2..9]` = Timer 1/2 `HH:MM` schedules.
   - **ECO (`0x07`, 7B, Hardware-Verified Airwell #139; or `0x05 <= 6B` fallback per `midea-local` #300):** `body[1] & 0x01` = `eco_on`, `& 0x02` = `eco_timer_on`; `body[2..6]` = schedule bytes.
 

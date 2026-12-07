@@ -19,16 +19,13 @@ The integration reads three pages:
 - 0x2F12 (energy): cumulative thermal and electrical energy.
 
 The mapped offsets come from one unit, captured on 2026-11-30 with the
-compressor running. They were compared with controller photos taken at a
-different time; that is not a paired capture. Only the fields that agree are
-mapped. A 2026-12-01 log with photos in the same seconds pairs the Zone 1
-target, water outlet, outdoor temperature and run mode (see AGENTS.md). The
-0x2F10 Tp (discharge), Th (suction) and TF probes, the buffer tank, the fans,
-the pump and the pump PWM are not mapped: the integration fields
-``tp_temp`` / ``tf_temp`` / ``th_temp`` mean plate HX / refrigerant / DHW tank,
-which are different sensors. The instantaneous power and capacity in 0x2F12
-are not mapped. Page 0x2F17 is not read. No error-code location is known, so
-``error_code`` is None (unknown, as on KJR-86T3; #319).
+compressor running, plus a 2026-12-01 paired log with controller photos taken
+in the same seconds (Zone 1 target, water outlet, outdoor temperature, run
+mode). Later updates (#402, #406, #409) also decode `0x2010` `error_code` and
+`0x2F10` fan speed, low pressure, target frequency, capacity, pump/IBH outputs,
+component run hours, and temperature probes (`Tp`, `Th`/suction, `Tf`, `T1`,
+`T2`, `T2b`, buffer tank). Instantaneous power in `0x2F12` is not mapped, and
+page `0x2F17` is not read.
 
 Writes use a sparse TLV on page 0x2010 (message type 0x02, body
 ``00 20 10 ff ff ff ff 01 ff ff <field u16 BE> <len u8> <value>``). On
