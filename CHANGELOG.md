@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.55.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.54.0...v0.55.0) (2026-12-07)
+
+
+### Features
+
+* **atw:** support Cool mode switching and remove unsupported Boost switch ([#138](https://github.com/tgenov/ha-iletcomfort/issues/138)) ([#450](https://github.com/tgenov/ha-iletcomfort/issues/450)) ([eccb8ca](https://github.com/tgenov/ha-iletcomfort/commit/eccb8ca21bb547e4cc604f7a50f777304057e485))
+* **kjrh120l:** probe subtype 0x10 for water outlet temperature ([#413](https://github.com/tgenov/ha-iletcomfort/issues/413)) ([#449](https://github.com/tgenov/ha-iletcomfort/issues/449)) ([d199536](https://github.com/tgenov/ha-iletcomfort/commit/d1995363e504f27971fabe5c66f748c30d7079c7))
+
 ## [0.54.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.53.0...v0.54.0) (2026-12-05)
 
 
