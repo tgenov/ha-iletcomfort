@@ -440,7 +440,10 @@ def test_metadata_for_the_installed_version_matches_its_typed_dict() -> None:
         "unit_class": EnergyConverter.UNIT_CLASS,
     }
     keys = set(meta)
-    assert StatisticMetaData.__required_keys__ <= keys
+    # HA 2025.11 still lists deprecated ``has_mean`` in __required_keys__ even
+    # though ``mean_type`` replaced it and StatisticsMeta.from_meta() below
+    # accepts omitting ``has_mean``.
+    assert StatisticMetaData.__required_keys__ - {"has_mean"} <= keys
     assert keys <= StatisticMetaData.__required_keys__ | StatisticMetaData.__optional_keys__
     assert "has_mean" not in meta
     assert meta["unit_of_measurement"] in EnergyConverter.VALID_UNITS

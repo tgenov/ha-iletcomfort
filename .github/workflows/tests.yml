@@ -64,4 +64,8 @@ jobs:
           uv pip install --no-config --exclude-newer 2025-12-01 "pytest-homeassistant-custom-component==0.13.297"
 
       - name: Run pytest against HA 2025.11
+        env:
+          # python-build-standalone 3.13 loads hashed /etc/ssl/certs lazily;
+          # point OpenSSL at Ubuntu's CA bundle so cert_store_stats() sees it.
+          SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
         run: .venv/bin/pytest tests/ -v -n auto
