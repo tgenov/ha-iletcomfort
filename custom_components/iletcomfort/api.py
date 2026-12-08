@@ -7,8 +7,9 @@ library. Contains only the API client classes and protocol functions — no CLI 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .c3_basic import C3BasicStatus
 from .c3_frame import (
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from .protocols.kjrh120l import Kjrh120lStatus
     from .protocols.kjrh120l2 import Kjrh120l2Status
     from .protocols.probes import OptionalProbe
+    from .protocols.read import ReadPlan
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -428,52 +430,53 @@ def decode_its_sensors(body: bytearray) -> ITSSensors:
 
 
 class ILetComfortClient(DollinCloudClient):
-    """Client for the iLetComfort / Midea Dollin cloud API (C3 protocol layer).
+    """Transport client for the iLetComfort / Midea Dollin cloud API (C3 layer).
 
-    For writes the client is transport only: the selected protocol dialect
-    plans the command (``protocols.*.plan_write``) and the coordinator runs the
-    plan's fresh read and SET over ``send_hex_command`` (#113).
+    The client is dialect-agnostic transport: the caller resolves the protocol
+    dialect adapter from ``sn8`` and passes its ``ReadPlan`` / ``OptionalProbe``
+    (or runs ``WritePlan`` over ``send_hex_command``). ``api.py`` never imports
+    ``protocols`` at runtime.
     """
 
-    def query_status(
-        self, appliance_code: str, sn8: str | None = None,
-    ) -> ITSStatus:
-        """Query heat pump status (subtype 0x01).
+    def __init__(
+        self,
+        *args: Any,
+        log_redactor: Callable[[str], str] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self._log_redactor = log_redactor
 
-        ``sn8`` is the appliance's model-code serial prefix. When it maps to a
-        model-specific decode profile (see ``protocols``) the raw frame is
-        re-decoded via that profile's status layout; an unknown/None sn8 uses
-        the STANDARD decode unchanged.
-
-        The query command itself is also profile-aware: the KJRH-120L's cloud
-        rejects the standard long C3 query frame (code 1214) and needs a short
-        ``ffff<ss><ss><ss>ff`` form, so the command is built via
-        the dialect's ``build_query``. Other profiles keep the standard frame.
-        """
-        # Imported lazily to avoid a circular import (protocols imports api).
-        from .protocols import get_adapter, run_read_plan
-
-        plan = get_adapter(sn8).plan_status_read()
-        return run_read_plan(
-            plan, lambda command: self.query_hex_command(appliance_code, command)
+    def _debug_log_raw_response(self, label: str, response_hex: str) -> None:
+        """Log a raw C3 response at DEBUG, never emitting unredacted hex."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        formatted = (
+            self._log_redactor(response_hex)
+            if self._log_redactor is not None
+            else f"<{len(response_hex) // 2} bytes>"
         )
+        _LOGGER.debug("%s raw response: %s", label, formatted)
+
+    def query_status(
+        self, appliance_code: str, plan: ReadPlan[ITSStatus],
+    ) -> ITSStatus:
+        """Execute a dialect-planned status read over ``query_hex_command``."""
+        replies = tuple(
+            self.query_hex_command(appliance_code, command)
+            for command in plan.commands
+        )
+        return plan.decode(replies)
 
     def query_sensors(
-        self, appliance_code: str, sn8: str | None = None,
+        self, appliance_code: str, plan: ReadPlan[ITSSensors],
     ) -> ITSSensors:
-        """Query heat pump sensors (subtype 0x02 or dialect-owned read plan).
-
-        ``sn8`` selects the dialect's read plan: standard/ATW/AQUAPURA query
-        subtype 0x02, KJRH-120L uses the short ``ffff020202ff`` form, and
-        KJR-86T3 reads tables 1000 + 900, and KJRH-120L2 reads page 0x2F10.
-        """
-        # Imported lazily to avoid a circular import (protocols imports api).
-        from .protocols import get_adapter, run_read_plan
-
-        plan = get_adapter(sn8).plan_sensors_read()
-        return run_read_plan(
-            plan, lambda command: self.query_hex_command(appliance_code, command)
+        """Execute a dialect-planned sensors read over ``query_hex_command``."""
+        replies = tuple(
+            self.query_hex_command(appliance_code, command)
+            for command in plan.commands
         )
+        return plan.decode(replies)
 
     def _query_c3_subtype(
         self,
@@ -492,14 +495,7 @@ class ILetComfortClient(DollinCloudClient):
         if command is None:
             command = build_c3_query(subtype)
         response_hex = self.query_hex_command(appliance_code, command)
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            # Imported lazily to avoid a circular import (protocols imports api).
-            from .protocols.redact import redact_frame_hex_for_log
-
-            # A 0x10 reply holds the unit serial: log the masked form only.
-            _LOGGER.debug(
-                "%s raw response: %s", label, redact_frame_hex_for_log(response_hex)
-            )
+        self._debug_log_raw_response(label, response_hex)
         raw = parse_hex_response(response_hex)
         body_type, body = extract_c3_body(raw)
         if body_type not in expected_types or len(body) < min_len:
@@ -546,28 +542,28 @@ class ILetComfortClient(DollinCloudClient):
     # -- native async aiohttp C3 queries (injected websession) ---------------
 
     async def async_query_status(
-        self, appliance_code: str, sn8: str | None = None,
+        self, appliance_code: str, plan: ReadPlan[ITSStatus],
     ) -> ITSStatus:
         """Async counterpart to :meth:`query_status` over the injected websession."""
-        from .protocols import async_run_read_plan, get_adapter
-
-        plan = get_adapter(sn8).plan_status_read()
-        return await async_run_read_plan(
-            plan,
-            lambda command: self.async_query_hex_command(appliance_code, command),
+        replies = tuple(
+            [
+                await self.async_query_hex_command(appliance_code, command)
+                for command in plan.commands
+            ]
         )
+        return plan.decode(replies)
 
     async def async_query_sensors(
-        self, appliance_code: str, sn8: str | None = None,
+        self, appliance_code: str, plan: ReadPlan[ITSSensors],
     ) -> ITSSensors:
         """Async counterpart to :meth:`query_sensors` over the injected websession."""
-        from .protocols import async_run_read_plan, get_adapter
-
-        plan = get_adapter(sn8).plan_sensors_read()
-        return await async_run_read_plan(
-            plan,
-            lambda command: self.async_query_hex_command(appliance_code, command),
+        replies = tuple(
+            [
+                await self.async_query_hex_command(appliance_code, command)
+                for command in plan.commands
+            ]
         )
+        return plan.decode(replies)
 
     async def _async_query_c3_subtype(
         self,
@@ -583,12 +579,7 @@ class ILetComfortClient(DollinCloudClient):
         if command is None:
             command = build_c3_query(subtype)
         response_hex = await self.async_query_hex_command(appliance_code, command)
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            from .protocols.redact import redact_frame_hex_for_log
-
-            _LOGGER.debug(
-                "%s raw response: %s", label, redact_frame_hex_for_log(response_hex)
-            )
+        self._debug_log_raw_response(label, response_hex)
         raw = parse_hex_response(response_hex)
         body_type, body = extract_c3_body(raw)
         if body_type not in expected_types or len(body) < min_len:

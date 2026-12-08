@@ -270,11 +270,12 @@ def test_unused_temperature_marker_stays_unknown() -> None:
 def test_client_queries_route_to_page_reads() -> None:
     client = _client()
     replies = _replies()
+    adapter = get_adapter(KJRH120L2_SN8)
     with patch.object(
         client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
     ) as send:
-        status = client.query_status("APPL1", sn8=KJRH120L2_SN8)
-        sensors = client.query_sensors("APPL1", sn8=KJRH120L2_SN8)
+        status = client.query_status("APPL1", adapter.plan_status_read())
+        sensors = client.query_sensors("APPL1", adapter.plan_sensors_read())
     assert status.raw_body == CONFIG
     assert status.total_kwh == 3342.0
     assert sensors.raw_body == TELEMETRY
@@ -286,13 +287,20 @@ def test_client_queries_route_to_page_reads() -> None:
     ]
 
 
-@pytest.mark.parametrize("method", ["query_status", "query_sensors"])
-def test_echoed_page_query_raises(method: str) -> None:
+@pytest.mark.parametrize(
+    ("method", "plan_method"),
+    [
+        ("query_status", "plan_status_read"),
+        ("query_sensors", "plan_sensors_read"),
+    ],
+)
+def test_echoed_page_query_raises(method: str, plan_method: str) -> None:
     client = _client()
+    plan = getattr(get_adapter(KJRH120L2_SN8), plan_method)()
     with patch.object(client, "send_hex_command", return_value=ECHO), pytest.raises(
         ApiError
     ):
-        getattr(client, method)("APPL1", sn8=KJRH120L2_SN8)
+        getattr(client, method)("APPL1", plan)
 
 
 def test_page_mismatch_error_does_not_contain_the_reply() -> None:
@@ -324,7 +332,7 @@ def test_echoed_energy_page_keeps_configuration() -> None:
     with patch.object(
         client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
     ):
-        status = client.query_status("APPL1", sn8=KJRH120L2_SN8)
+        status = client.query_status("APPL1", get_adapter(KJRH120L2_SN8).plan_status_read())
     assert status.mode_name == "Heat"
     assert status.kjrh120l2 is not None
     assert status.kjrh120l2.zone1_target == 65.0

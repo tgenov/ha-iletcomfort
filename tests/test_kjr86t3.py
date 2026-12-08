@@ -259,11 +259,12 @@ def test_table_mismatch_error_does_not_contain_the_reply() -> None:
 def test_client_queries_route_to_table_reads() -> None:
     client = _client()
     replies = _replies()
+    adapter = get_adapter(KJR86T3_SN8)
     with patch.object(
         client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
     ) as send:
-        status = client.query_status("APPL1", sn8=KJR86T3_SN8)
-        sensors = client.query_sensors("APPL1", sn8=KJR86T3_SN8)
+        status = client.query_status("APPL1", adapter.plan_status_read())
+        sensors = client.query_sensors("APPL1", adapter.plan_sensors_read())
     assert status.t5s_def == 55.0
     assert sensors.th_temp == 57.5
     sent = [call.args[1] for call in send.call_args_list]
@@ -280,7 +281,7 @@ def test_echoed_table_query_raises() -> None:
     with patch.object(
         client, "send_hex_command", side_effect=lambda _code, cmd: cmd
     ), pytest.raises(ApiError):
-        client.query_status("APPL1", sn8=KJR86T3_SN8)
+        client.query_status("APPL1", get_adapter(KJR86T3_SN8).plan_status_read())
 
 
 # -- projections ------------------------------------------------------------------

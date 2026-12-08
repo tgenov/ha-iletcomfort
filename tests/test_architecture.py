@@ -623,3 +623,45 @@ def test_entity_platforms_do_not_import_platform_submodules() -> None:
         "homeassistant.components.<platform> instead of internal submodules:\n"
         + "\n".join(violations)
     )
+
+
+def test_api_does_not_import_protocols_at_runtime() -> None:
+    """api.py must remain transport-only with zero runtime imports of protocols/."""
+    tree = _parse(PACKAGE_ROOT / "api.py")
+    violations: list[str] = []
+
+    class _RuntimeImportVisitor(ast.NodeVisitor):
+        def visit_If(self, node: ast.If) -> None:
+            is_type_checking = (
+                isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING"
+            ) or (
+                isinstance(node.test, ast.Attribute)
+                and node.test.attr == "TYPE_CHECKING"
+            )
+            if is_type_checking:
+                for stmt in node.orelse:
+                    self.visit(stmt)
+                return
+            self.generic_visit(node)
+
+        def visit_Import(self, node: ast.Import) -> None:
+            for alias in node.names:
+                if "protocols" in alias.name.split("."):
+                    violations.append(f"api.py:{node.lineno} imports {alias.name}")
+
+        def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+            mod = node.module or ""
+            if "protocols" in mod.split("."):
+                violations.append(f"api.py:{node.lineno} imports from {mod}")
+                return
+            for alias in node.names:
+                if alias.name == "protocols":
+                    violations.append(
+                        f"api.py:{node.lineno} imports {alias.name} from {mod or '.'}"
+                    )
+
+    _RuntimeImportVisitor().visit(tree)
+    assert not violations, (
+        "api.py must not import protocols/ at runtime (pass ReadPlan / redactor in):\n"
+        + "\n".join(violations)
+    )

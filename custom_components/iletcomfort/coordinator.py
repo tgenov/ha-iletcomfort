@@ -91,6 +91,7 @@ from .protocols import (
     project_entity_capabilities,
     project_zone2_climate_view,
 )
+from .protocols.redact import redact_frame_hex_for_log
 from .push_supervisor import (
     PRIMARY_PUSH_RETRY_SECONDS as PRIMARY_PUSH_RETRY_SECONDS,
 )
@@ -167,6 +168,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         self.client = ILetComfortClient(
             api_base=api_base,
             websession=_try_get_clientsession(hass),
+            log_redactor=redact_frame_hex_for_log,
         )
         self.appliance_code: str = entry.data.get(CONF_APPLIANCE_CODE, "")
         self._region = region
@@ -634,6 +636,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         self._restore_counter_source()
         cached: HeatPumpState | None = self.data
         sn8 = self.sn8
+        adapter = get_adapter(sn8)
 
         # The poll start on the monotonic clock (#314 decision, #347): a 0x01
         # push that arrives from now on wins over this poll's status reply,
@@ -641,7 +644,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         poll_started_at = time.monotonic()
         try:
             status: ITSStatus = await self.client.async_query_status(
-                self.appliance_code, sn8
+                self.appliance_code, adapter.plan_status_read()
             )
             status_received_at = dt_util.utcnow()
             self._apply_transition(
@@ -672,7 +675,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
 
         try:
             sensors: ITSSensors = await self.client.async_query_sensors(
-                self.appliance_code, sn8
+                self.appliance_code, adapter.plan_sensors_read()
             )
             self._apply_transition(
                 self.health_machine.record_query_result("sensors", succeeded=True),

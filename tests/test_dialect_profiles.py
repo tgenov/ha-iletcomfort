@@ -974,8 +974,8 @@ def test_query_status_standard_path_unchanged_with_unknown_sn8():
     """query_status with an unknown sn8 returns the identical legacy decode."""
     client = _make_client()
     with patch_send(client, _c3_frame(ISSUE_11_STATUS_BODY)):
-        std = client.query_status("APPL1")
-        with_sn8 = client.query_status("APPL1", sn8="UNKNOWN8")
+        std = client.query_status("APPL1", get_adapter(None).plan_status_read())
+        with_sn8 = client.query_status("APPL1", get_adapter("UNKNOWN8").plan_status_read())
 
     assert with_sn8.set_temperature == std.set_temperature
     assert with_sn8.error_code == std.error_code
@@ -986,7 +986,7 @@ def test_query_status_atw_routes_through_atw_layout():
     """query_status with the ATW sn8 applies the ATW status layout."""
     client = _make_client()
     with patch_send(client, _c3_frame(ATW_FRAMES["state1"])):
-        status = client.query_status("APPL1", sn8=ATW_SN8)
+        status = client.query_status("APPL1", get_adapter(ATW_SN8).plan_status_read())
 
     assert status.set_temperature == 50
     assert status.t5s_def == 21.0

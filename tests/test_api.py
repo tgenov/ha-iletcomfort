@@ -14,6 +14,8 @@ from custom_components.iletcomfort.api import (
     build_c3_query,
     mask_identifier,
 )
+from custom_components.iletcomfort.protocols import get_adapter
+from custom_components.iletcomfort.protocols.redact import redact_frame_hex_for_log
 
 
 def _make_client() -> ILetComfortClient:
@@ -90,6 +92,14 @@ def test_login_raises_auth_error_only_for_auth_code_range():
             assert str(api_code) in str(exc_info.value)
 
 
+def _std_status_plan():
+    return get_adapter(None).plan_status_read()
+
+
+def _std_sensors_plan():
+    return get_adapter(None).plan_sensors_read()
+
+
 def test_query_sensors_raises_on_echo_only_frame():
     """A sensors response that is just the subtype echo must raise ApiError.
 
@@ -101,7 +111,7 @@ def test_query_sensors_raises_on_echo_only_frame():
     echo_only = _c3_frame(b"\x02")
     with patch.object(client, "send_hex_command", return_value=echo_only):
         with pytest.raises(ApiError) as exc_info:
-            client.query_sensors("APPL1")
+            client.query_sensors("APPL1", _std_sensors_plan())
 
     assert "truncated" in str(exc_info.value)
 
@@ -117,7 +127,7 @@ def test_query_sensors_raises_on_partial_frame():
     thirty_one = _c3_frame(bytes(31))
     with patch.object(client, "send_hex_command", return_value=thirty_one):
         with pytest.raises(ApiError):
-            client.query_sensors("APPL1")
+            client.query_sensors("APPL1", _std_sensors_plan())
 
 
 def test_query_sensors_accepts_full_data_block():
@@ -127,7 +137,7 @@ def test_query_sensors_accepts_full_data_block():
     body[1] = 0x07   # status_byte = body[d+0]
     body[30] = 230   # odu_voltage = body[d+29]
     with patch.object(client, "send_hex_command", return_value=_c3_frame(bytes(body))):
-        sensors = client.query_sensors("APPL1")
+        sensors = client.query_sensors("APPL1", _std_sensors_plan())
 
     assert sensors.status_byte == 0x07
     assert sensors.odu_voltage == 230
@@ -139,7 +149,7 @@ def test_query_status_raises_on_truncated_frame():
     truncated = _c3_frame(b"\x01\x00")  # subtype echo + 1 byte, < 6 bytes
     with patch.object(client, "send_hex_command", return_value=truncated):
         with pytest.raises(ApiError) as exc_info:
-            client.query_status("APPL1")
+            client.query_status("APPL1", _std_status_plan())
 
     assert "truncated" in str(exc_info.value)
 
@@ -150,7 +160,7 @@ def test_query_status_decodes_full_frame():
     # d=1, so body[2] (d+1) is the mode byte; set it to 1 (Heat).
     body = bytes([0x01, 0x00, 0x01]) + bytes(17)  # 20-byte body, >= 6
     with patch.object(client, "send_hex_command", return_value=_c3_frame(body)):
-        status = client.query_status("APPL1")
+        status = client.query_status("APPL1", _std_status_plan())
 
     assert isinstance(status, ITSStatus)
     assert status.mode == 1
@@ -186,7 +196,7 @@ def test_query_sensors_scales_odu_current_to_amps():
         client, "send_hex_command",
         return_value=_c3_frame(ISSUE_11_SENSORS_BODY),
     ):
-        sensors = client.query_sensors("APPL1")
+        sensors = client.query_sensors("APPL1", _std_sensors_plan())
 
     assert sensors.odu_current == 4.0
     assert sensors.odu_voltage == 235
@@ -200,7 +210,7 @@ def test_query_status_marks_compressor_running_from_frequency():
         client, "send_hex_command",
         return_value=_c3_frame(ISSUE_11_STATUS_BODY),
     ):
-        status = client.query_status("APPL1")
+        status = client.query_status("APPL1", _std_status_plan())
 
     assert status.comp_frq == 51
     assert status.status_flags_raw == 0x80
@@ -222,7 +232,7 @@ def test_query_status_uses_short_command_for_kjrh120l():
     with patch.object(
         client, "send_hex_command", return_value=_c3_frame(body),
     ) as mock_send:
-        client.query_status("APPL1", sn8=KJRH120L_SN8)
+        client.query_status("APPL1", get_adapter(KJRH120L_SN8).plan_status_read())
 
     assert mock_send.call_args.args[1] == "ffff010101ff"
 
@@ -234,7 +244,7 @@ def test_query_status_uses_long_command_for_standard_sn8():
     with patch.object(
         client, "send_hex_command", return_value=_c3_frame(body),
     ) as mock_send:
-        client.query_status("APPL1")
+        client.query_status("APPL1", _std_status_plan())
 
     assert mock_send.call_args.args[1] == build_c3_query(0x01)
 
@@ -247,7 +257,7 @@ def test_query_sensors_uses_short_command_for_kjrh120l():
     with patch.object(
         client, "send_hex_command", return_value=_c3_frame(bytes(body)),
     ) as mock_send:
-        client.query_sensors("APPL1", sn8=KJRH120L_SN8)
+        client.query_sensors("APPL1", get_adapter(KJRH120L_SN8).plan_sensors_read())
 
     assert mock_send.call_args.args[1] == "ffff020202ff"
 
@@ -260,7 +270,7 @@ def test_query_sensors_uses_long_command_for_standard_sn8():
     with patch.object(
         client, "send_hex_command", return_value=_c3_frame(bytes(body)),
     ) as mock_send:
-        client.query_sensors("APPL1")
+        client.query_sensors("APPL1", _std_sensors_plan())
 
     assert mock_send.call_args.args[1] == build_c3_query(0x02)
 
@@ -272,10 +282,31 @@ def test_status_flag_zero_and_no_frequency_keeps_compressor_off():
     # after the subtype leave both the flag byte and comp_frq at 0.
     body = bytes([0x01]) + bytes(49)
     with patch.object(client, "send_hex_command", return_value=_c3_frame(body)):
-        status = client.query_status("APPL1")
+        status = client.query_status("APPL1", _std_status_plan())
 
     assert status.comp_frq == 0
     assert status.comp_running is False
+
+
+def test_debug_log_raw_response_redacts_or_omits_hex(caplog):
+    """Without a redactor, DEBUG logs emit only byte length; with one, redacted hex."""
+    import logging
+
+    raw_hex = _c3_frame(bytes([0x0A]) + bytes(20))
+    plain_client = _make_client()
+    with caplog.at_level(logging.DEBUG, logger="custom_components.iletcomfort.api"):
+        plain_client._debug_log_raw_response("probe", raw_hex)
+    assert "bytes>" in caplog.text
+    assert raw_hex.lower() not in caplog.text
+
+    caplog.clear()
+    redacting_client = ILetComfortClient(
+        api_base="https://example.test",
+        log_redactor=redact_frame_hex_for_log,
+    )
+    with caplog.at_level(logging.DEBUG, logger="custom_components.iletcomfort.api"):
+        redacting_client._debug_log_raw_response("probe", raw_hex)
+    assert f"probe raw response: {redact_frame_hex_for_log(raw_hex)}" in caplog.text
 
 
 # --- App client certificate issuance (MQTT push, issue #55) --------------------

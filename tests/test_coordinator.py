@@ -397,9 +397,11 @@ async def test_poll_passes_sn8_and_applies_atw_overrides(hass: HomeAssistant):
     ):
         result = await coord._poll()
 
-    # sn8 must be forwarded to both queries (so KJRH-120L gets the short cmd).
-    assert client.async_query_status.call_args.args == ("APPL1", "171H120F")
-    assert client.async_query_sensors.call_args.args == ("APPL1", "171H120F")
+    # The coordinator resolves the ATW adapter and passes its read plans.
+    assert client.async_query_status.call_args.args[0] == "APPL1"
+    assert client.async_query_status.call_args.args[1].description == "c3_status_0x01"
+    assert client.async_query_sensors.call_args.args[0] == "APPL1"
+    assert client.async_query_sensors.call_args.args[1].description == "c3_sensors_0x02"
     # th_temp (DHW Tank Temperature sensor) now reflects the tank reading.
     assert result.sensors.th_temp == 46.0
     # Water Inlet (twin_temp) stays honest — never the tank value.
@@ -424,8 +426,10 @@ async def test_poll_standard_leaves_sensors_untouched(hass: HomeAssistant):
     ):
         result = await coord._poll()
 
-    assert client.async_query_status.call_args.args == ("APPL1", None)
-    assert client.async_query_sensors.call_args.args == ("APPL1", None)
+    assert client.async_query_status.call_args.args[0] == "APPL1"
+    assert client.async_query_status.call_args.args[1].description == "c3_status_0x01"
+    assert client.async_query_sensors.call_args.args[0] == "APPL1"
+    assert client.async_query_sensors.call_args.args[1].description == "c3_sensors_0x02"
     assert result.sensors is sensors  # STANDARD is a no-op (object identity)
     assert result.sensors.twin_temp == 12.0  # unchanged by STANDARD
 
@@ -633,7 +637,9 @@ async def test_poll_recovers_missing_model_metadata(hass: HomeAssistant):
         await coord._poll()
         await coord._poll()
     assert coord.appliance_meta == matching
-    client.async_query_status.assert_called_with("APPL1", "171H120F")
+    assert coord.sn8 == "171H120F"
+    assert client.async_query_status.call_args.args[0] == "APPL1"
+    assert client.async_query_status.call_args.args[1].description == "c3_status_0x01"
     assert client.list_appliances.call_count == 2
 
 
