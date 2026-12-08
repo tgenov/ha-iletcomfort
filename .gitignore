@@ -6,6 +6,8 @@ __pycache__/
 .storage/
 .venv/
 .pytest_cache/
+.coverage
+.coverage.*
 
 .DS_Store
 
@@ -14,6 +16,8 @@ __pycache__/
 # hardcoded third-party credentials.
 plugin-bundles/
 *.wgt
+/*.zip
+T_*.lua
 .iletcomfort_plugin_token.json
 .iletcomfort_energy_token*.json
 

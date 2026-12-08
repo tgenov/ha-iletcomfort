@@ -18,10 +18,10 @@ jobs:
     name: pytest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install uv and Python
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -36,7 +36,7 @@ jobs:
         run: uv run --no-sync mypy custom_components/iletcomfort/
 
       - name: Run pytest
-        run: uv run --no-sync pytest tests/ -v -n auto
+        run: uv run --no-sync pytest tests/ -v -n auto --cov=custom_components/iletcomfort --cov-report=term-missing:skip-covered
 
   # Verify backwards compatibility against the hacs.json minimum HA floor
   # (2025.11.x / Python 3.13, via 2025.11.3) so newer HA submodule splits or
@@ -45,10 +45,10 @@ jobs:
     name: pytest (HA 2025.11 / Python 3.13)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install uv and Python 3.13
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.13"
           enable-cache: true
