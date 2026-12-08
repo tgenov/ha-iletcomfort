@@ -658,3 +658,14 @@ def test_api_does_not_import_protocols_at_runtime() -> None:
         "api.py must not import protocols/ at runtime (pass ReadPlan / redactor in):\n"
         + "\n".join(violations)
     )
+
+
+def test_protocols_base_does_not_import_dialect_modules() -> None:
+    """protocols/base.py (HeatPumpState & ProtocolAdapter) must stay dialect-agnostic."""
+    tree = _parse(PROTOCOLS_DIR / "base.py")
+    violations = sorted(_dialect_symbols(tree, DIALECT_MODULES))
+    assert not violations, (
+        "protocols/base.py must not import concrete dialect modules "
+        "(project via ProtocolAdapter.project_state -> DialectStateView):\n"
+        + "\n".join(violations)
+    )
