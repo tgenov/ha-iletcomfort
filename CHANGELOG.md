@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.55.4](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.3...v0.55.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* mask the account password in config, reauth and reconfigure forms ([#473](https://github.com/tgenov/ha-iletcomfort/issues/473)) ([b3ca204](https://github.com/tgenov/ha-iletcomfort/commit/b3ca204f5e5464e3c41da3de4ba8b99df0353476))
+
 ## [0.55.3](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.2...v0.55.3) (2026-12-08)
 
 
