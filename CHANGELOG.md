@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.55.3](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.2...v0.55.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* report unknown ATW error_code on non-C3 frames and split config flow API errors ([#469](https://github.com/tgenov/ha-iletcomfort/issues/469)) ([502153d](https://github.com/tgenov/ha-iletcomfort/commit/502153dd052be804bf10999d92de55e206233060))
+
 ## [0.55.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.1...v0.55.2) (2026-12-07)
 
 
