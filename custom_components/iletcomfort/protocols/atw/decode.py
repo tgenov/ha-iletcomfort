@@ -222,6 +222,9 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
     # Only the MQTT 0x04 push carries an IBH signal on ATW (#129): unknown
     # until one arrives, never False.
     status.ibh_running = None
+    # Error code is only known when the frame matches the C3 basic layout
+    # (body[23], #129). Non-C3-basic or short ATW frames stay None (P2).
+    status.error_code = None
     body_len = len(body)
 
     if body_len <= ATW_DHW_TANK_TEMP_INDEX:
@@ -232,12 +235,10 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
     status.pump_system = bool(flags & ATW_SPACE_HEAT_DEMAND_BIT)
 
     status.set_temperature = body[ATW_DHW_SETPOINT_INDEX]
-    status.error_code = 0
 
     basic = decode_c3_basic(body)
     if basic is not None:
         status.dialect_status = AtwDialectStatus(c3_basic=basic)
-    if basic is not None:
         # body[23] is the C3 basic error code (midea-local C3BasicBody). It
         # is 0 in every corpus capture; #129 shows 69 (E8) set, then cleared.
         # Without a C3 basic match there is no evidence for body[23].
