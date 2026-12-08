@@ -35,7 +35,7 @@ from custom_components.iletcomfort.protocols import (
     StandardAdapter,
     build_snapshot,
     get_adapter,
-    is_kjrh120l_dual_state,
+    has_dual_zone_dhw_state,
     merge_atw_energy_notify,
 )
 from custom_components.iletcomfort.protocols.atw import atw_features, decode_atw_status
@@ -253,11 +253,11 @@ def test_heat_pump_state_climate_helpers_and_kjrh120l_dual() -> None:
         profile=ModelProfile.KJRH120L, variant="kjrh120l_pure_dhw", status=ITSStatus()
     )
     assert kjrh_state.climate_temp_bounds(MODE_HEAT) == (20.0, 70.0)
-    assert is_kjrh120l_dual_state(KJRH120L_SN8, None, True) is True
-    assert is_kjrh120l_dual_state(KJRH120L_SN8, None, False) is False
-    assert is_kjrh120l_dual_state(ATW_SN8, None, True) is False
+    assert has_dual_zone_dhw_state(KJRH120L_SN8, None, True) is True
+    assert has_dual_zone_dhw_state(KJRH120L_SN8, None, False) is False
+    assert has_dual_zone_dhw_state(ATW_SN8, None, True) is False
     assert (
-        is_kjrh120l_dual_state(
+        has_dual_zone_dhw_state(
             KJRH120L_SN8,
             HeatPumpState(
                 profile=ModelProfile.KJRH120L,
@@ -275,14 +275,14 @@ def test_all_dialect_adapters_implement_common_seam() -> None:
     std = get_adapter(None)
     assert std.climate_current_temperature(ITSSensors(twin_temp=22.0, th_temp=45.0)) == 22.0
     assert std.climate_temp_bounds(None, MODE_HEAT) == (10.0, 40.0)
-    assert std.is_kjrh120l_dual(None, True) is False
+    assert std.has_dual_zone_dhw(None, True) is False
     assert std.c3_basic(None) is None
 
     aqua = get_adapter(AQUAPURA_SN8)
     assert aqua.climate_current_temperature(ITSSensors(th_temp=42.0, twout_temp=30.0)) == 42.0
     assert aqua.climate_current_temperature(ITSSensors(th_temp=0.0, twout_temp=30.0)) == 30.0
     assert aqua.climate_temp_bounds(None, MODE_COOL) == (12.0, 40.0)
-    assert aqua.is_kjrh120l_dual(None, True) is False
+    assert aqua.has_dual_zone_dhw(None, True) is False
     assert aqua.c3_basic(None) is None
 
     atw = get_adapter(ATW_SN8)
@@ -294,14 +294,14 @@ def test_all_dialect_adapters_implement_common_seam() -> None:
         ITSSensors(th_temp=46.0, raw_body=ATW_PLACEHOLDER_SENSORS_BODY)
     ) is None
     assert atw.climate_temp_bounds(atw_status, MODE_HEAT) == (25.0, 55.0)
-    assert atw.is_kjrh120l_dual(atw_status, True) is False
+    assert atw.has_dual_zone_dhw(atw_status, True) is False
     assert atw.c3_basic(atw_status) is atw_status.c3_basic
 
     kjrh = get_adapter(KJRH120L_SN8)
     assert kjrh.climate_current_temperature(ITSSensors(twin_temp=19.0)) == 19.0
     assert kjrh.climate_temp_bounds(None, MODE_HEAT) == (20.0, 70.0)
-    assert kjrh.is_kjrh120l_dual(None, True) is True
-    assert kjrh.is_kjrh120l_dual(None, False) is False
+    assert kjrh.has_dual_zone_dhw(None, True) is True
+    assert kjrh.has_dual_zone_dhw(None, False) is False
     assert kjrh.c3_basic(atw_status) is None
 
 

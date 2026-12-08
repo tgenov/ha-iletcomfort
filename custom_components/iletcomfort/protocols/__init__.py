@@ -160,13 +160,13 @@ def project_zone2_climate_view(
     return read_only_climate_view(view, ctx)
 
 
-def is_kjrh120l_dual_state(
+def has_dual_zone_dhw_state(
     sn8: str | None, state: HeatPumpState | None, zone1_latched: bool
 ) -> bool:
-    """Return whether a KJRH-120L unit has the dual Zone-1 capability (#192)."""
+    """Return whether the unit has the dual Zone-1 + DHW capability (#192)."""
     if state is not None:
-        return state.is_kjrh120l_dual(zone1_latched)
-    return get_adapter(sn8).is_kjrh120l_dual(None, zone1_latched)
+        return state.has_dual_zone_dhw(zone1_latched)
+    return get_adapter(sn8).has_dual_zone_dhw(None, zone1_latched)
 
 
 __all__ = [
@@ -205,7 +205,7 @@ __all__ = [
     "WritePlan",
     "WriteRefused",
     "get_adapter",
-    "is_kjrh120l_dual_state",
+    "has_dual_zone_dhw_state",
     "all_probe_specs",
     "is_push_energy_frame",
     "merge_atw_energy_notify",

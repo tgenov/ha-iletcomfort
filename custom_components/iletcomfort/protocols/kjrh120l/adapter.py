@@ -1,0 +1,197 @@
+"""KJRH-120L protocol dialect adapter (sn8 17100003)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from ...api import ITSSensors, ITSStatus
+from ...commands import HeatPumpCommand
+from ..adapter import BaseProtocolAdapter
+from ..probes import OptionalProbe, OverlayContext
+from ..profile import ModelProfile
+from ..views import ClimateView, EntityCapabilities, EntitySupport, ViewContext
+from ..write import WriteContext, WritePlan
+from .control import (
+    KJRH120L_TEMP_MAX,
+    KJRH120L_TEMP_MIN,
+    build_kjrh120l_query,
+    kjrh120l_climate_view,
+    kjrh120l_is_dual,
+    kjrh120l_zone1_target_support,
+    plan_kjrh120l_write,
+)
+from .decode import (
+    KJRH120L_DHW_TEMP_MAX,
+    KJRH120L_DHW_TEMP_MIN,
+    KJRH120L_SILENT_MIN_LEN,
+    KJRH120L_SILENT_SUBTYPE,
+    KJRH120L_UNIT_PARAMS_MIN_LEN,
+    KJRH120L_UNIT_PARAMS_SUBTYPE,
+    apply_kjrh120l_silent,
+    apply_kjrh120l_unit_params,
+    decode_kjrh120l_status,
+    kjrh120l_has_zone1,
+    kjrh120l_silent_block,
+    kjrh120l_status,
+    mask_kjrh120l_unit_params_serial,
+    validate_kjrh120l_unit_params,
+)
+
+# The KJRH-120L 0x02 sensors frame is mostly zero and no field in it has ever
+# matched the official app (#131/#136/#142/#119), so nothing from it is
+# published; one capture carried bytes that decoded as refrigerant 100 °C /
+# plate HX 8 °C. decode_sensors is therefore an allowlist: it keeps only the
+# raw body (for diagnostics) and fields validated from another frame. Today
+# that is t4, taken from status body[57]; nothing from 0x02 is published.
+
+_KJRH120L_SILENT_PROBE = OptionalProbe(
+    subtype=KJRH120L_SILENT_SUBTYPE,
+    label="KJRH-120L silent",
+    min_len=KJRH120L_SILENT_MIN_LEN,
+    command=build_kjrh120l_query(KJRH120L_SILENT_SUBTYPE),
+    validate=kjrh120l_silent_block,
+    query_label="KJRH-120L silent (0x05)",
+    capability="kjrh120l_silent",
+    diagnostics_key="0x05_kjrh120l_silent",
+)
+_KJRH120L_UNIT_PARAMS_PROBE = OptionalProbe(
+    subtype=KJRH120L_UNIT_PARAMS_SUBTYPE,
+    label="KJRH-120L unit parameters",
+    min_len=KJRH120L_UNIT_PARAMS_MIN_LEN,
+    command=build_kjrh120l_query(KJRH120L_UNIT_PARAMS_SUBTYPE),
+    sanitize=mask_kjrh120l_unit_params_serial,
+    validate=validate_kjrh120l_unit_params,
+    query_label="KJRH-120L unit_params (0x10)",
+    capability="kjrh120l_unit_params",
+    diagnostics_key="0x10_kjrh120l_unit_params",
+)
+KJRH120L_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (
+    _KJRH120L_SILENT_PROBE,
+    _KJRH120L_UNIT_PARAMS_PROBE,
+)
+
+
+class Kjrh120lAdapter(BaseProtocolAdapter):
+    """Dialect adapter for KJRH-120L controllers (pure-DHW and dual Zone-1 + DHW)."""
+
+    profile = ModelProfile.KJRH120L
+    probe_catalogue: tuple[OptionalProbe, ...] = KJRH120L_PROBE_CATALOGUE
+    dhw_default_target_range: tuple[float, float] | None = (
+        float(KJRH120L_DHW_TEMP_MIN),
+        float(KJRH120L_DHW_TEMP_MAX),
+    )
+    latches_zone1_capability = True
+    # Silent is status body[21] only; the legacy ITS ctrl_flag is not decoded
+    # for this controller, so a body without body[21] reads unknown.
+    legacy_silent_flag = False
+
+    def build_query(self, subtype: int) -> str:
+        return build_kjrh120l_query(subtype)
+
+    def decode_status(self, status: ITSStatus) -> ITSStatus:
+        return decode_kjrh120l_status(status.raw_body)
+
+    def decode_sensors(
+        self, sensors: ITSSensors, status: ITSStatus
+    ) -> ITSSensors:
+        # Allowlist: start from "nothing reported" and keep only the raw
+        # body plus status-frame temperatures (T4 outdoor + T5 DHW tank).
+        return ITSSensors(
+            raw_body=sensors.raw_body,
+            t4_temp=kjrh120l_status(status).outdoor_temp,
+            th_temp=status.box_bottom_temp,
+        )
+
+    def optional_probes(
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
+    ) -> tuple[OptionalProbe, ...]:
+        # Ask for optional subtypes only on a dual Zone-1 unit (latched or
+        # seen in this frame), so pure-DHW units never send extra queries.
+        # Each probe disables itself for the session on rejection or an
+        # unexpected header.
+        if not kjrh120l_is_dual(status, zone1_latched):
+            return ()
+        probes: list[OptionalProbe] = []
+        if kjrh120l_status(status).silent is not None:
+            probes.append(_KJRH120L_SILENT_PROBE)
+        probes.append(_KJRH120L_UNIT_PARAMS_PROBE)
+        return tuple(probes)
+
+    def apply_overlays(
+        self,
+        status: ITSStatus,
+        sensors: ITSSensors | None,
+        raw_frames: Mapping[int, bytes],
+        *,
+        retained_subtypes: bool,
+        energy_notify: bytes | None,
+        context: OverlayContext | None = None,
+    ) -> tuple[ITSStatus, ITSSensors | None]:
+        status = apply_kjrh120l_silent(
+            status,
+            raw_frames.get(KJRH120L_SILENT_SUBTYPE),
+            retained=retained_subtypes,
+        )
+        sensors = apply_kjrh120l_unit_params(
+            sensors,
+            raw_frames.get(KJRH120L_UNIT_PARAMS_SUBTYPE),
+            retained=retained_subtypes
+            and not (context is not None and context.regular_polling),
+        )
+        return status, sensors
+
+    def observed_zone1(self, status: ITSStatus) -> bool:
+        # body[8:10] follow the Zone 1 / Zone 2 power state (00 00 while
+        # Zone 1 is off), so the coordinator latches one positive frame.
+        return kjrh120l_has_zone1(status.raw_body)
+
+    def describe_variant(self, status: ITSStatus | None) -> str:
+        body = bytes(status.raw_body) if status is not None and status.raw_body else b""
+        if not body:
+            return "kjrh120l_unclassified"
+        return "kjrh120l_dual" if kjrh120l_has_zone1(body) else "kjrh120l_pure_dhw"
+
+    def climate_temp_bounds(
+        self, status: ITSStatus | None, set_mode: int | None
+    ) -> tuple[float, float]:
+        return float(KJRH120L_TEMP_MIN), float(KJRH120L_TEMP_MAX)
+
+    def has_dual_zone_dhw(
+        self, status: ITSStatus | None, zone1_latched: bool
+    ) -> bool:
+        return kjrh120l_is_dual(status, zone1_latched)
+
+    def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
+        return kjrh120l_climate_view(status, ctx)
+
+    def dhw_target_temp(self, status: ITSStatus) -> float | None:
+        dhw_setpoint = kjrh120l_status(status).dhw_setpoint
+        if dhw_setpoint is not None:
+            return dhw_setpoint
+        # When Zone 1 is off (body[8:10] == 00 00), decode_kjrh120l_status
+        # leaves body[15] (the DHW setpoint) in t5s_def so pure-DHW units
+        # keep their existing single-setpoint behavior.
+        return status.t5s_def
+
+    def entity_capabilities(
+        self, status: ITSStatus | None, ctx: ViewContext
+    ) -> EntityCapabilities:
+        # No Boost write has been captured for this controller, and the legacy
+        # three-level Silent Mode select does not match its Silent block, so
+        # neither is exposed (#192; both writes refuse since #229). Silent is
+        # the Silent Mode switch and Silent Level select of the Zone 1 group
+        # (#69).
+        latched = ctx.kjrh120l_zone1_latched
+        return EntityCapabilities(
+            kjrh120l_zone1=EntitySupport(
+                exists=latched, possible=True, available=latched, writable=True
+            ),
+            kjrh120l_zone1_target=kjrh120l_zone1_target_support(status, latched),
+        )
+
+    def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
+        return plan_kjrh120l_write(command, ctx)
