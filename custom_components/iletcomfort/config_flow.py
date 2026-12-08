@@ -54,9 +54,14 @@ from .session import DollinSessionManager, MemoryTokenStore
 
 _LOGGER = logging.getLogger(__name__)
 
+
 def _password_selector() -> TextSelector:
     """Masked input so the account password is not shown while typed."""
-    return TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+    return TextSelector(
+        TextSelectorConfig(
+            type=TextSelectorType.PASSWORD, autocomplete="current-password"
+        )
+    )
 
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
