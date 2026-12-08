@@ -95,15 +95,15 @@ def test_send_hex_command_never_retries():
 
 
 def test_status_and_sensor_queries_use_the_retrying_read():
+    from custom_components.iletcomfort.protocols import ReadPlan
+
     client = _client()
+    plan: ReadPlan[str] = ReadPlan(commands=("cmd",), decode=lambda replies: replies[0])
     with patch.object(
         DollinCloudClient, "send_hex_command", side_effect=[STALE, "x", STALE, "y"]
-    ) as send, patch(
-        "custom_components.iletcomfort.protocols.run_read_plan",
-        side_effect=lambda plan, fn: fn("cmd"),
-    ):
-        assert client.query_status("APPL1") == "x"
-        assert client.query_sensors("APPL1") == "y"
+    ) as send:
+        assert client.query_status("APPL1", plan) == "x"  # type: ignore[arg-type]
+        assert client.query_sensors("APPL1", plan) == "y"  # type: ignore[arg-type]
     assert send.call_count == 4
 
 
