@@ -1154,10 +1154,16 @@ async def test_switches(hass: HomeAssistant):
         lambda state: state.eco_enabled,
     )
     assert eco.is_on is False
-    coordinator.data.status.dialect_status = dataclasses.replace(
-        atw_dialect_status(coordinator.data.status),
-        features=dataclasses.replace(
-            atw_features(coordinator.data.status), eco_mode=True
+    coordinator.data = dataclasses.replace(
+        coordinator.data,
+        status=dataclasses.replace(
+            coordinator.data.status,
+            dialect_status=dataclasses.replace(
+                atw_dialect_status(coordinator.data.status),
+                features=dataclasses.replace(
+                    atw_features(coordinator.data.status), eco_mode=True
+                ),
+            ),
         ),
     )
     assert eco.is_on is True

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import cached_property
 from typing import Protocol
 
 from ..api import ITSSensors, ITSStatus
@@ -346,9 +347,9 @@ class HeatPumpState:
         """
         return self.status.ibh_running
 
-    @property
+    @cached_property
     def _dialect_view(self) -> DialectStateView:
-        """Dialect-projected state for this snapshot."""
+        """Dialect-projected state for this snapshot (computed once per instance)."""
         from . import get_adapter
 
         return get_adapter(self.profile).project_state(self.status, self.sensors)
@@ -399,22 +400,26 @@ class HeatPumpState:
 
     @property
     def silent_level(self) -> int:
-        """Effective silent level: 0 = off, 1 = Level 1, 2 = Level 2."""
+        """Effective silent level: 0 = off, 1 = Level 1, 2 = Level 2.
+
+        ATW 0x05 level first, then the C3 basic binary Silent flag (Level 1),
+        then the legacy ctrl_flag/mute_level pair.
+        """
         return self._dialect_view.silent_level
 
     @property
     def silent_enabled(self) -> bool | None:
-        """Whether silent mode is on (dialect-routed); None when unknown."""
+        """Whether silent mode is on (KJRH-120L body[21], ATW 0x05, C3 basic, legacy)."""
         return self._dialect_view.silent_enabled
 
     @property
     def super_silent_selected(self) -> bool | None:
-        """Whether the dialect's Silent level is Super silent; None when unknown."""
+        """Whether the KJRH-120L Silent level is Super silent (0x05 field 0x3b)."""
         return self._dialect_view.super_silent_selected
 
     @property
     def eco_enabled(self) -> bool | None:
-        """Whether ECO is on (dialect-routed); None if unknown."""
+        """Whether ECO is on (ATW 0x07/0x05, else C3 basic flag); None if unknown."""
         return self._dialect_view.eco_enabled
 
     # -- zones and domestic hot water ---------------------------------------------
@@ -431,27 +436,27 @@ class HeatPumpState:
 
     @property
     def zone1_target_temp(self) -> float | None:
-        """Zone 1 target in °C (dialect-routed); None when not reported."""
+        """Zone 1 target in °C (KJRH-120L body[12], else the C3 basic target)."""
         return self._dialect_view.zone1_target_temp
 
     @property
     def zone1_water_target(self) -> float | None:
-        """Zone 1 water target in °C, whatever the control mode; None if absent."""
+        """C3 basic Zone 1 water target (body[6]) in °C, whatever the control mode."""
         return self._dialect_view.zone1_water_target
 
     @property
     def room_target(self) -> float | None:
-        """Zone 1 room target in °C, whatever the control mode; None if absent."""
+        """C3 basic Zone 1 room target (body[9] / 2) in °C, whatever the control mode."""
         return self._dialect_view.room_target
 
     @property
     def zone1_temp_mode(self) -> str | None:
-        """Zone 1 control field: ``"water"`` or ``"room"``; None if not reported."""
+        """C3 basic Zone 1 control field: ``"water"`` or ``"room"``; None if not C3."""
         return self._dialect_view.zone1_temp_mode
 
     @property
     def zone2_water_target(self) -> float | None:
-        """Zone 2 water target in °C; None when not reported."""
+        """C3 basic Zone 2 water target in °C; None when not C3 basic."""
         return self._dialect_view.zone2_water_target
 
     @property
@@ -461,12 +466,12 @@ class HeatPumpState:
 
     @property
     def zone1_curve_enabled(self) -> bool | None:
-        """Whether the Zone 1 weather curve is on; None when not reported."""
+        """Whether the Zone 1 weather curve is on (KJRH-120L body[16], else C3 basic)."""
         return self._dialect_view.zone1_curve_enabled
 
     @property
     def zone2_curve_enabled(self) -> bool | None:
-        """Whether the Zone 2 weather curve is on; None when not reported."""
+        """Whether the Zone 2 weather curve is on (C3 basic)."""
         return self._dialect_view.zone2_curve_enabled
 
     @property
@@ -476,12 +481,12 @@ class HeatPumpState:
 
     @property
     def fast_dhw_enabled(self) -> bool | None:
-        """Whether Fast DHW is on; None when not reported."""
+        """Whether Fast DHW is on (KJRH-120L body[19], else C3 basic)."""
         return self._dialect_view.fast_dhw_enabled
 
     @property
     def tbh_enabled(self) -> bool | None:
-        """Whether the tank backup heater (TBH) is switched on; None if absent."""
+        """Whether the KJRH-120L tank backup heater (TBH) is switched on (body[18])."""
         return self._dialect_view.tbh_enabled
 
     @property
