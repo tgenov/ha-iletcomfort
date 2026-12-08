@@ -9,6 +9,7 @@ import pytest
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.selector import TextSelector, TextSelectorType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.iletcomfort.api import ApiError, AuthError
@@ -661,3 +662,42 @@ async def test_reconfigure_flow_aborts_on_unique_id_mismatch(hass: HomeAssistant
 
     assert result["type"] == data_entry_flow.FlowResultType.ABORT
     assert result["reason"] == "unique_id_mismatch"
+
+
+def _assert_password_field_is_masked(result) -> None:
+    """The password field must render as a masked password input (HACS review)."""
+    fields = {str(k.schema): v for k, v in result["data_schema"].schema.items()}
+    password = fields[CONF_PASSWORD]
+    assert isinstance(password, TextSelector)
+    assert password.config["type"] == TextSelectorType.PASSWORD
+
+
+async def test_password_field_is_masked_in_user_reauth_and_reconfigure(
+    hass: HomeAssistant,
+):
+    """User, reauth and reconfigure forms all mask the account password."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    _assert_password_field_is_masked(result)
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=f"{EMAIL}:APPL1",
+        data={
+            CONF_EMAIL: EMAIL,
+            CONF_PASSWORD: PASSWORD,
+            CONF_APPLIANCE_CODE: "APPL1",
+            CONF_REGION: REGION_US,
+        },
+        version=2,
+    )
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+    _assert_password_field_is_masked(result)
+
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["step_id"] == "reconfigure"
+    _assert_password_field_is_masked(result)

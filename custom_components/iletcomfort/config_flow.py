@@ -21,6 +21,9 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from . import const, energy_sync
@@ -51,10 +54,15 @@ from .session import DollinSessionManager, MemoryTokenStore
 
 _LOGGER = logging.getLogger(__name__)
 
+def _password_selector() -> TextSelector:
+    """Masked input so the account password is not shown while typed."""
+    return TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_EMAIL): str,
-        vol.Required(CONF_PASSWORD): str,
+        vol.Required(CONF_PASSWORD): _password_selector(),
         vol.Required(CONF_REGION, default=DEFAULT_REGION): SelectSelector(
             SelectSelectorConfig(
                 options=[REGION_US, REGION_EU],
@@ -251,7 +259,7 @@ class ILetComfortConfigFlow(ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     CONF_EMAIL, default=entry.data.get(CONF_EMAIL, "")
                 ): str,
-                vol.Required(CONF_PASSWORD): str,
+                vol.Required(CONF_PASSWORD): _password_selector(),
                 vol.Required(
                     CONF_REGION,
                     default=entry.data.get(CONF_REGION, DEFAULT_REGION),
@@ -309,7 +317,7 @@ class ILetComfortConfigFlow(ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     CONF_EMAIL, default=entry.data.get(CONF_EMAIL, "")
                 ): str,
-                vol.Required(CONF_PASSWORD): str,
+                vol.Required(CONF_PASSWORD): _password_selector(),
                 vol.Required(
                     CONF_REGION,
                     default=entry.data.get(CONF_REGION, DEFAULT_REGION),
