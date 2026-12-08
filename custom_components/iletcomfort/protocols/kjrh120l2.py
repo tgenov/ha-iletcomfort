@@ -41,8 +41,9 @@ import dataclasses
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from ..api import MODE_COOL, ITSSensors, ITSStatus
+from ..api import MODE_COOL, DialectStatus, ITSSensors, ITSStatus
 from ..c3_frame import build_c3_frame
 from ..cloud import ApiError
 from ..commands import (
@@ -174,9 +175,9 @@ _UNUSED_U16 = 0xFFFF
 _UNUSED_U32 = (0, 0xFFFFFFFF)
 
 
-@dataclass
-class Kjrh120l2Status:
-    """KJRH-120L2 page fields kept for diagnostics (``ITSStatus.kjrh120l2``).
+@dataclass(frozen=True)
+class Kjrh120l2Status(DialectStatus):
+    """KJRH-120L2 page fields kept for diagnostics (``ITSStatus.dialect_status``).
 
     ``None`` means not decoded or marked unused. ``energy_page`` is the raw
     page-0x2F12 body as hex, kept so that a report can show it.
@@ -199,15 +200,18 @@ class Kjrh120l2Status:
     dhw_min: float | None = None
     energy_page: str | None = None
 
+    def flatten_for_diagnostics(self) -> dict[str, Any]:
+        return {"kjrh120l2": dataclasses.asdict(self)}
+
 
 _NO_KJRH120L2_STATUS = Kjrh120l2Status()
 
 
 def kjrh120l2_status(status: ITSStatus | None) -> Kjrh120l2Status:
     """Return the KJRH-120L2 fields of ``status`` (all ``None`` when absent)."""
-    if status is None or status.kjrh120l2 is None:
+    if status is None or not isinstance(status.dialect_status, Kjrh120l2Status):
         return _NO_KJRH120L2_STATUS
-    return status.kjrh120l2
+    return status.dialect_status
 
 
 def build_kjrh120l2_page_query(page: int) -> str:
@@ -389,7 +393,7 @@ def decode_kjrh120l2_status(
         dhw_min=_temp(config, KJRH120L2_DHW_MIN_INDEX),
         energy_page=bytes(energy).hex() if energy else None,
     )
-    status.kjrh120l2 = page
+    status.dialect_status = page
 
     if page.zone1_power is True and run_mode is not None:
         status.mode, status.mode_name = _RUN_MODE_TO_STATUS.get(

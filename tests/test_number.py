@@ -5,7 +5,10 @@ from unittest.mock import MagicMock
 from custom_components.iletcomfort.api import ITSSensors
 from custom_components.iletcomfort.number import ILetComfortKjrh120lDhwSetpoint
 from custom_components.iletcomfort.protocols import ViewContext, project_entity_capabilities
-from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
+from custom_components.iletcomfort.protocols.kjrh120l import (
+    decode_kjrh120l_status,
+    kjrh120l_status,
+)
 from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
 from tests.snapshot_helpers import make_state
 from tests.write_helpers import bind_write_path, sent_commands
@@ -91,8 +94,8 @@ def test_dhw_number_falls_back_on_ff_or_invalid_bounds():
         decode_kjrh120l_status(body), ITSSensors(), sn8=KJRH120L_SN8
     )
 
-    assert entity.coordinator.data.status.kjrh120l is not None
-    assert entity.coordinator.data.status.kjrh120l.dhw_max is None
-    assert entity.coordinator.data.status.kjrh120l.dhw_min is None
+    kjrh = kjrh120l_status(entity.coordinator.data.status)
+    assert kjrh.dhw_max is None
+    assert kjrh.dhw_min is None
     assert entity.native_min_value == 35.0
     assert entity.native_max_value == 60.0

@@ -217,16 +217,9 @@ def _dialect_symbols(tree: ast.Module, dialects: set[str]) -> set[str]:
 DIALECT_MODULES = {"atw", "aquapura", "kjrh120l", "kjrh120l2", "kjr86t3", "standard"}
 
 # Shared modules that still use a dialect symbol, with the exact symbols
-# allowed (#358, name-level since #360). Each entry needs a reason; a new
-# symbol fails the test, also from an allowlisted dialect module.
-DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {
-    "api.py": {
-        # The dialect status sub-structs on ITSStatus (typing only).
-        "protocols.atw.AtwFeatureStatus",
-        "protocols.kjrh120l.Kjrh120lStatus",
-        "protocols.kjrh120l2.Kjrh120l2Status",
-    },
-}
+# allowed (#358, name-level since #360). Empty now that ITSStatus carries a
+# generic DialectStatus instead of per-dialect sub-structs.
+DIALECT_IMPORT_ALLOWLIST: dict[str, set[str]] = {}
 
 
 def _dialect_violations(name: str, tree: ast.Module) -> list[str]:

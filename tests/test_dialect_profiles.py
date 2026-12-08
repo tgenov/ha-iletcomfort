@@ -839,7 +839,7 @@ def test_kjrh120l_dual_variant_splits_zone1_and_dhw_setpoints():
 
     assert status.t5s_def == 19.0
     assert status.set_temperature == 19
-    assert status.kjrh120l.dhw_setpoint == 51.0
+    assert kjrh120l_status(status).dhw_setpoint == 51.0
 
 
 def test_kjrh120l_status_power_off_from_body10():
@@ -1070,18 +1070,19 @@ def test_kjrh120l_decode_snapshot_a_zone1_fields():
 
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
 
-    assert status.kjrh120l.zone1_power is True
-    assert status.kjrh120l.run_mode == 3
-    assert status.kjrh120l.zone1_setpoint == 50.0
-    assert status.kjrh120l.zone1_heat_max == 75
-    assert status.kjrh120l.zone1_heat_min == 35
-    assert status.kjrh120l.zone1_cool_max == 25
-    assert status.kjrh120l.zone1_cool_min == 5
+    kjrh = kjrh120l_status(status)
+    assert kjrh.zone1_power is True
+    assert kjrh.run_mode == 3
+    assert kjrh.zone1_setpoint == 50.0
+    assert kjrh.zone1_heat_max == 75
+    assert kjrh.zone1_heat_min == 35
+    assert kjrh.zone1_cool_max == 25
+    assert kjrh.zone1_cool_min == 5
     assert kjrh120l_zone1_range(status) == (35, 75)
     assert kjrh120l_zone1_range(status, 2) == (5, 25)
     # Existing fields keep their behaviour: dual gate holds, DHW is body[15].
     assert status.t5s_def == 50.0
-    assert status.kjrh120l.dhw_setpoint == 40.0
+    assert kjrh.dhw_setpoint == 40.0
 
 
 def test_kjrh120l_decode_snapshot_b_zone_off_still_decodes_zone1_fields():
@@ -1093,9 +1094,10 @@ def test_kjrh120l_decode_snapshot_b_zone_off_still_decodes_zone1_fields():
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_B)
 
     assert not kjrh120l_has_zone1(KJRH120L_SNAPSHOT_B)
-    assert status.kjrh120l.zone1_power is False
-    assert status.kjrh120l.run_mode == 3
-    assert status.kjrh120l.zone1_setpoint == 37.0
+    kjrh = kjrh120l_status(status)
+    assert kjrh.zone1_power is False
+    assert kjrh.run_mode == 3
+    assert kjrh.zone1_setpoint == 37.0
     assert kjrh120l_zone1_range(status) == (35, 75)
     # Existing fields unchanged: with the dual gate false, body[15] stays the
     # climate setpoint and the DHW number field stays empty.
@@ -1108,7 +1110,7 @@ def test_kjrh120l_decode_cool_mode_uses_cool_range():
 
     status = decode_kjrh120l_status(_with(KJRH120L_SNAPSHOT_A, b11=2, b12=20))
 
-    assert status.kjrh120l.run_mode == 2
+    assert kjrh120l_status(status).run_mode == 2
     assert kjrh120l_zone1_range(status) == (5, 25)
 
 
@@ -1117,7 +1119,7 @@ def test_kjrh120l_zone1_fields_absent_on_short_frame():
 
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A[:40])
 
-    assert status.kjrh120l.zone1_setpoint == 50.0
+    assert kjrh120l_status(status).zone1_setpoint == 50.0
     assert kjrh120l_status(status).zone1_cool_min is None
     assert kjrh120l_zone1_range(status) is None
     assert kjrh120l_status(decode_kjrh120l_status(bytes([0x01, 0x00]))).run_mode is None
@@ -1153,8 +1155,8 @@ def test_kjrh120l_zone1_range_rejects_non_finite_and_non_byte_limits(low, high):
     decoded = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
     status = dataclasses.replace(
         decoded,
-        kjrh120l=dataclasses.replace(
-            decoded.kjrh120l, zone1_heat_min=low, zone1_heat_max=high
+        dialect_status=dataclasses.replace(
+            kjrh120l_status(decoded), zone1_heat_min=low, zone1_heat_max=high
         ),
     )
 

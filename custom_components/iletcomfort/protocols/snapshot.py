@@ -33,31 +33,34 @@ from .base import HeatPumpState, ProtocolAdapter
 from .kjrh120l import Kjrh120lStatus
 from .probes import OverlayContext
 
-# ITSStatus per-dialect sub-structs flattened to ``<member>_<field>`` keys.
-_FLATTENED_STATUS_MEMBERS: dict[str, type[Any]] = {
-    "kjrh120l": Kjrh120lStatus,
-    "atw": AtwFeatureStatus,
-}
+# Baseline diagnostics keys preserved in order so existing diagnostics dumps
+# keep their historical flat ``kjrh120l_*`` / ``atw_*`` / ``c3_basic`` /
+# ``kjrh120l2`` schema (#236). New dialects append their own keys automatically
+# via ``DialectStatus.flatten_for_diagnostics()`` without touching this list.
+_BASELINE_DIALECT_KEYS: tuple[str, ...] = (
+    *(f"kjrh120l_{f.name}" for f in dataclasses.fields(Kjrh120lStatus)),
+    *(f"atw_{f.name}" for f in dataclasses.fields(AtwFeatureStatus)),
+    "c3_basic",
+    "kjrh120l2",
+)
 
 
 def flatten_status(status: ITSStatus) -> dict[str, Any]:
-    """Return ``asdict(status)`` with the per-dialect sub-structs flattened (#236).
+    """Return ``asdict(status)`` with ``dialect_status`` projected for diagnostics (#236).
 
-    ``status.kjrh120l`` / ``status.atw`` become the flat ``kjrh120l_*`` /
-    ``atw_*`` keys at the sub-struct's position (``None`` values when the
-    sub-struct is absent), keeping the key layout diagnostics has always had.
-    ``c3_basic`` stays a nested dict.
+    Each dialect's :class:`DialectStatus` controls its own diagnostic key
+    layout via ``flatten_for_diagnostics()`` (e.g. flat ``kjrh120l_*`` /
+    ``atw_*`` keys plus nested ``c3_basic`` or ``kjrh120l2``).
     """
     flat: dict[str, Any] = {}
-    for key, value in dataclasses.asdict(status).items():
-        member = _FLATTENED_STATUS_MEMBERS.get(key)
-        if member is None:
-            flat[key] = value
+    for f in dataclasses.fields(status):
+        if f.name == "dialect_status":
+            for key in _BASELINE_DIALECT_KEYS:
+                flat[key] = None
+            if status.dialect_status is not None:
+                flat.update(status.dialect_status.flatten_for_diagnostics())
             continue
-        for sub_field in dataclasses.fields(member):
-            flat[f"{key}_{sub_field.name}"] = (
-                value[sub_field.name] if value is not None else None
-            )
+        flat[f.name] = getattr(status, f.name)
     return flat
 
 

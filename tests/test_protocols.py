@@ -38,7 +38,11 @@ from custom_components.iletcomfort.protocols import (
     has_dual_zone_dhw_state,
     merge_atw_energy_notify,
 )
-from custom_components.iletcomfort.protocols.atw import atw_features, decode_atw_status
+from custom_components.iletcomfort.protocols.atw import (
+    atw_c3_basic,
+    atw_features,
+    decode_atw_status,
+)
 from custom_components.iletcomfort.protocols.profile import (
     AQUAPURA_SN8,
     ATW_SN8,
@@ -295,7 +299,7 @@ def test_all_dialect_adapters_implement_common_seam() -> None:
     ) is None
     assert atw.climate_temp_bounds(atw_status, MODE_HEAT) == (25.0, 55.0)
     assert atw.has_dual_zone_dhw(atw_status, True) is False
-    assert atw.c3_basic(atw_status) is atw_status.c3_basic
+    assert atw.c3_basic(atw_status) is atw_c3_basic(atw_status)
 
     kjrh = get_adapter(KJRH120L_SN8)
     assert kjrh.climate_current_temperature(ITSSensors(twin_temp=19.0)) == 19.0
@@ -407,7 +411,7 @@ def _energy_frame(kwh: int, thermal: int, outdoor: int) -> bytes:
 
 def test_build_snapshot_applies_atw_overlays_and_energy_last() -> None:
     status = decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
-    assert status.c3_basic is not None
+    assert atw_c3_basic(status) is not None
     raw_frames = {
         0x01: NORDIS_ATW_STATUS_FRAMES["issue132"],
         0x02: ATW_PLACEHOLDER_SENSORS_BODY,
@@ -430,8 +434,8 @@ def test_build_snapshot_applies_atw_overlays_and_energy_last() -> None:
     assert state.status is not None and state.sensors is not None
     assert state.status.comp_frq == NORDIS_UNIT_PARAMS_0X10[1]
     assert state.status.comp_total_run_hours == 0x0929
-    assert state.status.atw.silent_level == 2
-    assert state.status.atw.eco_mode is True
+    assert atw_features(state.status).silent_level == 2
+    assert atw_features(state.status).eco_mode is True
     # 0x04 is applied after 0x10, so the push energy/outdoor values win.
     assert state.status.total_kwh == 99999
     assert state.status.total_thermal_kwh == 88888
@@ -448,7 +452,7 @@ def test_build_snapshot_applies_atw_overlays_and_energy_last() -> None:
 
 def test_build_snapshot_skips_silent_eco_without_c3_basic() -> None:
     status = ITSStatus(raw_body=b"\x01\x00")
-    assert status.c3_basic is None
+    assert atw_c3_basic(status) is None
     state = build_snapshot(
         get_adapter(ATW_SN8),
         status,
@@ -509,21 +513,22 @@ def test_build_snapshot_retained_mode_reconciles_airwell_silent_with_0x01() -> N
     """
     frames = _airwell_139_frames()
     status = decode_atw_status(frames[0x01])
-    assert status.c3_basic is not None and status.c3_basic.silent_mode is False
+    basic = atw_c3_basic(status)
+    assert basic is not None and basic.silent_mode is False
     adapter = get_adapter(ATW_SN8)
 
     polled = build_snapshot(adapter, status, None, frames)
     assert polled.status is not None
-    assert polled.status.atw.silent_mode is True
-    assert polled.status.atw.silent_level == 1
+    assert atw_features(polled.status).silent_mode is True
+    assert atw_features(polled.status).silent_level == 1
 
     pushed = build_snapshot(adapter, status, None, frames, retained_subtypes=True)
     assert pushed.status is not None
-    assert pushed.status.atw.silent_mode is False
-    assert pushed.status.atw.silent_level == 0
-    assert pushed.status.atw.silent_super_selected is False
+    assert atw_features(pushed.status).silent_mode is False
+    assert atw_features(pushed.status).silent_level == 0
+    assert atw_features(pushed.status).silent_super_selected is False
     # ECO and run hours are re-applied unchanged in retained mode.
-    assert pushed.status.atw.eco_mode is True
+    assert atw_features(pushed.status).eco_mode is True
     assert pushed.status.comp_total_run_hours == 2432
 
 

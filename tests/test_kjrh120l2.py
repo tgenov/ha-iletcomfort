@@ -61,6 +61,7 @@ from custom_components.iletcomfort.protocols.kjrh120l2 import (
     decode_kjrh120l2_sensors,
     decode_kjrh120l2_status,
     kjrh120l2_page_matches,
+    kjrh120l2_status,
     parse_kjrh120l2_page_reply,
     verify_kjrh120l2_write,
 )
@@ -178,7 +179,7 @@ def test_status_decode_heating() -> None:
     # 0x2010 has no compressor signal: unknown until the 0x2F10 overlay.
     assert status.comp_running is None
     assert status.comp_frq is None
-    page = status.kjrh120l2
+    page = kjrh120l2_status(status)
     assert page is not None
     assert page.zone1_power is True
     assert page.run_mode == 3
@@ -198,9 +199,9 @@ def test_status_decode_zone1_off() -> None:
     status = decode_kjrh120l2_status(CONFIG_OFF, ENERGY)
     assert status.mode == 0
     assert status.mode_name == "Off"
-    assert status.kjrh120l2 is not None
-    assert status.kjrh120l2.zone1_power is False
-    assert status.kjrh120l2.zone1_target == 65.0
+    assert status.dialect_status is not None
+    assert kjrh120l2_status(status).zone1_power is False
+    assert kjrh120l2_status(status).zone1_target == 65.0
 
 
 @pytest.mark.parametrize(
@@ -334,9 +335,9 @@ def test_echoed_energy_page_keeps_configuration() -> None:
     ):
         status = client.query_status("APPL1", get_adapter(KJRH120L2_SN8).plan_status_read())
     assert status.mode_name == "Heat"
-    assert status.kjrh120l2 is not None
-    assert status.kjrh120l2.zone1_target == 65.0
-    assert status.kjrh120l2.energy_page is None
+    assert status.dialect_status is not None
+    assert kjrh120l2_status(status).zone1_target == 65.0
+    assert kjrh120l2_status(status).energy_page is None
     assert status.total_kwh is None
     assert status.total_thermal_kwh is None
 
@@ -855,7 +856,7 @@ def test_paired_capture_target_and_outlet_match_the_controller() -> None:
     state = _paired_state(
         PAIRED_TARGET65_2010, PAIRED_TARGET65_2F10, PAIRED_TARGET65_2F12
     )
-    page = state.status.kjrh120l2
+    page = kjrh120l2_status(state.status)
     assert page is not None
     # Controller photo, 2 s apart: Zona1 65.0 °C target, 58.1 °C outlet, -2 °C.
     assert page.zone1_power is True
@@ -883,7 +884,7 @@ def test_paired_capture_zone1_off_while_the_compressor_runs_down() -> None:
     state = _paired_state(
         PAIRED_ZONE1_OFF_2010, PAIRED_ZONE1_OFF_2F10, PAIRED_ZONE1_OFF_2F12
     )
-    page = state.status.kjrh120l2
+    page = kjrh120l2_status(state.status)
     assert page is not None
     # Zone 1 power went from on (18:10:15) to off; decoded, no controller field.
     assert page.zone1_power is False
@@ -909,6 +910,7 @@ def test_lua_audit_auto_mode_5_and_sentinels() -> None:
     """Verify IduMode Auto=5, 0x7FFF temp limit sentinel, and 0xFF u8 sentinel."""
     from custom_components.iletcomfort.protocols.kjrh120l2 import (
         apply_kjrh120l2_telemetry,
+        kjrh120l2_status,
     )
     # Auto mode is 5 (IduMode), not 1 (wind).
     auto_cfg = bytearray(CONFIG)
@@ -921,17 +923,17 @@ def test_lua_audit_auto_mode_5_and_sentinels() -> None:
     unused_limit = bytearray(CONFIG)
     unused_limit[43:45] = b"\x7f\xff"  # zone1_heat_max
     unused_status = decode_kjrh120l2_status(bytes(unused_limit), ENERGY)
-    assert unused_status.kjrh120l2 is not None
-    assert unused_status.kjrh120l2.zone1_heat_max is None
+    assert unused_status.dialect_status is not None
+    assert kjrh120l2_status(unused_status).zone1_heat_max is None
 
     # U8 invalid sentinel (0xFF) decodes as None for power, dhw_capable, and comp_frq.
     inv_cfg = bytearray(CONFIG)
     inv_cfg[10] = 0xFF  # zone1_power
     inv_cfg[30] = 0xFF  # dhw_capable
     inv_status = decode_kjrh120l2_status(bytes(inv_cfg), ENERGY)
-    assert inv_status.kjrh120l2 is not None
-    assert inv_status.kjrh120l2.zone1_power is None
-    assert inv_status.kjrh120l2.dhw_capable is None
+    assert inv_status.dialect_status is not None
+    assert kjrh120l2_status(inv_status).zone1_power is None
+    assert kjrh120l2_status(inv_status).dhw_capable is None
 
     inv_telem = bytearray(TELEMETRY)
     inv_telem[10] = 0xFF  # comp_frq

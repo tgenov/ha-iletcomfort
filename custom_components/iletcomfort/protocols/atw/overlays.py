@@ -26,6 +26,7 @@ from .decode import (
     apply_atw_hmi_sensor_run_hours,
     apply_atw_silent,
     apply_atw_unit_params,
+    atw_c3_basic,
     atw_features,
     atw_sensors_are_placeholder,
     mask_atw_unit_params_serial,
@@ -141,7 +142,7 @@ def atw_optional_probes(
     probes: list[OptionalProbe] = []
     if atw_sensors_are_placeholder(raw_frames.get(0x02, b"")):
         probes += (_ATW_UNIT_PARAMS_PROBE, _ATW_HMI_PARAMS_PROBE)
-    if status.c3_basic is not None:
+    if atw_c3_basic(status) is not None:
         probes += (_ATW_SILENT_PROBE, _ATW_ECO_PROBE)
     return tuple(probes)
 
@@ -170,7 +171,7 @@ def _reconcile_retained_silent(silent_body: bytes, status: ITSStatus) -> ITSStat
       cleared and entities fall back to ``c3_basic.silent_mode``.
     """
     overlaid = apply_atw_silent(silent_body, status)
-    basic = status.c3_basic
+    basic = atw_c3_basic(status)
     silent_mode = atw_features(overlaid).silent_mode
     if basic is None or silent_mode is None:
         # Short (<= 6-byte) 0x05 ECO fallback or an invalid frame.
@@ -251,7 +252,7 @@ def apply_atw_overlays(
         status = apply_atw_hmi_params(hmi_body, status, live=hmi_live)
         if sensors is not None:
             sensors = apply_atw_hmi_sensor_run_hours(hmi_body, sensors)
-    if status.c3_basic is not None:
+    if atw_c3_basic(status) is not None:
         silent_body = raw_frames.get(ATW_SILENT_SUBTYPE)
         if silent_body is not None:
             status = (

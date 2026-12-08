@@ -58,6 +58,7 @@ from ..write import (
     WritePlan,
     WriteRefused,
 )
+from .decode import atw_c3_basic
 
 ATW_LEGACY_WRITE_REFUSED = (
     "Legacy ITS commands are not supported on ATW (171H120F) units; "
@@ -73,7 +74,7 @@ def atw_climate_temp_bounds(
     status: ITSStatus | None, set_mode: int | None
 ) -> tuple[float, float]:
     """Zone-1 bounds of a read-only/legacy ATW climate (C3 range, else mode defaults)."""
-    basic = status.c3_basic if status is not None else None
+    basic = atw_c3_basic(status)
     if isinstance(basic, C3BasicStatus):
         low, high = (
             basic.zone1_water_range
@@ -125,7 +126,7 @@ def atw_climate_view(status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
     * C3 basic with the opt-in: Heat/Off control of the field the unit writes
       (water target, or the 0.5 °C room target), clamped to its range.
     """
-    basic = status.c3_basic if status is not None else None
+    basic = atw_c3_basic(status)
 
     def _bounds(set_mode: int | None) -> tuple[float, float]:
         return atw_climate_temp_bounds(status, set_mode)
@@ -176,7 +177,7 @@ def atw_zone2_climate_view(status: ITSStatus | None, ctx: ViewContext) -> Climat
     Unavailable unless the C3 basic status reports ``double_zone``; read-only
     without the opt-in; with it, Heat/Off and (water-mode) target control.
     """
-    basic = status.c3_basic if status is not None else None
+    basic = atw_c3_basic(status)
     if not isinstance(basic, C3BasicStatus):
         return NO_ZONE2_VIEW
     control = ctx.c3_basic_control
@@ -258,7 +259,7 @@ def plan_atw_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
     ``apply_basic_changes`` against the fresh status read inside the write
     transaction.
     """
-    decoded = ctx.status.c3_basic if ctx.status is not None else None
+    decoded = atw_c3_basic(ctx.status)
     basic = (
         decoded
         if ctx.c3_basic_control and isinstance(decoded, C3BasicStatus)

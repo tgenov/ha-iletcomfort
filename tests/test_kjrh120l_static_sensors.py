@@ -231,7 +231,9 @@ def test_kjrh120l_status_keeps_validated_fields() -> None:
         f for f in REPORTER_FRAMES if f[0] == "issue142_keramys_v0220"
     )
     _adapter, state = _decode(status_csv, sensors_csv)
-    kjrh = state.status.kjrh120l
+    from custom_components.iletcomfort.protocols.kjrh120l import kjrh120l_status
+
+    kjrh = kjrh120l_status(state.status)
     assert kjrh.zone1_power is True
     assert kjrh.run_mode == 3
     assert kjrh.zone1_setpoint == 45.0
@@ -270,6 +272,8 @@ def test_kjrh120l_outdoor_temp_subzero_and_sentinels(
     out = adapter.decode_sensors(
         decode_its_sensors(bytearray(_hex_csv(_STATIC_0X02_100))), status
     )
-    assert status.kjrh120l is not None
-    assert status.kjrh120l.outdoor_temp == expected
+    from custom_components.iletcomfort.protocols.kjrh120l import kjrh120l_status
+
+    assert status.dialect_status is not None
+    assert kjrh120l_status(status).outdoor_temp == expected
     assert out.t4_temp == expected

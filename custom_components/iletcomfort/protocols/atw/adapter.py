@@ -31,6 +31,7 @@ from .decode import (
     _atw_reports_no_dhw,
     _is_27_byte_atw_status,
     _is_rotenso_atw_status,
+    atw_c3_basic,
     atw_sensors_are_placeholder,
     decode_atw_status,
 )
@@ -154,10 +155,10 @@ class AtwAdapter(BaseProtocolAdapter):
         return atw_zone2_climate_view(status, ctx)
 
     def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
-        return status.c3_basic if status is not None else None
+        return atw_c3_basic(status)
 
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
-        basic = status.c3_basic
+        basic = atw_c3_basic(status)
         return float(basic.dhw_target) if isinstance(basic, C3BasicStatus) else None
 
     def entity_capabilities(
