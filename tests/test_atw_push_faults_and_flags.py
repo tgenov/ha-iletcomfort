@@ -61,13 +61,13 @@ def test_atw_c3_basic_error_code_clears() -> None:
     assert _decode(STATUS_E8_CLEAR).error_code == 0
 
 
-def test_atw_non_c3_frame_keeps_error_code_zero() -> None:
-    # Unknown mode ([4] not 1/2/3) has no C3 basic match: no evidence for [23].
+def test_atw_non_c3_frame_reports_error_code_unknown() -> None:
+    # Unknown mode ([4] not 1/2/3) has no C3 basic match: no evidence for [23] (P2).
     body = bytearray(STATUS_E8_SET)
     body[4] = 0x07
     status = _decode(bytes(body))
     assert atw_c3_basic(status) is None
-    assert status.error_code == 0
+    assert status.error_code is None
 
 
 def test_push_status_shows_then_clears_the_fault() -> None:
