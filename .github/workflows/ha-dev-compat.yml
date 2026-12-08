@@ -1,0 +1,61 @@
+name: ha-dev-compat
+
+# Weekly compatibility check against the latest Home Assistant beta/dev
+# release (via pytest-homeassistant-custom-component prereleases). Complements
+# the minimum-supported-HA floor job in tests.yml so upstream HA changes are
+# caught before release. Runs on schedule / manual dispatch only (never blocks PRs).
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ha-dev-compat
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  compat-ha-dev:
+    name: pytest (latest HA beta/dev)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install latest HA beta/dev test environment
+        run: |
+          uv venv --no-config
+          uv pip install --no-config --prerelease=allow "pytest-homeassistant-custom-component"
+
+      - name: Print installed Home Assistant version
+        run: .venv/bin/python -c "import homeassistant.const as c; print('Home Assistant:', c.__version__)"
+
+      - name: Run pytest against latest HA beta/dev
+        run: .venv/bin/pytest tests/ -q -n auto
+
+      - name: Open or update compatibility failure issue
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          title="Weekly Home Assistant beta/dev compatibility check failed"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          body="The scheduled weekly test run against the latest Home Assistant beta/dev release failed.\n\n- Workflow run: ${run_url}\n- Commit: \`${GITHUB_SHA}\`"
+          existing=$(gh issue list \
+            --repo "$GITHUB_REPOSITORY" \
+            --state open \
+            --search "in:title \"${title}\"" \
+            --json number,title \
+            --jq ".[] | select(.title == \"${title}\") | .number" \
+            | head -n 1)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$(printf '%b' "$body")"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$(printf '%b' "$body")"
+          fi
