@@ -153,7 +153,7 @@ class ILetComfortConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = "cannot_connect"
         except ApiError as err:
             _LOGGER.warning("API error during login: %s", err)
-            errors["base"] = "cannot_connect"
+            errors["base"] = "api_error"
         except Exception:
             _LOGGER.exception("Unexpected error during login")
             errors["base"] = "unknown"
@@ -166,7 +166,7 @@ class ILetComfortConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "cannot_connect"
             except ApiError as err:
                 _LOGGER.warning("API error during device discovery: %s", err)
-                errors["base"] = "cannot_connect"
+                errors["base"] = "api_error"
             except Exception:
                 _LOGGER.exception("Unexpected error during device discovery")
                 errors["base"] = "unknown"

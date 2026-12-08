@@ -169,8 +169,8 @@ async def test_network_errors_map_to_cannot_connect(
     assert result["errors"] == {"base": "cannot_connect"}
 
 
-async def test_api_error_maps_to_cannot_connect(hass: HomeAssistant):
-    """Non-auth API errors (e.g. signature failed) → cannot_connect."""
+async def test_api_error_maps_to_api_error(hass: HomeAssistant):
+    """Non-auth API errors (e.g. signature failed) → api_error, not cannot_connect."""
     patcher, _, _ = _patch_client(
         login_side_effect=ApiError("code=3301, msg=Signature Failed")
     )
@@ -187,7 +187,7 @@ async def test_api_error_maps_to_cannot_connect(hass: HomeAssistant):
             },
         )
 
-    assert result["errors"] == {"base": "cannot_connect"}
+    assert result["errors"] == {"base": "api_error"}
 
 
 async def test_discovery_request_exception_maps_to_cannot_connect(
@@ -216,8 +216,8 @@ async def test_discovery_request_exception_maps_to_cannot_connect(
     assert result["errors"] == {"base": "cannot_connect"}
 
 
-async def test_discovery_api_error_maps_to_cannot_connect(hass: HomeAssistant):
-    """Login OK but list_appliances raises ApiError → cannot_connect."""
+async def test_discovery_api_error_maps_to_api_error(hass: HomeAssistant):
+    """Login OK but list_appliances raises ApiError → api_error, not cannot_connect."""
     patcher, _, mock_instance = _patch_client()
     mock_instance.list_appliances.side_effect = ApiError(
         "code=1214, msg=Unsupported"
@@ -236,7 +236,7 @@ async def test_discovery_api_error_maps_to_cannot_connect(hass: HomeAssistant):
         )
 
     assert result["step_id"] == "user"
-    assert result["errors"] == {"base": "cannot_connect"}
+    assert result["errors"] == {"base": "api_error"}
 
 
 async def test_empty_appliance_list_shows_no_devices(hass: HomeAssistant):
