@@ -8,7 +8,6 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -62,13 +61,7 @@ from .const import (
     REGION_URLS,
 )
 from .counter_source import counter_source_record, stored_counter_source
-from .energy_cloud import (
-    ENERGY_HOSTS,
-    EnergyCloudClient,
-    EnergyRegionError,
-    EnergySignatureError,
-)
-from .energy_history import LatestEnergyPower, parse_energy_latest
+from .energy_latest import EnergyLatestPoller
 from .health import (
     OFFLINE_REPAIR_THRESHOLD as OFFLINE_REPAIR_THRESHOLD,
 )
@@ -265,9 +258,11 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
         # Optional cloud ``getEnergyLatest`` live power polling (#412).
-        self._energy_latest_client: EnergyCloudClient | None = None
-        self._energy_latest_disabled: bool = False
-        self._energy_latest_confirmed: bool = False
+        self._energy_latest = EnergyLatestPoller(
+            session=self.session,
+            token_provider=lambda: self.client.access_token,
+            websession_provider=lambda: async_get_clientsession(self.hass),
+        )
         if not self._stores_counter_source and CONF_COUNTER_SOURCE in entry.data:
             # The operation mode or the push option changed (each change
             # reloads the entry): a stored source no longer applies (#347).
@@ -781,7 +776,13 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         self._store_counter_source()
         assert transition.state is not None
         state = transition.state
-        latest_power = await self._async_poll_energy_latest()
+        meta = self.appliance_meta
+        sn = meta.get("sn") if isinstance(meta, dict) else None
+        latest_power = await self._energy_latest.async_poll(
+            region=self._region,
+            sn=sn if isinstance(sn, str) else None,
+            allows_background_polling=self.health_machine.policy.allows_background_polling,
+        )
         if latest_power is not None:
             state = dataclasses.replace(
                 state,
@@ -794,79 +795,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         # A push that is requested but not up starts the outage grace (#315).
         self.push_supervisor.track_link()
         return state
-
-    async def _async_poll_energy_latest(self) -> LatestEnergyPower | None:
-        """Query cloud ``getEnergyLatest`` for live electrical/thermal kW (#412).
-
-        Runs only during HA-primary background polling (never in phone-app
-        coexistence mode) and never fails the heat pump poll. Permanent cloud
-        rejections (signature/region) or an initial empty response disable
-        polling for the rest of the session.
-        """
-        if (
-            self._energy_latest_disabled
-            or not self.health_machine.policy.allows_background_polling
-        ):
-            return None
-        meta = self.appliance_meta
-        sn = meta.get("sn") if isinstance(meta, dict) else None
-        if not isinstance(sn, str) or not sn:
-            return None
-        region = self._region
-        if region not in ENERGY_HOSTS:
-            self._energy_latest_disabled = True
-            return None
-        if self._energy_latest_client is None:
-            self._energy_latest_client = EnergyCloudClient(
-                None,
-                region,
-                token_provider=lambda: self.client.access_token,
-                websession=async_get_clientsession(self.hass),
-            )
-        try:
-            data = await self.session.async_run_authenticated_coro(
-                partial(self._energy_latest_client.async_get_energy_latest, sn),
-                reason="energy latest power",
-            )
-        except (EnergySignatureError, EnergyRegionError) as err:
-            self._energy_latest_disabled = True
-            _LOGGER.info(
-                "Cloud getEnergyLatest unavailable (%s); disabling for this session",
-                type(err).__name__,
-            )
-            return None
-        except Exception as err:
-            _LOGGER.debug(
-                "Cloud getEnergyLatest query failed (%s)", type(err).__name__
-            )
-            return None
-        reading = parse_energy_latest(data)
-        if _LOGGER.isEnabledFor(logging.DEBUG):
-            elec_dto = data.get("electricityDTO") if isinstance(data, dict) else None
-            energy_dto = data.get("energyDTO") if isinstance(data, dict) else None
-            _LOGGER.debug(
-                "Cloud getEnergyLatest: electricity=(value=%r, unit=%r, statisticalTime=%r) "
-                "energy=(allEnergyProduce=%r, energyReProduce=%r, unit=%r, statisticalTime=%r) "
-                "-> parsed=%s",
-                elec_dto.get("value") if isinstance(elec_dto, dict) else None,
-                elec_dto.get("unit") if isinstance(elec_dto, dict) else None,
-                elec_dto.get("statisticalTime") if isinstance(elec_dto, dict) else None,
-                energy_dto.get("allEnergyProduce") if isinstance(energy_dto, dict) else None,
-                energy_dto.get("energyReProduce") if isinstance(energy_dto, dict) else None,
-                energy_dto.get("unit") if isinstance(energy_dto, dict) else None,
-                energy_dto.get("statisticalTime") if isinstance(energy_dto, dict) else None,
-                reading,
-            )
-        if reading is not None:
-            self._energy_latest_confirmed = True
-            return reading
-        if not self._energy_latest_confirmed:
-            self._energy_latest_disabled = True
-            _LOGGER.info(
-                "Cloud getEnergyLatest returned no live power data; "
-                "disabling for this session"
-            )
-        return None
 
     async def _async_login(self) -> None:
         """Authenticate and store the token."""
@@ -1116,10 +1044,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
     async def async_shutdown(self) -> None:
         """Stop push, close auxiliary clients, and cancel coordinator timers."""
         await self.async_stop_push()
-        if self._energy_latest_client is not None:
-            client = self._energy_latest_client
-            self._energy_latest_client = None
-            client.close()
+        self._energy_latest.close()
         await super().async_shutdown()
 
     def _on_push_energy(self, energy_body: bytes, retain: bool) -> None:
