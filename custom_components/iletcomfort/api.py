@@ -6,12 +6,12 @@ library. Contains only the API client classes and protocol functions — no CLI 
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from .c3_basic import C3BasicStatus
 from .c3_frame import (
     SENSOR_DISCONNECTED,
     TEMP_OFFSET,
@@ -31,13 +31,6 @@ from .cloud import (
 )
 
 if TYPE_CHECKING:
-    # The dialect modules import this one, so their sub-structs are only
-    # imported for type checking (annotations are lazy). Consequence:
-    # ``typing.get_type_hints(ITSStatus)`` raises NameError at runtime; use
-    # ``dataclasses.fields`` / ``protocols.flatten_status`` for introspection.
-    from .protocols.atw import AtwFeatureStatus
-    from .protocols.kjrh120l import Kjrh120lStatus
-    from .protocols.kjrh120l2 import Kjrh120l2Status
     from .protocols.probes import OptionalProbe
     from .protocols.read import ReadPlan
 
@@ -63,6 +56,7 @@ __all__ = [
     "ApiError",
     "AppCert",
     "AuthError",
+    "DialectStatus",
     "ILetComfortClient",
     "ITSSensors",
     "ITSStatus",
@@ -126,6 +120,22 @@ QUERY_TO_SET_MODE: dict[int, int] = {
 # ---------------------------------------------------------------------------
 # ITS protocol response decoding -- subtype 0x01 (Status & Control)
 # ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class DialectStatus:
+    """Base class for dialect-owned status data carried on ``ITSStatus``.
+
+    Each protocol dialect subclasses this with its own typed status dataclass
+    and overrides :meth:`flatten_for_diagnostics` when diagnostics expects a
+    prefixed or nested key layout. ``ITSStatus`` holds a single
+    ``dialect_status: DialectStatus | None`` field so adding a new dialect
+    never touches ``api.py``.
+    """
+
+    def flatten_for_diagnostics(self) -> dict[str, Any]:
+        """Return diagnostic key/value pairs to merge into ``flatten_status``."""
+        return dataclasses.asdict(self)
+
 
 @dataclass
 class ITSStatus:
@@ -191,19 +201,9 @@ class ITSStatus:
     instant_power_kw: float | None = None
     instant_renew_power_kw: float | None = None
     fan_total_run_hours: int = 0
-    # Per-dialect sub-structs (#236). Diagnostics flattens them back to the
-    # flat ``kjrh120l_*`` / ``atw_*`` keys (``protocols.flatten_status``).
-    # KJRH-120L (sn8 17100003) subtype 0x01 fields; None on other dialects.
-    kjrh120l: Kjrh120lStatus | None = None
-    # ATW subtype 0x05 (Silent/Super-Silent) and 0x07/0x05 (ECO) state
-    # (#139/#188); None until one of those frames is overlaid.
-    atw: AtwFeatureStatus | None = None
-    # Standard Midea C3 basic status when an ATW (sn8 171H120F) status frame
-    # matches that layout; None otherwise.
-    c3_basic: C3BasicStatus | None = None
-    # KJRH-120L2 (sn8 17100007) page 0x2010 / 0x2F12 fields for diagnostics
-    # (#272); None on other dialects.
-    kjrh120l2: Kjrh120l2Status | None = None
+    # Dialect-owned status sub-struct (None on STANDARD / AQUAPURA / KJR-86T3).
+    # Diagnostics projects it via ``protocols.flatten_status``.
+    dialect_status: DialectStatus | None = None
     raw_body: bytes = field(default_factory=bytes, repr=False)
 
 

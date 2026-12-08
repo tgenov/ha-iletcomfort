@@ -15,6 +15,7 @@ from .decode import (
     ATW_ENERGY_NOTIFY_SUBTYPE,
     ATW_UNIT_PARAMS_SUBTYPE,
     _atw_unit_s8,
+    atw_c3_basic,
     valid_energy_counter,
 )
 
@@ -162,7 +163,7 @@ class AtwPushEnergy:
             return False
         if not (merged[ATW_ENERGY_NOTIFY_FLAGS_INDEX] & ATW_ENERGY_FLAG_HEATING):
             return False
-        basic = status.c3_basic
+        basic = atw_c3_basic(status)
         if not isinstance(basic, C3BasicStatus):
             return False
         return not basic.zone1_power and not basic.zone2_power

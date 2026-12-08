@@ -42,7 +42,10 @@ from custom_components.iletcomfort.protocols import (
     ProbeOutcome,
     get_adapter,
 )
-from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
+from custom_components.iletcomfort.protocols.atw import (
+    atw_features,
+    mask_atw_unit_params_serial,
+)
 from tests.probe_helpers import bind_optional_probes
 from tests.push_helpers import push_energy, push_status
 from tests.snapshot_helpers import make_state
@@ -183,9 +186,8 @@ def test_poll_keeps_the_0x04_flags_and_frame_in_ha_primary_mode() -> None:
     state = _poll(sm, HYUNDAI, received_at=_T0 + timedelta(seconds=60), with_0x10=False)
 
     assert state.ibh_running is True
-    assert state.status.atw is not None
-    assert state.status.atw.dhw_active is False
-    assert state.status.atw.operation_flags == 0x11
+    assert atw_features(state.status).dhw_active is False
+    assert atw_features(state.status).operation_flags == 0x11
     assert state.sensors is not None and state.sensors.t4_temp == -6.0
     assert state.raw_frames[0x04] == energy
     assert state.energy_received_at == _T0 + timedelta(seconds=10)
@@ -1089,7 +1091,7 @@ def test_a_winning_pushed_0x01_reconciles_silent_with_the_polled_0x05() -> None:
         return transition.state
 
     plain = poll(_machine(), _T0)
-    assert plain.status.atw is not None and plain.status.atw.silent_mode is True
+    assert atw_features(plain.status).silent_mode is True
 
     sm = _machine()
     state = poll(sm, _T0)
@@ -1097,9 +1099,8 @@ def test_a_winning_pushed_0x01_reconciles_silent_with_the_polled_0x05() -> None:
     state = poll(sm, _T0 + timedelta(seconds=60))  # answered before the push
 
     assert state.status_source == "push"
-    assert state.status.atw is not None
-    assert state.status.atw.silent_mode is False  # follows the pushed 0x01 bit
-    assert state.status.atw.eco_mode is True
+    assert atw_features(state.status).silent_mode is False  # follows the pushed 0x01 bit
+    assert atw_features(state.status).eco_mode is True
 
 
 # -- #344 refinement: a rejected 0x10 latches "push" at once -------------------------

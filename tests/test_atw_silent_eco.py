@@ -77,9 +77,9 @@ def test_apply_atw_silent_decodes_airwell_captures(
     """All 5 controlled Airwell 0x05 Silent captures (#139 C8) decode cleanly."""
     status = decode_atw_status(AIRWELL_0X01)
     out = apply_atw_silent(_bytes(frame_hex), status)
-    assert out.atw.silent_mode is expected_on
-    assert out.atw.silent_level == expected_level
-    assert out.atw.silent_super_selected is expected_super_sel
+    assert atw_features(out).silent_mode is expected_on
+    assert atw_features(out).silent_level == expected_level
+    assert atw_features(out).silent_super_selected is expected_super_sel
 
 
 @pytest.mark.parametrize(
@@ -98,8 +98,8 @@ def test_apply_atw_eco_decodes_airwell_captures(
     """All 3 controlled Airwell 0x07 ECO captures (#139 C8) decode cleanly."""
     status = decode_atw_status(AIRWELL_0X01)
     out = apply_atw_eco(_bytes(frame_hex), status)
-    assert out.atw.eco_mode is expected_on
-    assert out.atw.eco_timer is expected_timer
+    assert atw_features(out).eco_mode is expected_on
+    assert atw_features(out).eco_timer is expected_timer
 
 
 def test_0x05_short_payload_length_discriminator_decodes_eco_fallback() -> None:
@@ -107,13 +107,13 @@ def test_0x05_short_payload_length_discriminator_decodes_eco_fallback() -> None:
     status = decode_atw_status(AIRWELL_0X01)
     short_eco = _bytes("05,03,00,00,00,00")
     out1 = apply_atw_silent(short_eco, status)
-    assert out1.atw.eco_mode is True
-    assert out1.atw.eco_timer is True
+    assert atw_features(out1).eco_mode is True
+    assert atw_features(out1).eco_timer is True
     assert atw_features(out1).silent_level is None
 
     out2 = apply_atw_eco(short_eco, status)
-    assert out2.atw.eco_mode is True
-    assert out2.atw.eco_timer is True
+    assert atw_features(out2).eco_mode is True
+    assert atw_features(out2).eco_timer is True
 
     # Conversely, a full 10-byte Silence 0x05 frame is ignored by apply_atw_eco.
     full_silent = _bytes("05,09,06,1e,09,1e,16,00,07,00")
@@ -198,8 +198,8 @@ async def test_coordinator_probes_silent_and_eco_and_wires_entities_and_diagnost
 
     assert coord.capabilities.probe("atw_silent").supported is True
     assert coord.capabilities.probe("atw_eco").supported is True
-    assert data.status.atw.silent_level == 2
-    assert data.status.atw.eco_mode is True
+    assert atw_features(data.status).silent_level == 2
+    assert atw_features(data.status).eco_mode is True
 
     mute = ILetComfortMuteSelect(coord)
     assert mute.current_option == "Level 2"

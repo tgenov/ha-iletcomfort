@@ -159,7 +159,9 @@ def test_sustained_contradiction_marks_flags_unknown_and_preserves_counters() ->
     assert tr.state.heating_active is None
     assert tr.state.ibh_running is None
     assert tr.state.dhw_active is None
-    assert tr.state.status.atw is None
+    from custom_components.iletcomfort.protocols.atw import atw_dialect_status
+
+    assert atw_dialect_status(tr.state.status).features is None
     # Cumulative energy counters and t4 stay intact.
     assert tr.state.status.total_kwh == expected_kwh
     assert tr.state.status.total_thermal_kwh == expected_thermal

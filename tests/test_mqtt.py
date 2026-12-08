@@ -20,7 +20,7 @@ from custom_components.iletcomfort.mqtt import (
     push_topics,
 )
 from custom_components.iletcomfort.protocols import HeatPumpState, flatten_status
-from custom_components.iletcomfort.protocols.atw import atw_features
+from custom_components.iletcomfort.protocols.atw import atw_c3_basic, atw_features
 from tests.push_helpers import push_energy, push_status
 from tests.snapshot_helpers import make_state
 
@@ -954,7 +954,7 @@ def _polled_atw_snapshot(
         0x07: _corpus_frame("atw_airwell_split_silent_eco_issue139", "0x07"),
     }
     status = decode_atw_status(frames[0x01])
-    assert status.c3_basic is not None
+    assert atw_c3_basic(status) is not None
     adapter = get_adapter("171H120F")
     sensors = adapter.decode_sensors(decode_its_sensors(frames[0x02]), status)
     status, sensors = apply_atw_unit_params(frames[0x10], status, sensors)
@@ -1011,7 +1011,7 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     before_flat = flatten_status(before_status)
     for field in _RETAINED_STATUS_FIELDS + _INSTANT_0X10_STATUS_FIELDS:
         assert before_flat[field] is not None, field
-    assert before_status.atw.silent_level == 1
+    assert atw_features(before_status).silent_level == 1
 
     push_status(coord, decode_atw_status(_ATW_STATUS_SILENT_ON))
 
@@ -1019,9 +1019,9 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     after_flat = flatten_status(after.status)
     for field in _RETAINED_STATUS_FIELDS:
         assert after_flat[field] == before_flat[field], field
-    assert after.status.atw.silent_mode is True
-    assert after.status.atw.silent_level == 1
-    assert after.status.atw.silent_super_selected is False
+    assert atw_features(after.status).silent_mode is True
+    assert atw_features(after.status).silent_level == 1
+    assert atw_features(after.status).silent_super_selected is False
     # Live 0x10 sensor fields from the setup poll go unknown on push (#372).
     for field in _OVERLAY_SENSOR_FIELDS:
         assert getattr(after.sensors, field) is None, field
@@ -1082,8 +1082,8 @@ async def test_atw_status_push_updates_status_fields_and_keeps_overlays_issue225
     assert after.mode != before.mode
     assert after.total_kwh == before.total_kwh
     assert after.comp_total_run_hours == before.comp_total_run_hours
-    assert after.atw.silent_level == before.atw.silent_level
-    assert after.atw.eco_mode == before.atw.eco_mode
+    assert atw_features(after).silent_level == atw_features(before).silent_level
+    assert atw_features(after).eco_mode == atw_features(before).eco_mode
 
     coord._cancel_push_status_watchdog()
     await coord.async_shutdown()
@@ -1095,20 +1095,21 @@ async def test_atw_status_push_silent_off_overrides_retained_0x05_issue225(hass)
 
     coord = _atw_phone_app_coordinator(hass)
     coord.data = _polled_atw_snapshot()
-    assert coord.data.status.atw.silent_level == 1
+    assert atw_features(coord.data.status).silent_level == 1
 
     off = _with_silent_bit(_ATW_STATUS_SILENT_ON, False)
     push_status(coord, decode_atw_status(off))
     status = coord.data.status
-    assert status.c3_basic.silent_mode is False
-    assert status.atw.silent_mode is False
-    assert status.atw.silent_level == 0
-    assert status.atw.silent_super_selected is False
+    basic = atw_c3_basic(status)
+    assert basic is not None and basic.silent_mode is False
+    assert atw_features(status).silent_mode is False
+    assert atw_features(status).silent_level == 0
+    assert atw_features(status).silent_super_selected is False
 
     # Turned back on in the app: the retained 0x05 level applies again.
     push_status(coord, decode_atw_status(_ATW_STATUS_SILENT_ON))
-    assert coord.data.status.atw.silent_mode is True
-    assert coord.data.status.atw.silent_level == 1
+    assert atw_features(coord.data.status).silent_mode is True
+    assert atw_features(coord.data.status).silent_level == 1
 
     coord._cancel_push_status_watchdog()
     await coord.async_shutdown()
@@ -1122,15 +1123,15 @@ async def test_atw_status_push_silent_off_keeps_super_selected_issue225(hass):
     super_on[1] = 0x09  # on + Super Silent
     coord = _atw_phone_app_coordinator(hass)
     coord.data = _polled_atw_snapshot(silent_frame=bytes(super_on))
-    assert coord.data.status.atw.silent_level == 2
+    assert atw_features(coord.data.status).silent_level == 2
 
     push_status(coord,
         decode_atw_status(_with_silent_bit(_ATW_STATUS_SILENT_ON, False))
     )
     status = coord.data.status
-    assert status.atw.silent_mode is False
-    assert status.atw.silent_level == 0
-    assert status.atw.silent_super_selected is True
+    assert atw_features(status).silent_mode is False
+    assert atw_features(status).silent_level == 0
+    assert atw_features(status).silent_super_selected is True
 
     coord._cancel_push_status_watchdog()
     await coord.async_shutdown()
@@ -1152,7 +1153,7 @@ async def test_atw_status_push_silent_on_with_stale_off_0x05_falls_back_issue225
     coord.data = _polled_atw_snapshot(
         status_frame=off_status, silent_frame=bytes(silent_off)
     )
-    assert coord.data.status.atw.silent_level == 0
+    assert atw_features(coord.data.status).silent_level == 0
 
     push_status(coord, decode_atw_status(_ATW_STATUS_SILENT_ON))
     status = coord.data.status
@@ -1202,7 +1203,7 @@ async def test_atw_energy_push_keeps_subtype_overlays_issue225(hass):
     assert after.total_thermal_kwh == 32181
     assert coord.data.sensors.t4_temp == 0.0
     assert after.comp_total_run_hours == before.comp_total_run_hours
-    assert after.atw.eco_mode == before.atw.eco_mode
+    assert atw_features(after).eco_mode == atw_features(before).eco_mode
 
     coord._cancel_push_status_watchdog()
     await coord.async_shutdown()

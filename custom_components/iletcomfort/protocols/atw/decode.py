@@ -29,6 +29,7 @@ from ...api import (
     STATUS_MODE_COOL,
     STATUS_MODE_HEAT,
     STATUS_MODE_OFF,
+    DialectStatus,
     ITSSensors,
     ITSStatus,
     valid_u16_counter,
@@ -126,7 +127,44 @@ class AtwFeatureStatus:
     tbh_running: bool | None = None  # never observed set on hardware
 
 
+@dataclasses.dataclass(frozen=True)
+class AtwDialectStatus(DialectStatus):
+    """Composed ATW dialect status carried on ``ITSStatus.dialect_status``.
+
+    ATW units use both ``c3_basic`` (standard Midea C3 basic 0x01 layout) and
+    ``features`` (0x05 Silent, 0x07 ECO, 0x04 MQTT operation flags). Composing
+    them under one ``DialectStatus`` keeps ``ITSStatus`` dialect-agnostic while
+    preserving the flat ``atw_*`` + nested ``c3_basic`` diagnostics layout.
+    """
+
+    features: AtwFeatureStatus | None = None
+    c3_basic: C3BasicStatus | None = None
+
+    def flatten_for_diagnostics(self) -> dict[str, Any]:
+        flat: dict[str, Any] = {}
+        feat_dict = dataclasses.asdict(self.features) if self.features is not None else None
+        for f in dataclasses.fields(AtwFeatureStatus):
+            flat[f"atw_{f.name}"] = feat_dict[f.name] if feat_dict is not None else None
+        flat["c3_basic"] = (
+            dataclasses.asdict(self.c3_basic) if self.c3_basic is not None else None
+        )
+        return flat
+
+
 _NO_ATW_FEATURES = AtwFeatureStatus()
+_NO_ATW_DIALECT = AtwDialectStatus()
+
+
+def atw_dialect_status(status: ITSStatus | None) -> AtwDialectStatus:
+    """Return the composed ATW dialect status of ``status`` (empty when absent)."""
+    if status is None or not isinstance(status.dialect_status, AtwDialectStatus):
+        return _NO_ATW_DIALECT
+    return status.dialect_status
+
+
+def atw_c3_basic(status: ITSStatus | None) -> C3BasicStatus | None:
+    """Return the C3 basic status of an ATW ``status``, or None."""
+    return atw_dialect_status(status).c3_basic
 
 
 def atw_heating_active(features: AtwFeatureStatus) -> bool | None:
@@ -139,22 +177,25 @@ def atw_heating_active(features: AtwFeatureStatus) -> bool | None:
 
 def atw_features(status: ITSStatus | None) -> AtwFeatureStatus:
     """Return the ATW Silent / ECO fields of ``status`` (all ``None`` when absent)."""
-    if status is None or status.atw is None:
-        return _NO_ATW_FEATURES
-    return status.atw
+    features = atw_dialect_status(status).features
+    return _NO_ATW_FEATURES if features is None else features
 
 
 def _replace_atw_features(status: ITSStatus, **changes: Any) -> ITSStatus:
     """Return a copy of ``status`` with ``changes`` applied to its ATW fields."""
+    current = atw_dialect_status(status)
     features = dataclasses.replace(atw_features(status), **changes)
+    new_features = None if features == _NO_ATW_FEATURES else features
+    updated = dataclasses.replace(current, features=new_features)
     return dataclasses.replace(
-        status, atw=None if features == _NO_ATW_FEATURES else features
+        status,
+        dialect_status=None if updated == _NO_ATW_DIALECT else updated,
     )
 
 
 def _atw_reports_no_dhw(status: ITSStatus | None) -> bool:
     """Return whether the decoded C3 basic status says the unit has no DHW (#138)."""
-    basic = status.c3_basic if status is not None else None
+    basic = atw_c3_basic(status)
     return isinstance(basic, C3BasicStatus) and not basic.cap_dhw
 
 
@@ -194,7 +235,8 @@ def decode_atw_status(body: bytearray | bytes) -> ITSStatus:
     status.error_code = 0
 
     basic = decode_c3_basic(body)
-    status.c3_basic = basic
+    if basic is not None:
+        status.dialect_status = AtwDialectStatus(c3_basic=basic)
     if basic is not None:
         # body[23] is the C3 basic error code (midea-local C3BasicBody). It
         # is 0 in every corpus capture; #129 shows 69 (E8) set, then cleared.

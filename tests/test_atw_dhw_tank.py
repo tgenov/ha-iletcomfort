@@ -30,6 +30,7 @@ from custom_components.iletcomfort.protocols import (
 )
 from custom_components.iletcomfort.protocols.atw import (
     apply_atw_unit_params,
+    atw_c3_basic,
     decode_atw_status,
 )
 from custom_components.iletcomfort.protocols.profile import ATW_SN8
@@ -75,13 +76,14 @@ NO_DHW_FRAMES = {
 def test_no_dhw_unit_reports_tank_unavailable(name: str) -> None:
     status = decode_atw_status(NO_DHW_FRAMES[name])
 
-    assert status.c3_basic is not None
-    assert status.c3_basic.cap_dhw is False
+    basic = atw_c3_basic(status)
+    assert basic is not None
+    assert basic.cap_dhw is False
     assert status.box_bottom_temp is None
     # The raw C3 field is still decoded (diagnostics), signed int8, just not a tank.
     raw = NO_DHW_FRAMES[name][22]
     expected = None if raw == 0xFF else (raw - 256 if raw > 127 else raw)
-    assert status.c3_basic.dhw_tank_temp == expected
+    assert basic.dhw_tank_temp == expected
 
 
 def test_issue138_snapshot_hides_241c_tank_everywhere() -> None:
@@ -132,7 +134,7 @@ def test_0x10_overlay_does_not_invent_tank_for_no_dhw_unit() -> None:
 def test_0x10_overlay_still_fills_tank_for_short_frame_without_c3_basic() -> None:
     """Short/non-C3 status keeps the existing 0x10 T5 fallback (no DHW evidence)."""
     status = decode_atw_status(ISSUE138_STATUS[:20])
-    assert status.c3_basic is None
+    assert atw_c3_basic(status) is None
     sensors = get_adapter(ATW_SN8).decode_sensors(ITSSensors(), status)
 
     _, out_sensors = apply_atw_unit_params(NORDIS_UNIT_PARAMS_0X10, status, sensors)
@@ -146,7 +148,7 @@ def test_non_c3_atw_frame_keeps_body22_tank() -> None:
     body[4] = 0x07  # Unknown mode: decode_c3_basic does not match
     status = decode_atw_status(body)
 
-    assert status.c3_basic is None
+    assert atw_c3_basic(status) is None
     assert status.box_bottom_temp == -15.0
 
 

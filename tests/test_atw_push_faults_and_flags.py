@@ -13,6 +13,7 @@ from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
 from custom_components.iletcomfort.error_codes import ERROR_CODES
 from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
 from custom_components.iletcomfort.protocols import build_snapshot, get_adapter
+from custom_components.iletcomfort.protocols.atw import atw_c3_basic, atw_features
 
 SN8 = "171H120F"
 
@@ -51,7 +52,7 @@ def _decode(body: bytes):
 
 def test_atw_c3_basic_error_code_is_decoded_from_body_23() -> None:
     status = _decode(STATUS_E8_SET)
-    assert status.c3_basic is not None
+    assert atw_c3_basic(status) is not None
     assert status.error_code == 69
     assert ERROR_CODES[69]["panel"] == "E8"
 
@@ -65,7 +66,7 @@ def test_atw_non_c3_frame_keeps_error_code_zero() -> None:
     body = bytearray(STATUS_E8_SET)
     body[4] = 0x07
     status = _decode(bytes(body))
-    assert status.c3_basic is None
+    assert atw_c3_basic(status) is None
     assert status.error_code == 0
 
 
@@ -135,9 +136,8 @@ def test_0x04_heating_with_ibh_sets_ibh_running() -> None:
     state = _atw_state(energy=ENERGY_HEAT_IBH)
     assert state.ibh_running is True
     assert state.dhw_active is False
-    assert state.status.atw is not None
-    assert state.status.atw.operation_flags == 0x11
-    assert state.status.atw.tbh_running is False
+    assert atw_features(state.status).operation_flags == 0x11
+    assert atw_features(state.status).tbh_running is False
 
 
 def test_0x04_voltage0_decodes_body_156_and_skips_sentinels() -> None:
@@ -170,14 +170,12 @@ def test_0x04_idle_clears_the_flags() -> None:
     assert state.ibh_running is False
     assert state.dhw_active is False
     assert state.heating_active is False
-    assert state.status.atw is not None
-    assert state.status.atw.tbh_running is False
+    assert atw_features(state.status).tbh_running is False
 
 
 def test_0x04_tbh_bit_is_decoded_for_diagnostics() -> None:
     state = _atw_state(energy=_energy(0x08))
-    assert state.status.atw is not None
-    assert state.status.atw.tbh_running is True
+    assert atw_features(state.status).tbh_running is True
 
 
 def test_flags_survive_a_later_0x01_push_and_follow_the_newest_0x04() -> None:

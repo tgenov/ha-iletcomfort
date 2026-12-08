@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from ...api import ITSSensors, ITSStatus
+from ...api import DialectStatus, ITSSensors, ITSStatus
 from ..codecs import decode_signed_i8, mask_tail_bytes
 
 KJRH120L_POWER_INDEX = 10
@@ -160,8 +160,8 @@ def _decode_kjrh120l_temp(
 
 
 @dataclasses.dataclass(frozen=True)
-class Kjrh120lStatus:
-    """KJRH-120L fields of the subtype 0x01 status body (``ITSStatus.kjrh120l``).
+class Kjrh120lStatus(DialectStatus):
+    """KJRH-120L fields of the subtype 0x01 status body (``ITSStatus.dialect_status``).
 
     Zone 1 fields are decoded on every KJRH-120L frame regardless of
     body[8:10] (app capture 2026-11-12/14). ``None`` means not decoded.
@@ -188,15 +188,21 @@ class Kjrh120lStatus:
     # Subtype 0x05 body[9] (field 0x3b), overlaid by apply_overlays.
     super_silent: bool | None = None
 
+    def flatten_for_diagnostics(self) -> dict[str, Any]:
+        return {
+            f"kjrh120l_{f.name}": getattr(self, f.name)
+            for f in dataclasses.fields(self)
+        }
+
 
 _NO_KJRH120L_STATUS = Kjrh120lStatus()
 
 
 def kjrh120l_status(status: ITSStatus | None) -> Kjrh120lStatus:
     """Return the KJRH-120L fields of ``status`` (all ``None`` when absent)."""
-    if status is None or status.kjrh120l is None:
+    if status is None or not isinstance(status.dialect_status, Kjrh120lStatus):
         return _NO_KJRH120L_STATUS
-    return status.kjrh120l
+    return status.dialect_status
 
 
 def kjrh120l_has_zone1(body: bytearray | bytes) -> bool:
@@ -263,7 +269,7 @@ def decode_kjrh120l_status(body: bytearray | bytes) -> ITSStatus:
     decoded = Kjrh120lStatus(**fields)
     # None when nothing was decoded, so an empty sub-struct never differs
     # from an absent one.
-    status.kjrh120l = None if decoded == _NO_KJRH120L_STATUS else decoded
+    status.dialect_status = None if decoded == _NO_KJRH120L_STATUS else decoded
     return status
 
 
@@ -399,7 +405,7 @@ def apply_kjrh120l_silent(
         return status
     return dataclasses.replace(
         status,
-        kjrh120l=dataclasses.replace(
+        dialect_status=dataclasses.replace(
             kjrh,
             super_silent={0: False, 1: True}.get(block[KJRH120L_SILENT_LEVEL]),
         ),

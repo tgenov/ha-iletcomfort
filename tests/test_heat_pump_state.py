@@ -17,7 +17,10 @@ from custom_components.iletcomfort.api import (
     decode_its_status,
 )
 from custom_components.iletcomfort.binary_sensor import BINARY_SENSOR_DESCRIPTIONS
-from custom_components.iletcomfort.protocols.atw import decode_atw_status
+from custom_components.iletcomfort.protocols.atw import (
+    atw_c3_basic,
+    decode_atw_status,
+)
 from custom_components.iletcomfort.protocols.kjrh120l import (
     decode_kjrh120l_status,
     kjrh120l_status,
@@ -208,7 +211,7 @@ def test_silent_and_eco_routing() -> None:
     # ATW without 0x05/0x07: the C3 basic flags.
     atw_status = decode_atw_status(_body(ROTENSO_BASELINE))
     atw = make_state(atw_status, ITSSensors(), sn8=ATW_SN8)
-    basic = atw_status.c3_basic
+    basic = atw_c3_basic(atw_status)
     assert basic is not None
     assert atw.silent_level == (1 if basic.silent_mode else 0)
     assert atw.silent_enabled is basic.silent_mode
@@ -235,11 +238,12 @@ def test_silent_and_eco_routing() -> None:
 def test_zone_and_dhw_routing_per_dialect() -> None:
     dual_status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
     dual = make_state(dual_status, ITSSensors(), sn8=KJRH120L_SN8)
-    assert dual.zone1_target_temp == dual_status.kjrh120l.zone1_setpoint == 50.0
+    dual_kjrh = kjrh120l_status(dual_status)
+    assert dual.zone1_target_temp == dual_kjrh.zone1_setpoint == 50.0
     assert dual.zone1_run_mode == "heat"
-    assert dual.zone1_power is dual_status.kjrh120l.zone1_power
-    assert dual.dhw_power is dual_status.kjrh120l.dhw_power
-    assert dual.dhw_target_temp == dual_status.kjrh120l.dhw_setpoint
+    assert dual.zone1_power is dual_kjrh.zone1_power
+    assert dual.dhw_power is dual_kjrh.dhw_power
+    assert dual.dhw_target_temp == dual_kjrh.dhw_setpoint
     assert dual.zone1_target_range is not None
 
     # Zone 1 off: the DHW setpoint sits in t5s_def (pure-DHW behavior).
@@ -250,7 +254,7 @@ def test_zone_and_dhw_routing_per_dialect() -> None:
     assert off.dhw_target_temp == off_status.t5s_def
 
     atw_status = decode_atw_status(_body(ROTENSO_BASELINE))
-    basic = atw_status.c3_basic
+    basic = atw_c3_basic(atw_status)
     assert basic is not None
     atw = make_state(atw_status, ITSSensors(), sn8=ATW_SN8)
     assert atw.dhw_target_temp == float(basic.dhw_target)
@@ -277,7 +281,7 @@ def test_atw_non_c3_25_byte_status_reports_unknown_compressor_state() -> None:
     body[9] = 44  # Zone-1 setpoint x2
     body[22] = 45  # DHW tank
     status = decode_atw_status(bytes(body))
-    assert status.c3_basic is None
+    assert atw_c3_basic(status) is None
 
     state = make_state(status, ITSSensors(), sn8=ATW_SN8)
     assert state.compressor_running is None

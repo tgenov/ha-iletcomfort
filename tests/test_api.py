@@ -309,6 +309,14 @@ def test_debug_log_raw_response_redacts_or_omits_hex(caplog):
     assert f"probe raw response: {redact_frame_hex_for_log(raw_hex)}" in caplog.text
 
 
+def test_its_status_type_hints_resolve_at_runtime():
+    """ITSStatus has no forward references to dialect modules; get_type_hints works."""
+    import typing
+
+    hints = typing.get_type_hints(ITSStatus)
+    assert "dialect_status" in hints
+
+
 # --- App client certificate issuance (MQTT push, issue #55) --------------------
 
 def test_create_app_cert_returns_bundle_from_data():

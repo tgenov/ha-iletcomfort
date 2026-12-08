@@ -511,9 +511,12 @@ def decode_page_candidate(page: int, original: bytes, masked: bytes) -> dict[str
             "electric_consumed_kWh [37..40]": pick(status.total_kwh, 37, 4),
         }
     if page == 0x2010:
-        fields = decode_kjrh120l2_status(masked, None).kjrh120l2
-        if fields is None:
+        from custom_components.iletcomfort.protocols.kjrh120l2 import kjrh120l2_status
+
+        decoded = decode_kjrh120l2_status(masked, None)
+        if decoded.dialect_status is None:
             return {}
+        fields = kjrh120l2_status(decoded)
         return {
             "zone1_power [10]": pick(fields.zone1_power, 10, 1),
             "run_mode [13] (1 auto, 2 cool, 3 heat)": pick(fields.run_mode, 13, 1),

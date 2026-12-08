@@ -40,6 +40,7 @@ from custom_components.iletcomfort.protocols.kjrh120l import (
     KJRH120L_ZONE1_CURVE_UNKNOWN,
     build_kjrh120l_query,
     decode_kjrh120l_status,
+    kjrh120l_status,
 )
 from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
 from custom_components.iletcomfort.protocols.views import PHONE_APP_READ_ONLY, ViewContext
@@ -852,8 +853,8 @@ def test_cool_mode_zone1_curve_reads_body79_and_writes_0x35():
     body[80] = 1  # zone1_heat_curve_state = ON (must NOT bleed into Cool mode)
 
     status = decode_kjrh120l_status(body)
-    assert status.kjrh120l is not None
-    assert status.kjrh120l.zone1_curve is False
+    kjrh = kjrh120l_status(status)
+    assert kjrh.zone1_curve is False
 
     adapter = get_adapter(KJRH120L_SN8)
     plan_on = adapter.plan_write(
@@ -864,8 +865,7 @@ def test_cool_mode_zone1_curve_reads_body79_and_writes_0x35():
 
     body[79] = 1  # zone1_cool_curve_state = ON
     status_on = decode_kjrh120l_status(body)
-    assert status_on.kjrh120l is not None
-    assert status_on.kjrh120l.zone1_curve is True
+    assert kjrh120l_status(status_on).zone1_curve is True
 
 
 def test_silent_0x05_accepts_level_3_without_disabling_probe():
@@ -873,6 +873,7 @@ def test_silent_0x05_accepts_level_3_without_disabling_probe():
     from custom_components.iletcomfort.protocols.kjrh120l import (
         apply_kjrh120l_silent,
         kjrh120l_silent_block,
+        kjrh120l_status,
     )
 
     level3_body = _silent_body(1, 2)
@@ -881,8 +882,7 @@ def test_silent_0x05_accepts_level_3_without_disabling_probe():
 
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
     overlaid = apply_kjrh120l_silent(status, level3_body, retained=False)
-    assert overlaid.kjrh120l is not None
-    assert overlaid.kjrh120l.super_silent is None
+    assert kjrh120l_status(overlaid).super_silent is None
 
 
 def test_dhw_power_invalid_sentinel_is_unknown():
@@ -890,5 +890,4 @@ def test_dhw_power_invalid_sentinel_is_unknown():
     body = bytearray(KJRH120L_SNAPSHOT_A)
     body[10] = 0xFF
     status = decode_kjrh120l_status(body)
-    assert status.kjrh120l is not None
-    assert status.kjrh120l.dhw_power is None
+    assert kjrh120l_status(status).dhw_power is None

@@ -78,7 +78,12 @@ from custom_components.iletcomfort.protocols import (
     get_adapter,
     run_write_plan,
 )
-from custom_components.iletcomfort.protocols.atw import atw_features, decode_atw_status
+from custom_components.iletcomfort.protocols.atw import (
+    atw_c3_basic,
+    atw_dialect_status,
+    atw_features,
+    decode_atw_status,
+)
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8
 from custom_components.iletcomfort.select import ILetComfortMuteSelect
 from custom_components.iletcomfort.switch import (
@@ -240,7 +245,7 @@ def test_decode_auto_mode_and_refuses_zone_writes():
     assert basic.error_code == 0x45
 
     status = decode_atw_status(body)
-    assert status.c3_basic is not None
+    assert atw_c3_basic(status) is not None
     assert status.error_code == 0x45
     assert status.mode == STATUS_MODE_COOL
     assert status.mode_name == "Cool"
@@ -275,7 +280,8 @@ def test_issue124_heating_shows_heat_not_off():
     status = decode_atw_status(ROTENSO_ISSUE124_HEATING)
     assert status.mode == STATUS_MODE_HEAT
     assert status.mode_name == "Heat"
-    assert status.c3_basic is not None and status.c3_basic.zone1_power
+    basic = atw_c3_basic(status)
+    assert basic is not None and basic.zone1_power
     assert status.t5s_def == 40.0
 
 
@@ -299,8 +305,9 @@ def test_rotenso_powered_zone_in_cooling_mode_is_cool_not_heat():
 def test_italtherm_room_mode_decodes_heat_power_cool_and_room_target():
     """Italtherm [2]=0x07 (room-temp mode) reads Zone-1 power and room target body[9]/2."""
     status = decode_atw_status(ITALTHERM_STATE2)
-    assert status.c3_basic is not None and status.c3_basic.zone1_power
-    assert not status.c3_basic.zone1_water_temp
+    basic = atw_c3_basic(status)
+    assert basic is not None and basic.zone1_power
+    assert not basic.zone1_water_temp
     assert status.mode == STATUS_MODE_HEAT and status.mode_name == "Heat"
     assert status.t5s_def == 29.0
     assert status.comp_running is None
@@ -1147,8 +1154,11 @@ async def test_switches(hass: HomeAssistant):
         lambda state: state.eco_enabled,
     )
     assert eco.is_on is False
-    coordinator.data.status.atw = dataclasses.replace(
-        atw_features(coordinator.data.status), eco_mode=True
+    coordinator.data.status.dialect_status = dataclasses.replace(
+        atw_dialect_status(coordinator.data.status),
+        features=dataclasses.replace(
+            atw_features(coordinator.data.status), eco_mode=True
+        ),
     )
     assert eco.is_on is True
 
