@@ -548,11 +548,11 @@ class HeatPumpState:
 
         return get_adapter(self.profile).c3_basic(self.status)
 
-    def is_kjrh120l_dual(self, zone1_latched: bool) -> bool:
-        """Return whether this unit is the dual Zone-1 + DHW KJRH-120L variant."""
+    def has_dual_zone_dhw(self, zone1_latched: bool) -> bool:
+        """Return whether this unit is a dual Zone-1 + DHW variant."""
         from . import get_adapter
 
-        return get_adapter(self.profile).is_kjrh120l_dual(self.status, zone1_latched)
+        return get_adapter(self.profile).has_dual_zone_dhw(self.status, zone1_latched)
 
     def climate_temp_bounds(self, set_mode: int | None) -> tuple[float, float]:
         """Return ``(min_temp, max_temp)`` for the climate entity (#110)."""
@@ -691,10 +691,10 @@ class ProtocolAdapter(Protocol):
     ) -> tuple[float, float]:
         """Return ``(min_temp, max_temp)`` for the climate entity."""
 
-    def is_kjrh120l_dual(
+    def has_dual_zone_dhw(
         self, status: ITSStatus | None, zone1_latched: bool
     ) -> bool:
-        """Return whether this device is a dual Zone-1 + DHW KJRH-120L unit."""
+        """Return whether this device is a dual Zone-1 + DHW unit."""
 
     def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
         """Return the C3 basic status when supported by this dialect, else None."""

@@ -180,7 +180,7 @@ async def test_coordinator_poll_populates_cloud_live_power_and_closes_client(
 
     with (
         patch(
-            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
+            "custom_components.iletcomfort.energy_latest.EnergyCloudClient",
             return_value=energy_client,
         ) as energy_cls,
         patch(
@@ -207,7 +207,7 @@ async def test_coordinator_skips_energy_latest_in_phone_app_mode(
     coord, _client = _make_coordinator(hass, phone_app=True)
     with (
         patch(
-            "custom_components.iletcomfort.coordinator.EnergyCloudClient"
+            "custom_components.iletcomfort.energy_latest.EnergyCloudClient"
         ) as energy_cls,
         patch(
             "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
@@ -240,7 +240,7 @@ async def test_coordinator_disables_energy_latest_for_session_on_permanent_rejec
 
     with (
         patch(
-            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
+            "custom_components.iletcomfort.energy_latest.EnergyCloudClient",
             return_value=energy_client,
         ),
         patch(
@@ -269,7 +269,7 @@ async def test_coordinator_retries_after_transient_error_and_reauths_on_14005(
 
     with (
         patch(
-            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
+            "custom_components.iletcomfort.energy_latest.EnergyCloudClient",
             return_value=energy_client,
         ),
         patch.object(coord, "_async_login", new=AsyncMock()) as reauth,
@@ -301,8 +301,8 @@ async def test_coordinator_disables_energy_latest_for_unknown_region(
         state = await coord._poll()
 
     assert state.instant_power_kw is None
-    assert coord._energy_latest_disabled is True
-    assert coord._energy_latest_client is None
+    assert coord._energy_latest.disabled is True
+    assert coord._energy_latest.client is None
 
 
 async def test_coordinator_logs_allowlisted_energy_latest_fields_at_debug(
@@ -328,9 +328,9 @@ async def test_coordinator_logs_allowlisted_energy_latest_fields_at_debug(
     })
 
     with (
-        caplog.at_level("DEBUG", logger="custom_components.iletcomfort.coordinator"),
+        caplog.at_level("DEBUG", logger="custom_components.iletcomfort.energy_latest"),
         patch(
-            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
+            "custom_components.iletcomfort.energy_latest.EnergyCloudClient",
             return_value=energy_client,
         ),
         patch(

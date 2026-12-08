@@ -92,7 +92,7 @@ class BaseProtocolAdapter:
 
         return default_climate_temp_bounds(set_mode)
 
-    def is_kjrh120l_dual(
+    def has_dual_zone_dhw(
         self, status: ITSStatus | None, zone1_latched: bool
     ) -> bool:
         return False
