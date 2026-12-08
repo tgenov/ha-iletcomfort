@@ -9,6 +9,7 @@ from ...api import ITSSensors, ITSStatus
 from ...c3_basic import C3BasicStatus
 from ...commands import HeatPumpCommand
 from ..adapter import BaseProtocolAdapter
+from ..base import DialectStateView
 from ..probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from ..profile import ModelProfile
 from ..push_energy import PushEnergyRules
@@ -24,6 +25,7 @@ from .control import (
     ATW_DHW_FALLBACK_RANGE,
     atw_climate_temp_bounds,
     atw_climate_view,
+    atw_dhw_target_range,
     atw_zone2_climate_view,
     plan_atw_write,
 )
@@ -32,6 +34,8 @@ from .decode import (
     _is_27_byte_atw_status,
     _is_rotenso_atw_status,
     atw_c3_basic,
+    atw_features,
+    atw_heating_active,
     atw_sensors_are_placeholder,
     decode_atw_status,
 )
@@ -160,6 +164,64 @@ class AtwAdapter(BaseProtocolAdapter):
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
         basic = atw_c3_basic(status)
         return float(basic.dhw_target) if isinstance(basic, C3BasicStatus) else None
+
+    def project_state(
+        self, status: ITSStatus, sensors: ITSSensors | None
+    ) -> DialectStateView:
+        features = atw_features(status)
+        basic = atw_c3_basic(status)
+        if features.silent_level is not None:
+            silent_level = features.silent_level
+        elif basic is not None:
+            silent_level = 1 if basic.silent_mode else 0
+        elif sensors is None or sensors.ctrl_flag != 1:
+            silent_level = 0
+        else:
+            silent_level = 2 if sensors.mute_level == 1 else 1
+
+        if features.silent_mode is not None:
+            silent_enabled: bool | None = features.silent_mode
+        elif basic is not None:
+            silent_enabled = basic.silent_mode
+        elif sensors is None:
+            silent_enabled = None
+        else:
+            silent_enabled = sensors.ctrl_flag == 1
+
+        eco_enabled = (
+            features.eco_mode
+            if features.eco_mode is not None
+            else (basic.eco_mode if basic is not None else None)
+        )
+        zone1_target_temp: float | None = None
+        if basic is not None:
+            zone1_target_temp = (
+                float(basic.zone1_target) if basic.zone1_water_temp else basic.room_target
+            )
+        return DialectStateView(
+            dhw_active=features.dhw_active,
+            heating_active=atw_heating_active(features),
+            reported_silent_level=features.silent_level,
+            silent_level=silent_level,
+            silent_enabled=silent_enabled,
+            eco_enabled=eco_enabled,
+            zone1_power=basic.zone1_power if basic is not None else None,
+            zone1_target_temp=zone1_target_temp,
+            zone1_water_target=float(basic.zone1_target) if basic is not None else None,
+            room_target=basic.room_target if basic is not None else None,
+            zone1_temp_mode=(
+                ("water" if basic.zone1_water_temp else "room")
+                if basic is not None
+                else None
+            ),
+            zone2_water_target=float(basic.zone2_target) if basic is not None else None,
+            zone1_curve_enabled=basic.zone1_curve if basic is not None else None,
+            zone2_curve_enabled=basic.zone2_curve if basic is not None else None,
+            dhw_power=basic.dhw_power if basic is not None else None,
+            fast_dhw_enabled=basic.fast_dhw if basic is not None else None,
+            dhw_target_temp=self.dhw_target_temp(status),
+            dhw_target_range=atw_dhw_target_range(basic),
+        )
 
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext

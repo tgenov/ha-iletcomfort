@@ -18,7 +18,7 @@ import dataclasses
 from .adapter import BaseProtocolAdapter
 from .aquapura import AquapuraAdapter
 from .atw import AtwAdapter
-from .base import HeatPumpState, ProtocolAdapter
+from .base import DialectStateView, HeatPumpState, ProtocolAdapter
 from .codecs import build_page_query, page_reply_matches
 from .kjr86t3 import Kjr86t3Adapter
 from .kjrh120l import Kjrh120lAdapter
@@ -172,6 +172,7 @@ def has_dual_zone_dhw_state(
 __all__ = [
     "AquapuraAdapter",
     "ClimateView",
+    "DialectStateView",
     "EntityCapabilities",
     "EntitySupport",
     "REMOVABLE_CAPABILITIES",

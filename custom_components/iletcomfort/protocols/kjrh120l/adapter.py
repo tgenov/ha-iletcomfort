@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ...api import ITSSensors, ITSStatus
 from ...commands import HeatPumpCommand
 from ..adapter import BaseProtocolAdapter
+from ..base import DialectStateView
 from ..probes import OptionalProbe, OverlayContext
 from ..profile import ModelProfile
 from ..views import ClimateView, EntityCapabilities, EntitySupport, ViewContext
@@ -16,13 +17,18 @@ from .control import (
     KJRH120L_TEMP_MIN,
     build_kjrh120l_query,
     kjrh120l_climate_view,
+    kjrh120l_dhw_range,
     kjrh120l_is_dual,
+    kjrh120l_zone1_range,
     kjrh120l_zone1_target_support,
     plan_kjrh120l_write,
 )
 from .decode import (
     KJRH120L_DHW_TEMP_MAX,
     KJRH120L_DHW_TEMP_MIN,
+    KJRH120L_RUN_MODE_AUTO,
+    KJRH120L_RUN_MODE_COOL,
+    KJRH120L_RUN_MODE_HEAT,
     KJRH120L_SILENT_MIN_LEN,
     KJRH120L_SILENT_SUBTYPE,
     KJRH120L_UNIT_PARAMS_MIN_LEN,
@@ -176,6 +182,45 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
         # leaves body[15] (the DHW setpoint) in t5s_def so pure-DHW units
         # keep their existing single-setpoint behavior.
         return status.t5s_def
+
+    def project_state(
+        self, status: ITSStatus, sensors: ITSSensors | None
+    ) -> DialectStateView:
+        kjrh = kjrh120l_status(status)
+        if kjrh.run_mode == KJRH120L_RUN_MODE_HEAT:
+            zone1_run_mode: str | None = "heat"
+        elif kjrh.run_mode == KJRH120L_RUN_MODE_COOL:
+            zone1_run_mode = "cool"
+        elif kjrh.run_mode == KJRH120L_RUN_MODE_AUTO:
+            zone1_run_mode = "auto"
+        else:
+            zone1_run_mode = None
+        dhw_limits = kjrh120l_dhw_range(status)
+        dhw_target_range = (
+            (float(dhw_limits[0]), float(dhw_limits[1]))
+            if dhw_limits is not None
+            else None
+        )
+        if sensors is None or sensors.ctrl_flag != 1:
+            silent_level = 0
+        else:
+            silent_level = 2 if sensors.mute_level == 1 else 1
+        return DialectStateView(
+            outdoor_temp=kjrh.outdoor_temp,
+            silent_level=silent_level,
+            silent_enabled=kjrh.silent,
+            super_silent_selected=kjrh.super_silent,
+            zone1_power=kjrh.zone1_power,
+            zone1_run_mode=zone1_run_mode,
+            zone1_target_temp=kjrh.zone1_setpoint,
+            zone1_target_range=kjrh120l_zone1_range(status),
+            zone1_curve_enabled=kjrh.zone1_curve,
+            dhw_power=kjrh.dhw_power,
+            fast_dhw_enabled=kjrh.fast_dhw,
+            tbh_enabled=kjrh.tbh,
+            dhw_target_temp=self.dhw_target_temp(status),
+            dhw_target_range=dhw_target_range,
+        )
 
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext

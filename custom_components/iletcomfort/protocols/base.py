@@ -10,21 +10,46 @@ from typing import Protocol
 from ..api import ITSSensors, ITSStatus
 from ..c3_basic import C3BasicStatus
 from ..commands import HeatPumpCommand
-from .atw import atw_features, atw_heating_active
-from .kjrh120l import (
-    KJRH120L_RUN_MODE_AUTO,
-    KJRH120L_RUN_MODE_COOL,
-    KJRH120L_RUN_MODE_HEAT,
-    kjrh120l_dhw_range,
-    kjrh120l_status,
-    kjrh120l_zone1_range,
-)
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .push_energy import PushEnergyRules
 from .read import ReadPlan
 from .views import ClimateView, EntityCapabilities, ViewContext, status_active_setpoint
 from .write import WriteContext, WritePlan
+
+
+@dataclass(frozen=True)
+class DialectStateView:
+    """Dialect-owned state projection consumed by :class:`HeatPumpState`.
+
+    Each :class:`ProtocolAdapter` builds this once in ``project_state(status,
+    sensors)``, keeping ``HeatPumpState`` genuinely profile-agnostic with zero
+    imports of concrete dialect modules.
+    """
+
+    dhw_active: bool | None = None
+    heating_active: bool | None = None
+    outdoor_temp: float | None = None
+    reported_silent_level: int | None = None
+    silent_level: int = 0
+    silent_enabled: bool | None = None
+    super_silent_selected: bool | None = None
+    eco_enabled: bool | None = None
+    zone1_power: bool | None = None
+    zone1_run_mode: str | None = None
+    zone1_target_temp: float | None = None
+    zone1_water_target: float | None = None
+    room_target: float | None = None
+    zone1_temp_mode: str | None = None
+    zone2_water_target: float | None = None
+    zone1_target_range: tuple[int, int] | None = None
+    zone1_curve_enabled: bool | None = None
+    zone2_curve_enabled: bool | None = None
+    dhw_power: bool | None = None
+    fast_dhw_enabled: bool | None = None
+    tbh_enabled: bool | None = None
+    dhw_target_temp: float | None = None
+    dhw_target_range: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -113,7 +138,7 @@ class HeatPumpState:
         """Outdoor ambient temperature in °C."""
         if self.sensors is not None and self.sensors.t4_temp is not None:
             return self.sensors.t4_temp
-        return kjrh120l_status(self.status).outdoor_temp
+        return self._dialect_view.outdoor_temp
 
     @property
     def condenser_temp(self) -> float | None:
@@ -322,13 +347,20 @@ class HeatPumpState:
         return self.status.ibh_running
 
     @property
+    def _dialect_view(self) -> DialectStateView:
+        """Dialect-projected state for this snapshot."""
+        from . import get_adapter
+
+        return get_adapter(self.profile).project_state(self.status, self.sensors)
+
+    @property
     def dhw_active(self) -> bool | None:
         """Whether the unit heats domestic hot water now (None = unknown).
 
         From the ATW MQTT 0x04 push status byte (#129). This is the actual
         operation, not the DHW power setting.
         """
-        return atw_features(self.status).dhw_active
+        return self._dialect_view.dhw_active
 
     @property
     def heating_active(self) -> bool | None:
@@ -338,7 +370,7 @@ class HeatPumpState:
         Zone-1 power and not proven to be the compressor: never use it for
         ``compressor_running`` or the climate action (AGENTS.md "Principles").
         """
-        return atw_heating_active(atw_features(self.status))
+        return self._dialect_view.heating_active
 
     # -- operating modes --------------------------------------------------------
 
@@ -363,181 +395,104 @@ class HeatPumpState:
 
         0 = off, 1 = Level 1, 2 = Level 2 (Super Silent).
         """
-        return atw_features(self.status).silent_level
+        return self._dialect_view.reported_silent_level
 
     @property
     def silent_level(self) -> int:
-        """Effective silent level: 0 = off, 1 = Level 1, 2 = Level 2.
-
-        ATW 0x05 level first, then the C3 basic binary Silent flag (Level 1),
-        then the legacy ctrl_flag/mute_level pair.
-        """
-        silent_level = atw_features(self.status).silent_level
-        if silent_level is not None:
-            return silent_level
-        basic = self.atw_c3_basic
-        if basic is not None:
-            return 1 if basic.silent_mode else 0
-        if self.sensors is None or self.sensors.ctrl_flag != 1:
-            return 0
-        # mute_level: 0 = Level 1, 1 = Level 2
-        return 2 if self.sensors.mute_level == 1 else 1
+        """Effective silent level: 0 = off, 1 = Level 1, 2 = Level 2."""
+        return self._dialect_view.silent_level
 
     @property
     def silent_enabled(self) -> bool | None:
-        """Whether silent mode is on (KJRH-120L body[21], ATW 0x05, C3 basic, legacy)."""
-        kjrh_silent = kjrh120l_status(self.status).silent
-        if kjrh_silent is not None:
-            return kjrh_silent
-        silent_mode = atw_features(self.status).silent_mode
-        if silent_mode is not None:
-            return silent_mode
-        basic = self.atw_c3_basic
-        if basic is not None:
-            return basic.silent_mode
-        if self.sensors is None:
-            return None
-        from . import get_adapter
-
-        # The KJRH-120L does not decode ctrl_flag: a body without body[21],
-        # also one too short to decode at all, is unknown, not off.
-        if not get_adapter(self.profile).legacy_silent_flag:
-            return None
-        return self.sensors.ctrl_flag == 1
+        """Whether silent mode is on (dialect-routed); None when unknown."""
+        return self._dialect_view.silent_enabled
 
     @property
     def super_silent_selected(self) -> bool | None:
-        """Whether the KJRH-120L Silent level is Super silent (0x05 field 0x3b)."""
-        return kjrh120l_status(self.status).super_silent
+        """Whether the dialect's Silent level is Super silent; None when unknown."""
+        return self._dialect_view.super_silent_selected
 
     @property
     def eco_enabled(self) -> bool | None:
-        """Whether ECO is on (ATW 0x07/0x05, else C3 basic flag); None if unknown."""
-        eco_mode = atw_features(self.status).eco_mode
-        if eco_mode is not None:
-            return eco_mode
-        basic = self.atw_c3_basic
-        return basic.eco_mode if basic is not None else None
+        """Whether ECO is on (dialect-routed); None if unknown."""
+        return self._dialect_view.eco_enabled
 
     # -- zones and domestic hot water ---------------------------------------------
 
     @property
     def zone1_power(self) -> bool | None:
         """Whether Zone 1 is switched on; None when the dialect does not report it."""
-        zone1_power = kjrh120l_status(self.status).zone1_power
-        if zone1_power is not None:
-            return zone1_power
-        basic = self.atw_c3_basic
-        return basic.zone1_power if basic is not None else None
+        return self._dialect_view.zone1_power
 
     @property
     def zone1_run_mode(self) -> str | None:
         """Zone 1 run mode ``"heat"`` / ``"cool"`` / ``"auto"``; None for other codes."""
-        run_mode = kjrh120l_status(self.status).run_mode
-        if run_mode == KJRH120L_RUN_MODE_HEAT:
-            return "heat"
-        if run_mode == KJRH120L_RUN_MODE_COOL:
-            return "cool"
-        if run_mode == KJRH120L_RUN_MODE_AUTO:
-            return "auto"
-        return None
+        return self._dialect_view.zone1_run_mode
 
     @property
     def zone1_target_temp(self) -> float | None:
-        """Zone 1 target in °C (KJRH-120L body[12], else the C3 basic target)."""
-        zone1_setpoint = kjrh120l_status(self.status).zone1_setpoint
-        if zone1_setpoint is not None:
-            return zone1_setpoint
-        basic = self.atw_c3_basic
-        if basic is None:
-            return None
-        return float(basic.zone1_target) if basic.zone1_water_temp else basic.room_target
+        """Zone 1 target in °C (dialect-routed); None when not reported."""
+        return self._dialect_view.zone1_target_temp
 
     @property
     def zone1_water_target(self) -> float | None:
-        """C3 basic Zone 1 water target (body[6]) in °C, whatever the control mode."""
-        basic = self.atw_c3_basic
-        return float(basic.zone1_target) if basic is not None else None
+        """Zone 1 water target in °C, whatever the control mode; None if absent."""
+        return self._dialect_view.zone1_water_target
 
     @property
     def room_target(self) -> float | None:
-        """C3 basic Zone 1 room target (body[9] / 2) in °C, whatever the control mode."""
-        basic = self.atw_c3_basic
-        return basic.room_target if basic is not None else None
+        """Zone 1 room target in °C, whatever the control mode; None if absent."""
+        return self._dialect_view.room_target
 
     @property
     def zone1_temp_mode(self) -> str | None:
-        """C3 basic Zone 1 control field: ``"water"`` or ``"room"``; None if not C3."""
-        basic = self.atw_c3_basic
-        if basic is None:
-            return None
-        return "water" if basic.zone1_water_temp else "room"
+        """Zone 1 control field: ``"water"`` or ``"room"``; None if not reported."""
+        return self._dialect_view.zone1_temp_mode
 
     @property
     def zone2_water_target(self) -> float | None:
-        """C3 basic Zone 2 water target in °C; None when not C3 basic."""
-        basic = self.atw_c3_basic
-        return float(basic.zone2_target) if basic is not None else None
+        """Zone 2 water target in °C; None when not reported."""
+        return self._dialect_view.zone2_water_target
 
     @property
     def zone1_target_range(self) -> tuple[int, int] | None:
         """Device-reported Zone 1 ``(min, max)`` for the current run mode, if valid."""
-        return kjrh120l_zone1_range(self.status)
+        return self._dialect_view.zone1_target_range
 
     @property
     def zone1_curve_enabled(self) -> bool | None:
-        """Whether the Zone 1 weather curve is on (KJRH-120L body[16], else C3 basic)."""
-        zone1_curve = kjrh120l_status(self.status).zone1_curve
-        if zone1_curve is not None:
-            return zone1_curve
-        basic = self.atw_c3_basic
-        return basic.zone1_curve if basic is not None else None
+        """Whether the Zone 1 weather curve is on; None when not reported."""
+        return self._dialect_view.zone1_curve_enabled
 
     @property
     def zone2_curve_enabled(self) -> bool | None:
-        """Whether the Zone 2 weather curve is on (C3 basic)."""
-        basic = self.atw_c3_basic
-        return basic.zone2_curve if basic is not None else None
+        """Whether the Zone 2 weather curve is on; None when not reported."""
+        return self._dialect_view.zone2_curve_enabled
 
     @property
     def dhw_power(self) -> bool | None:
         """Whether DHW heating is switched on; None when not reported."""
-        dhw_power = kjrh120l_status(self.status).dhw_power
-        if dhw_power is not None:
-            return dhw_power
-        basic = self.atw_c3_basic
-        return basic.dhw_power if basic is not None else None
+        return self._dialect_view.dhw_power
 
     @property
     def fast_dhw_enabled(self) -> bool | None:
-        """Whether Fast DHW is on (KJRH-120L body[19], else C3 basic)."""
-        fast_dhw = kjrh120l_status(self.status).fast_dhw
-        if fast_dhw is not None:
-            return fast_dhw
-        basic = self.atw_c3_basic
-        return basic.fast_dhw if basic is not None else None
+        """Whether Fast DHW is on; None when not reported."""
+        return self._dialect_view.fast_dhw_enabled
 
     @property
     def tbh_enabled(self) -> bool | None:
-        """Whether the KJRH-120L tank backup heater (TBH) is switched on (body[18])."""
-        return kjrh120l_status(self.status).tbh
+        """Whether the tank backup heater (TBH) is switched on; None if absent."""
+        return self._dialect_view.tbh_enabled
 
     @property
     def dhw_target_temp(self) -> float | None:
         """DHW target in °C (dialect-routed); None when not reported."""
-        from . import get_adapter
-
-        return get_adapter(self.profile).dhw_target_temp(self.status)
+        return self._dialect_view.dhw_target_temp
 
     @property
     def dhw_target_range(self) -> tuple[float, float] | None:
         """Device-reported DHW ``(min, max)``, ignoring zeroed or inverted limits."""
-        kjrh = kjrh120l_dhw_range(self.status)
-        if kjrh is not None:
-            return float(kjrh[0]), float(kjrh[1])
-        from .atw import atw_dhw_target_range
-
-        return atw_dhw_target_range(self.atw_c3_basic)
+        return self._dialect_view.dhw_target_range
 
     # -- dialect helpers (climate regime logic, #192) ---------------------------
 
@@ -701,6 +656,11 @@ class ProtocolAdapter(Protocol):
 
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
         """Return the DHW target in °C as this dialect reports it, else None."""
+
+    def project_state(
+        self, status: ITSStatus, sensors: ITSSensors | None
+    ) -> DialectStateView:
+        """Project dialect-owned fields onto a :class:`DialectStateView`."""
 
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext

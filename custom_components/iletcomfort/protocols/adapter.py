@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from ..c3_frame import build_c3_query
+from .base import DialectStateView
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .push_energy import PushEnergyRules
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
@@ -102,6 +103,25 @@ class BaseProtocolAdapter:
 
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
         return None
+
+    def project_state(
+        self, status: ITSStatus, sensors: ITSSensors | None
+    ) -> DialectStateView:
+        if sensors is None or sensors.ctrl_flag != 1:
+            silent_level = 0
+        else:
+            # mute_level: 0 = Level 1, 1 = Level 2
+            silent_level = 2 if sensors.mute_level == 1 else 1
+        silent_enabled: bool | None
+        if sensors is None or not self.legacy_silent_flag:
+            silent_enabled = None
+        else:
+            silent_enabled = sensors.ctrl_flag == 1
+        return DialectStateView(
+            silent_level=silent_level,
+            silent_enabled=silent_enabled,
+            dhw_target_temp=self.dhw_target_temp(status),
+        )
 
     def zone2_climate_view(
         self, status: ITSStatus | None, ctx: ViewContext
