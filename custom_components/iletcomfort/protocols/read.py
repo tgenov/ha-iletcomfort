@@ -1,9 +1,9 @@
 """Pure declarative read planning shared by every protocol dialect.
 
 Mirrors ``protocols/write.py``: a dialect turns a status or sensors read into a
-``ReadPlan`` without performing any I/O. The transport/client executes the
-plan's wire queries via ``run_read_plan(plan, send)`` and hands the raw hex
-replies back to the plan's pure ``decode`` step.
+``ReadPlan`` without performing any I/O. The transport client
+(``ILetComfortClient.(async_)query_status`` / ``query_sensors``) executes the
+plan's wire queries and hands the raw hex replies back to ``plan.decode``.
 
 Nothing here imports Home Assistant or performs network I/O.
 """
@@ -11,7 +11,7 @@ Nothing here imports Home Assistant or performs network I/O.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -42,20 +42,6 @@ class ReadPlan[T]:
     def __post_init__(self) -> None:
         if not self.commands:
             raise ValueError("ReadPlan requires at least one query command")
-
-
-def run_read_plan[T](plan: ReadPlan[T], send: Callable[[str], str]) -> T:
-    """Execute every query in ``plan`` over ``send`` and return the decoded value."""
-    replies = tuple(send(command) for command in plan.commands)
-    return plan.decode(replies)
-
-
-async def async_run_read_plan[T](
-    plan: ReadPlan[T], send: Callable[[str], Awaitable[str]]
-) -> T:
-    """Execute every query in ``plan`` over async ``send`` and return the decoded value."""
-    replies = tuple([await send(command) for command in plan.commands])
-    return plan.decode(replies)
 
 
 def _log_raw_response(label: str, response_hex: str) -> None:
@@ -112,8 +98,6 @@ def c3_sensors_read_plan(adapter: ProtocolAdapter) -> ReadPlan[ITSSensors]:
 
 __all__ = [
     "ReadPlan",
-    "async_run_read_plan",
     "c3_sensors_read_plan",
     "c3_status_read_plan",
-    "run_read_plan",
 ]

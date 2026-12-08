@@ -25,7 +25,7 @@ from .kjrh120l import Kjrh120lAdapter
 from .kjrh120l2 import Kjrh120l2Adapter
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile, appliance_sn8, resolve_profile, sn8_from_serial
-from .read import ReadPlan, async_run_read_plan, run_read_plan
+from .read import ReadPlan
 from .snapshot import (
     build_snapshot,
     flatten_status,
@@ -191,9 +191,7 @@ __all__ = [
     "CounterSource",
     "ProtocolAdapter",
     "ReadPlan",
-    "async_run_read_plan",
     "async_run_write_plan",
-    "run_read_plan",
     "StandardAdapter",
     "appliance_sn8",
     "build_page_query",
