@@ -18,9 +18,15 @@ and silent mode on/off): message type 0x02, body
 written at body[k - 4] (the write header has no ``ff ff ff <period>`` block),
 0xff leaves a byte unchanged, and the body keeps the table's length (a 35-byte
 table-500 write is echoed). The device answers with the updated table; an echo
-of the command means it was rejected. Power at body[13] is **not** applied
-through table 500, and Smart-Grid-ready accepted 0 but refused 1, so power,
-mode and SG stay app-only.
+of the command means it was rejected.
+
+Single-field TLV writes on table 500 (``00 01 f4 ff ff ff ff 01 ff ff 00
+<field_id> <len> <value...>``) were captured via mitmproxy from the official
+app on an Aquapura Split Green ``17186T3A`` unit (``jgvsaramago/ha-iletcomfort``)
+for power ON/OFF (field ``0x0b``) and operating mode Eco/Disparo-Boost (field
+``0x0c``: ``0x40`` Eco / ``0x80`` Disparo). Both return the updated table-500
+frame, so ``verify_kjr86t3_write`` validates them identically. Smart-Grid-ready
+stays app-only.
 """
 
 from __future__ import annotations
@@ -35,11 +41,15 @@ from ..c3_frame import (
 )
 from ..commands import (
     HeatPumpCommand,
+    SetBoostCommand,
     SetDhwTargetCommand,
+    SetHvacModeCommand,
+    SetPowerCommand,
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
 )
 from .adapter import BaseProtocolAdapter
+from .base import DialectStateView
 from .codecs import parse_addressed_reply, verify_addressed_write
 from .profile import ModelProfile
 from .read import ReadPlan
@@ -88,14 +98,19 @@ KJR86T3_TEMP_MAX = 70
 
 KJR86T3_WRITE_SHIFT = 4
 KJR86T3_WRITE_HEADER = (0xFF, 0xFF, 0x83, 0xFF, 0x00)
+KJR86T3_TLV_HEADER = (0xFF, 0xFF, 0xFF, 0xFF, 0x01, 0xFF, 0xFF, 0x00)
+KJR86T3_FIELD_POWER = 0x0B  # table 500: 0x01 On / 0x00 Off
+KJR86T3_FIELD_MODE = 0x0C  # table 500: 0x40 Eco / 0x80 Disparo (Boost)
+KJR86T3_MODE_ECO = 0x40
+KJR86T3_MODE_DISPARO = 0x80
 KJR86T3_TABLE_SETTINGS_LEN = 36
 KJR86T3_WRITABLE_SETTINGS = frozenset(
     {KJR86T3_SETPOINT_INDEX, KJR86T3_SETPOINT_INDEX + 1, KJR86T3_SILENCE_INDEX}
 )
 
 KJR86T3_UNSUPPORTED_WRITE = (
-    "Only the DHW setpoint and silent mode can be changed on the KJR-86T3; "
-    "power, mode and boost writes have not been validated"
+    "Only power, DHW setpoint, boost (Eco/Disparo) and silent mode are "
+    "supported on the KJR-86T3"
 )
 KJR86T3_NO_LEVEL_2 = "The KJR-86T3 has a single silent level"
 
@@ -121,6 +136,41 @@ def build_kjr86t3_write(
             raise ValueError(f"table {table} index {index} is not writable")
         body[pos] = value & 0xFF
     return build_c3_frame(0x02, bytes(body))
+
+
+def build_kjr86t3_tlv_write(table: int, field_id: int, value: bytes) -> str:
+    """Return a single-field TLV write frame for ``table`` and ``field_id``."""
+    if not value or len(value) > 0xFF:
+        raise ValueError(f"TLV value length must be 1..255, got {len(value)}")
+    body = bytes([
+        0x00,
+        (table >> 8) & 0xFF,
+        table & 0xFF,
+        *KJR86T3_TLV_HEADER,
+        field_id & 0xFF,
+        len(value) & 0xFF,
+        *value,
+    ])
+    return build_c3_frame(0x02, body)
+
+
+def build_kjr86t3_power_write(power_on: bool) -> str:
+    """Return the table-500 TLV write for power ON/OFF (field 0x0b)."""
+    return build_kjr86t3_tlv_write(
+        KJR86T3_TABLE_SETTINGS,
+        KJR86T3_FIELD_POWER,
+        bytes([0x01 if power_on else 0x00]),
+    )
+
+
+def build_kjr86t3_boost_write(enabled: bool) -> str:
+    """Return the table-500 TLV write for Eco (0x40) / Disparo-Boost (0x80)."""
+    marker = KJR86T3_MODE_DISPARO if enabled else KJR86T3_MODE_ECO
+    return build_kjr86t3_tlv_write(
+        KJR86T3_TABLE_SETTINGS,
+        KJR86T3_FIELD_MODE,
+        bytes([marker]),
+    )
 
 
 def build_kjr86t3_settings_write(
@@ -278,17 +328,37 @@ def parse_kjr86t3_table_reply(response_hex: str, table: int) -> bytes:
 
 
 def kjr86t3_climate_view(status: ITSStatus | None) -> ClimateView:
-    """DHW climate card: tank target only; power and mode stay app-only."""
-    view = legacy_climate_view(
+    """DHW climate card: Heat/Off power and tank target temperature."""
+    return legacy_climate_view(
         status,
         lambda _set_mode: (float(KJR86T3_TEMP_MIN), float(KJR86T3_TEMP_MAX)),
         hvac_modes=HEAT_OFF_MODES,
     )
-    return dataclasses.replace(view, supports_turn_on_off=False)
 
 
 def plan_kjr86t3_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
-    """Plan a KJR-86T3 table-500 write (DHW setpoint or silent mode)."""
+    """Plan a KJR-86T3 table-500 write (power, setpoint, boost, or silent mode)."""
+    if isinstance(command, SetPowerCommand):
+        return WritePlan.static(
+            build_kjr86t3_power_write(command.on),
+            f"kjr86t3 power={command.on}",
+            verify=verify_kjr86t3_write,
+        )
+    if isinstance(command, SetHvacModeCommand):
+        if command.mode not in ("off", "heat"):
+            raise WriteRefused(KJR86T3_UNSUPPORTED_WRITE)
+        power_on = command.mode == "heat"
+        return WritePlan.static(
+            build_kjr86t3_power_write(power_on),
+            f"kjr86t3 hvac_mode={command.mode}",
+            verify=verify_kjr86t3_write,
+        )
+    if isinstance(command, SetBoostCommand):
+        return WritePlan.static(
+            build_kjr86t3_boost_write(command.enabled),
+            f"kjr86t3 boost={command.enabled}",
+            verify=verify_kjr86t3_write,
+        )
     if isinstance(command, (SetTargetTemperatureCommand, SetDhwTargetCommand)):
         temp = int(round(kjr86t3_climate_view(ctx.status).clamp(command.temperature)))
         return WritePlan.static(
@@ -372,8 +442,18 @@ class Kjr86t3Adapter(BaseProtocolAdapter):
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext
     ) -> EntityCapabilities:
-        # Silent mode is written through table 500; no boost write exists.
-        return EntityCapabilities(mute=LEGACY_BOOST_MUTE)
+        # Boost (Eco/Disparo) and Silent mode are written through table 500.
+        return EntityCapabilities(boost=LEGACY_BOOST_MUTE, mute=LEGACY_BOOST_MUTE)
+
+    def project_state(
+        self, status: ITSStatus, sensors: ITSSensors | None
+    ) -> DialectStateView:
+        base = super().project_state(status, sensors)
+        boost = (
+            len(status.raw_body) > KJR86T3_MODE_INDEX
+            and status.raw_body[KJR86T3_MODE_INDEX] == KJR86T3_MODE_DISPARO
+        )
+        return dataclasses.replace(base, boost_enabled=boost)
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return kjr86t3_climate_view(status)
