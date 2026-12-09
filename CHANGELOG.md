@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.56.1...v0.56.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **aquapura:** map status mode 3 to Cool and mode 2 (DHW) to Heat ([#481](https://github.com/tgenov/ha-iletcomfort/issues/481)) ([0991b46](https://github.com/tgenov/ha-iletcomfort/commit/0991b46a25d66f325530bd788d9d10392c7eaccf))
+
 ## [0.56.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.56.0...v0.56.1) (2026-12-09)
 
 
