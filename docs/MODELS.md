@@ -133,16 +133,16 @@ for full merge and counter-source details.
 ## `17100003` (KJRH-120L controller)
 
 Units whose diagnostics show `sn8` **`17100003`** with a Zone 1 (seen once in a
-status frame, then remembered) get these controls. The **Heat Pump** climate
-shows the Zone 1 target read-only. Writes use the command format the iLetComfort
+status frame, then remembered) get these controls. Writes use the command format the iLetComfort
 app sends, and the state comes from the next status read.
 
 | Entity | What it does |
 |---|---|
 | **Zone 1 Power** / **DHW Power** (switches) | Zone 1 and hot water on/off |
 | **Zone 1 Target** / **DHW Setpoint** (numbers) | Zone 1 water target (limits come from the unit) and hot water target, 35 to 60 °C |
+| **Zone 1 Active Target** (sensor) | Read-only active Zone 1 water target in °C (`body[12]`). Stays available while **Zone 1 Weather Curve** is on, in Auto mode, and in read-only phone-app mode |
 | **Mode** (select) | `heat`, `cool` or `auto`. Heat and cool move the Zone 1 target into that mode's range. Auto keeps the current target, and Zone 1 Target is unavailable in Auto because the unit reports no Auto range. While Zone 1 Weather Curve is on or its state is unknown, Mode shows the current mode but refuses a change: turn the curve off first |
-| **Zone 1 Weather Curve** (switch) | Weather-compensation curve on/off. While it is on, the unit sets the Zone 1 target from the curve: **Zone 1 Target** is unavailable and the **Heat Pump** climate shows the curve's target. If the unit does not report the curve state clearly, the switch shows unknown, Zone 1 Target is unavailable and Mode refuses changes |
+| **Zone 1 Weather Curve** (switch) | Weather-compensation curve on/off. While it is on, the unit sets the Zone 1 target from the curve: **Zone 1 Target** is unavailable and **Zone 1 Active Target** shows the curve's active target. If the unit does not report the curve state clearly, the switch shows unknown, Zone 1 Target is unavailable and Mode refuses changes |
 | **Fast DHW** / **TBH** (switches) | Fast hot water and the tank backup heater. The unit accepts them only while the tank is below the DHW setpoint; otherwise it ignores the request without an error and the switch stays off |
 | **Silent Mode** (switch) | Silent on/off. Turning it off also turns off both Silent timers, as the iLetComfort app does: the unit keeps Silent on while a timer is on. The timer times are kept, so you can turn a timer on again in the app |
 | **Silent Level** (select) | `Silent` or `Super silent`. Changing it does not turn Silent on or off. Unavailable until the unit answers the Silent query |

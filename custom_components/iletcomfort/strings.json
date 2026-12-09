@@ -206,6 +206,9 @@
       "total_thermal_energy": {
         "name": "Total Thermal Energy"
       },
+      "kjrh120l_zone1_target": {
+        "name": "Zone 1 Active Target"
+      },
       "last_status_update": {
         "name": "Last Status Update"
       },

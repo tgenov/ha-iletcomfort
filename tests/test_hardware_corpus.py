@@ -57,9 +57,11 @@ from custom_components.iletcomfort.select import (
     ILetComfortMuteSelect,
 )
 from custom_components.iletcomfort.sensor import (
+    KJRH120L_ZONE1_SENSOR_DESCRIPTIONS,
     SENSOR_DESCRIPTIONS,
     ILetComfortEnergyHistoryLastSuccessSensor,
     ILetComfortEnergyHistoryStatusSensor,
+    ILetComfortSensor,
 )
 from custom_components.iletcomfort.switch import (
     ILetComfortBoostSwitch,
@@ -356,6 +358,9 @@ def test_platform_unique_id_stability_contract() -> None:
         ILetComfortKjrh120lZone1Setpoint(coord).unique_id
         == "APPL123_kjrh120l_zone1_setpoint"
     )
+    assert [
+        ILetComfortSensor(coord, d).unique_id for d in KJRH120L_ZONE1_SENSOR_DESCRIPTIONS
+    ] == ["APPL123_kjrh120l_zone1_target"]
     assert ILetComfortKjrh120lModeSelect(coord).unique_id == "APPL123_kjrh120l_mode"
     assert (
         ILetComfortKjrh120lZone1PowerSwitch(coord).unique_id

@@ -11,7 +11,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, STATE_OFF, STATE_ON
+from homeassistant.const import (
+    CONF_EMAIL,
+    CONF_PASSWORD,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -305,6 +311,7 @@ def test_client_kjrh120l_dhw_power_commands():
 
 _NEW_ENTITIES = (
     ("number", "APPL1_kjrh120l_zone1_setpoint"),
+    ("sensor", "APPL1_kjrh120l_zone1_target"),
     ("select", "APPL1_kjrh120l_mode"),
     ("switch", "APPL1_kjrh120l_zone1_power"),
     ("switch", "APPL1_kjrh120l_dhw_power"),
@@ -542,3 +549,48 @@ async def test_options_change_still_reloads_entry(hass: HomeAssistant, mock_clie
 
     assert entry.state is ConfigEntryState.LOADED
     assert hass.data[DOMAIN][entry.entry_id] is not coordinator
+
+
+async def test_zone1_active_target_sensor_stays_available_when_weather_curve_on(
+    hass: HomeAssistant, mock_client
+):
+    """Issue #489: read-only Zone 1 Active Target sensor stays available during curve & Auto."""
+    body = bytearray(KJRH120L_SNAPSHOT_A)
+    body[12] = 52  # active curve target (52 C, as in #69 capture)
+    body[16] = 1   # zone1_curve_state = on
+    body[80] = 1   # zone1_heat_curve_state = on (Heat mode)
+
+    entry = await _setup(hass, mock_client, KJRH120L_SN8, bytes(body))
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    ids = _entity_ids(hass)
+
+    # Writable number goes unavailable while the curve is active,
+    # while the read-only sensor still exposes the active 52 C target.
+    assert hass.states.get(ids["APPL1_kjrh120l_zone1_setpoint"]).state == STATE_UNAVAILABLE
+    sensor_state = hass.states.get(ids["APPL1_kjrh120l_zone1_target"])
+    assert sensor_state is not None
+    assert sensor_state.state == "52.0"
+
+    # Turning the curve off restores 35 C on both the number and the sensor.
+    body_off = bytearray(body)
+    body_off[12] = 35
+    body_off[16] = 0
+    body_off[80] = 0
+    mock_client.async_query_status.return_value = _status_for(KJRH120L_SN8, bytes(body_off))
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(ids["APPL1_kjrh120l_zone1_setpoint"]).state == "35.0"
+    assert hass.states.get(ids["APPL1_kjrh120l_zone1_target"]).state == "35.0"
+
+    # In Auto mode (body[11] == 5), number goes unavailable (no Auto range),
+    # while the read-only sensor keeps reporting the active target.
+    body_auto = bytearray(body_off)
+    body_auto[11] = 5
+    body_auto[12] = 40
+    mock_client.async_query_status.return_value = _status_for(KJRH120L_SN8, bytes(body_auto))
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(ids["APPL1_kjrh120l_zone1_setpoint"]).state == STATE_UNAVAILABLE
+    assert hass.states.get(ids["APPL1_kjrh120l_zone1_target"]).state == "40.0"
