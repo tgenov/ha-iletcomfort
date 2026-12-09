@@ -950,3 +950,35 @@ confirmed. Since #334 a retained frame cannot lower a counter in use (§3, "Reta
 guard"); that is the only counter guard. Do not add a guard for live frames until a log line shows a
 live late duplicate.
 
+---
+
+### Dollin SDK v2.1 signing & LAN key provisioning
+
+Extracted directly from `-[MSNetWorkManager getMideaOpenHMacSignStrWithDic:api:]` (`0x0cca88`) in the
+unencrypted (`cryptid 0`) `MSmartSDK.framework` shipped inside `iLetComfort` iOS v1.7.3 (`com.btri.OEMPlus`):
+
+```python
+key = hashlib.sha256(access_token.encode("utf-8")).digest()[:16]  # first 16 raw bytes
+message = f"POST{api_path}{json_body}".encode("utf-8")
+signature = base64.b64encode(hmac.new(key, message, hashlib.sha256).digest()).decode("ascii")
+```
+
+- **Why static-key guesses failed (`iletcomfort-cli` `API_FINDINGS.md` §2.4):** the v2.1 HMAC key is
+  **per-session**, not a static app constant (`clientSecret`/`appSecret`/`encryptKey`). `MSmartSDK`
+  takes `MSMiddleInterface.shareInstance.middleConfig.accessToken` (or `""` if nil), hashes it with
+  SHA-256, truncates the lowercase hex digest to 32 hex chars, decodes to 16 raw bytes, and computes
+  `base64(HMAC-SHA256(key, "POST" + api_path + json_body))` for the `Signature` header (`SignatureVersion: 2.1`).
+- **Complete `/v2/open/sdk/*` endpoint inventory in `MSmartSDK.framework`:**
+  - `/v2/open/sdk/appliance/privateKey` — returns account-wide `msmartAP` and `msmartBLE` keys (used
+    for Wi-Fi AP / BLE onboarding, **not** per-device Midea V3 LAN `token`/`key`).
+  - `/v2/open/sdk/appliance/transparent/send`
+  - `/v2/open/sdk/device/sn/apExists`
+  - `/v2/open/sdk/product/encrptedLuaGet`
+- **No Dollin V3 LAN `getToken` or V4 TLS cert endpoint:** auditing all endpoints and symbols across
+  `MSmartSDK`, `OEMPlus_iOS`, and `OEMPlusDataKit` confirms there is no `/v1/iot/secure/getToken`,
+  no `8370` Midea V3 framing, and no `/cert/pki/applyCertByP10`. (`/midea/open/business/v1/token`
+  returns a cloud `accessToken` + `adsDomain`/`adsId`, and `/midea/open/sdk/v2/appliance/verification`
+  returns a BLE pairing `verificationCode`.) Even with v2.1 signing solved, Dollin cannot provision
+  per-device Midea V3 LAN `token`/`key` pairs.
+
+
