@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.57.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.56.3...v0.57.0) (2026-12-09)
+
+
+### Features
+
+* **kjr86t3:** add power ON/OFF and Eco/Disparo Boost TLV controls ([#485](https://github.com/tgenov/ha-iletcomfort/issues/485)) ([3a9b2cc](https://github.com/tgenov/ha-iletcomfort/commit/3a9b2cccabb14b0873aded745fff254866a33957))
+
 ## [0.56.3](https://github.com/tgenov/ha-iletcomfort/compare/v0.56.2...v0.56.3) (2026-12-09)
 
 
