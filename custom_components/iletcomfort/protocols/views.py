@@ -10,7 +10,7 @@ Nothing here imports Home Assistant.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from typing import Any
 
@@ -207,11 +207,18 @@ class ClimateView:
         return max(self.min_temp, min(float(temperature), self.max_temp))
 
 
-def status_hvac_mode(status: ITSStatus | None) -> str:
-    """HVAC mode of a status frame's operating mode (unknown → off)."""
+def status_hvac_mode(
+    status: ITSStatus | None, status_modes: Mapping[int, str] | None = None
+) -> str:
+    """HVAC mode of a status frame's operating mode (unknown → off).
+
+    ``status_modes`` lets a dialect whose status codes differ from the legacy
+    ITS ones (AQUAPURA: 2 = DHW, 3 = Cool) supply its own table.
+    """
     if status is None:
         return HVAC_OFF
-    return _STATUS_MODE_TO_HVAC.get(status.mode, HVAC_OFF)
+    modes = _STATUS_MODE_TO_HVAC if status_modes is None else status_modes
+    return modes.get(status.mode, HVAC_OFF)
 
 
 def status_active_setpoint(status: ITSStatus) -> float:
@@ -230,6 +237,7 @@ def legacy_climate_view(
     read_only_reason: str | None = None,
     controls_hidden: bool = False,
     zone1_target: float | None = None,
+    status_modes: Mapping[int, str] | None = None,
 ) -> ClimateView:
     """Climate view driven by the status operating mode (legacy ITS semantics).
 
@@ -237,7 +245,7 @@ def legacy_climate_view(
     of the current HVAC mode. ``controls_hidden`` drops every feature (a
     read-only card); ``zone1_target`` replaces the active setpoint when given.
     """
-    mode = status_hvac_mode(status)
+    mode = status_hvac_mode(status, status_modes)
     low, high = bounds(_HVAC_TO_SET_MODE.get(mode))
     fan_only = mode == HVAC_FAN_ONLY
     target: float | None

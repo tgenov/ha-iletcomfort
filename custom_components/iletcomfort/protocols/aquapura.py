@@ -26,6 +26,10 @@ from .standard import (
     plan_legacy_its_write,
 )
 from .views import (
+    HVAC_COOL,
+    HVAC_FAN_ONLY,
+    HVAC_HEAT,
+    HVAC_OFF,
     LEGACY_BOOST_MUTE,
     ClimateView,
     EntityCapabilities,
@@ -47,6 +51,15 @@ _AQUAPURA_MODES = {
     3: "Cool",
     4: "Water Pump",
     5: "Auto",
+}
+# AQUAPURA status mode → HVAC mode. Cool is 3 here (2 is DHW, a heating mode),
+# unlike the legacy ITS table where 2 is Cool; 5 = Auto has no HA mode.
+_AQUAPURA_STATUS_TO_HVAC = {
+    0: HVAC_OFF,
+    1: HVAC_HEAT,
+    2: HVAC_HEAT,
+    3: HVAC_COOL,
+    4: HVAC_FAN_ONLY,
 }
 
 
@@ -299,7 +312,9 @@ class AquapuraAdapter(BaseProtocolAdapter):
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return legacy_climate_view(
-            status, lambda set_mode: self.climate_temp_bounds(status, set_mode)
+            status,
+            lambda set_mode: self.climate_temp_bounds(status, set_mode),
+            status_modes=_AQUAPURA_STATUS_TO_HVAC,
         )
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
