@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.57.0...v0.58.0) (2026-12-09)
+
+
+### Features
+
+* **kjrh120l:** add read-only Zone 1 Active Target sensor ([#489](https://github.com/tgenov/ha-iletcomfort/issues/489)) ([#491](https://github.com/tgenov/ha-iletcomfort/issues/491)) ([c730f91](https://github.com/tgenov/ha-iletcomfort/commit/c730f91c4db634ceec144805c04eaba76c8fc002))
+
 ## [0.57.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.56.3...v0.57.0) (2026-12-09)
 
 
