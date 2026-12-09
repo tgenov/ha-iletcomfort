@@ -4,6 +4,7 @@
 [![Validate](https://github.com/tgenov/ha-iletcomfort/actions/workflows/validate.yml/badge.svg)](https://github.com/tgenov/ha-iletcomfort/actions/workflows/validate.yml)
 [![Tests](https://github.com/tgenov/ha-iletcomfort/actions/workflows/tests.yml/badge.svg)](https://github.com/tgenov/ha-iletcomfort/actions/workflows/tests.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/tgenov/ha-iletcomfort)](https://github.com/tgenov/ha-iletcomfort/releases)
+[![Buy me a beer](https://img.shields.io/badge/Buy%20me%20a%20beer-Revolut-0075EB?logo=revolut&logoColor=white)](https://checkout.revolut.com/pay/d589f671-3191-407d-af5c-bdd38066490f)
 
 A custom Home Assistant integration for iLetComfort (ITS / BTRI) heat pumps using the Midea Dollin cloud API.
 
@@ -129,3 +130,7 @@ official app**, and the **diagnostics file**.
 ## Contributing
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/) and `release-please` to drive versioning, changelogs, and HACS releases. PR titles must follow the format (e.g. `feat: ...`, `fix: ...`) — see [CONTRIBUTING.md](CONTRIBUTING.md) and the worked dialect guide in [docs/ADDING_A_DIALECT.md](docs/ADDING_A_DIALECT.md).
+
+## Support
+
+If this integration saves you time or keeps your heat pump humming nicely in Home Assistant, feel free to [buy me a beer via Revolut](https://checkout.revolut.com/pay/d589f671-3191-407d-af5c-bdd38066490f). Completely optional — bug reports, diagnostics captures, and PRs are just as appreciated!
