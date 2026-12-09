@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.3](https://github.com/tgenov/ha-iletcomfort/compare/v0.56.2...v0.56.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **atw,aquapura:** accept empty idle schedule slots and preserve AQUAPURA restore mode ([#483](https://github.com/tgenov/ha-iletcomfort/issues/483)) ([2bf4b1f](https://github.com/tgenov/ha-iletcomfort/commit/2bf4b1f90e1c9c4e6d8124c802e539badc19d3d4))
+
 ## [0.56.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.56.1...v0.56.2) (2026-12-09)
 
 
