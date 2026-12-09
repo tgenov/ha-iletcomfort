@@ -350,13 +350,20 @@ def _atw_schedule_block_is_valid(raw_body: bytes, mask_offset: int) -> bool | No
         tag, val, start_h, start_m, end_h, end_m = raw_body[
             offset : offset + _ATW_TEMPLATE_GROUP_LEN
         ]
-        if tag not in _ATW_ACTIVE_SCHEDULE_TAGS or not (0 < val <= 0x50):
+        is_idle = (start_h, start_m, end_h, end_m) == (0, 0, 0, 0)
+        if tag not in _ATW_ACTIVE_SCHEDULE_TAGS:
+            return None
+        if is_idle:
+            # Empty unconfigured slots (e.g. Kanion Ecospar 171H120F) encode 03 00 00 00 00 00.
+            if not (0 <= val <= 0x50):
+                return None
+        elif not (0 < val <= 0x50):
             return None
         if not (
             start_h <= 23 and start_m <= 59 and end_h <= 23 and end_m <= 59
         ):
             return None
-        if (start_h, start_m, end_h, end_m) == (0, 0, 0, 0):
+        if is_idle:
             if tag not in _ATW_TEMPLATE_MODE_TAGS:
                 return None
             idle_headers.add((tag, val))

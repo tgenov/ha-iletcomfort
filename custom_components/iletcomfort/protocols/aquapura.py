@@ -317,6 +317,10 @@ class AquapuraAdapter(BaseProtocolAdapter):
             status_modes=_AQUAPURA_STATUS_TO_HVAC,
         )
 
+    def restore_set_mode(self, status: ITSStatus) -> int | None:
+        """AQUAPURA status modes already use SET codes (1=Heat, 2=DHW, 3=Cool, 4=Pump)."""
+        return status.mode if status.mode in (1, 2, 3, 4) else None
+
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
         return plan_legacy_its_write(
             command,

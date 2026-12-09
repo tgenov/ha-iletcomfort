@@ -651,6 +651,9 @@ class ProtocolAdapter(Protocol):
     ) -> tuple[float, float]:
         """Return ``(min_temp, max_temp)`` for the climate entity."""
 
+    def restore_set_mode(self, status: ITSStatus) -> int | None:
+        """Return the SET mode to remember for power-on restore, or None."""
+
     def has_dual_zone_dhw(
         self, status: ITSStatus | None, zone1_latched: bool
     ) -> bool:
