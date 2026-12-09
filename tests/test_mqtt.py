@@ -132,7 +132,8 @@ def fake_paho(monkeypatch):
             self.tls_args = None
             self.connected = False
             self.loop_started = False
-            self.on_connect = self.on_disconnect = self.on_message = None
+            self.on_connect = self.on_subscribe = None
+            self.on_disconnect = self.on_message = None
             created["client"] = self
 
         def tls_set_context(self, context):
@@ -164,6 +165,10 @@ def fake_paho(monkeypatch):
         def fire_connect(self, rc=0):
             self.connected = rc == 0
             self.on_connect(self, None, {}, rc)
+
+        def fire_subscribe(self, mid, granted_qos):
+            if self.on_subscribe is not None:
+                self.on_subscribe(self, None, mid, granted_qos)
 
         def fire_message(self, topic, payload):
             msg = MagicMock()
@@ -320,6 +325,128 @@ async def test_push_client_subscribes_to_own_topics_on_connect(hass, fake_paho):
     fake.fire_connect(rc=0)
     assert "us/midea/dev/APPL1" in fake.subscriptions
     assert conn == [True]
+
+
+async def test_push_client_logs_subscribe_acknowledgement_and_rejection(
+    hass, fake_paho, caplog
+):
+    """Broker SUBACK codes are logged (DEBUG on grant, WARNING on rejection) without raw IDs."""
+    import logging
+
+    api = MagicMock()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
+    code = "153931629840310"
+
+    client = ILetComfortPushClient(
+        hass, api, region="eu", appliance_code=code,
+        on_status=lambda *_: None, on_connected_change=lambda *_: None,
+    )
+    await client.async_start()
+    fake = fake_paho["client"]
+
+    with caplog.at_level(logging.DEBUG, logger="custom_components.iletcomfort.mqtt"):
+        fake.fire_connect(rc=0)
+        fake.fire_subscribe(1, [0])
+
+    assert any(
+        r.levelno == logging.DEBUG and "subscription acknowledged" in r.message and "[0]" in r.message
+        for r in caplog.records
+    )
+    assert all(code not in r.message for r in caplog.records)
+
+    # Rejection (QoS 128 or paho 2.x ReasonCode with .value == 128) logs WARNING.
+    caplog.clear()
+
+    class _ReasonCode:
+        def __init__(self, value: int) -> None:
+            self.value = value
+
+    with caplog.at_level(logging.DEBUG, logger="custom_components.iletcomfort.mqtt"):
+        fake.fire_connect(rc=0)
+        fake.fire_subscribe(2, [_ReasonCode(128)])
+        # Unknown message ID is ignored silently.
+        fake.fire_subscribe(999, [128])
+
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "subscription rejected" in warnings[0].message
+    assert "[128]" in warnings[0].message
+    assert code not in warnings[0].message
+    await client.async_stop()
+
+
+async def test_push_client_logs_warning_when_subscribe_call_fails(
+    hass, fake_paho, caplog
+):
+    """A non-zero return code from paho subscribe() logs a redacted WARNING."""
+    import logging
+
+    api = MagicMock()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
+    code = "153931629840310"
+
+    client = ILetComfortPushClient(
+        hass, api, region="eu", appliance_code=code,
+        on_status=lambda *_: None, on_connected_change=lambda *_: None,
+    )
+    await client.async_start()
+    fake = fake_paho["client"]
+    fake.subscribe = lambda topic, qos=0: (4, None)  # MQTT_ERR_NO_CONN
+
+    with caplog.at_level(logging.WARNING, logger="custom_components.iletcomfort.mqtt"):
+        fake.fire_connect(rc=0)
+
+    assert any(
+        "subscribe request failed" in r.message and code not in r.message
+        for r in caplog.records
+    )
+    await client.async_stop()
+
+
+async def test_push_client_subscribe_ack_handles_reconnect_v5_and_malformed_codes(
+    hass, fake_paho, caplog
+):
+    """Reconnect clears stale mids; 5-arg MQTTv5 and malformed codes are handled safely."""
+    import logging
+
+    api = MagicMock()
+    api.async_create_app_cert = AsyncMock(return_value=_cert())
+    code = "153931629840310"
+
+    client = ILetComfortPushClient(
+        hass, api, region="eu", appliance_code=code,
+        on_status=lambda *_: None, on_connected_change=lambda *_: None,
+    )
+    await client.async_start()
+    fake = fake_paho["client"]
+
+    # First connect registers mid=1 without ack; second connect clears it and registers mid=2.
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="custom_components.iletcomfort.mqtt"):
+        fake.fire_connect(rc=0)
+        fake.fire_connect(rc=0)
+        fake.fire_subscribe(1, [128])  # stale mid from previous session — ignored
+        # 5-arg MQTTv5 / paho 2.x callback with extra properties arg.
+        fake.on_subscribe(fake, None, 2, [0], {"properties": None})
+
+    assert not any(r.levelno == logging.WARNING for r in caplog.records)
+    assert any(
+        r.levelno == logging.DEBUG and "subscription acknowledged" in r.message
+        for r in caplog.records
+    )
+
+    # Empty, None, bool, and non-numeric codes all log WARNING.
+    for mid_idx, bad_codes in enumerate(([], None, [True], ["bad"]), start=3):
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="custom_components.iletcomfort.mqtt"):
+            fake.fire_connect(rc=0)
+            fake.fire_subscribe(mid_idx, bad_codes)
+        assert any(
+            "subscription rejected" in r.message and code not in r.message
+            for r in caplog.records
+        )
+
+    await client.async_stop()
 
 
 async def test_push_client_delivers_decoded_status(hass, fake_paho):
