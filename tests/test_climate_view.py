@@ -98,6 +98,18 @@ def test_legacy_mode_selects_bounds(mode, hvac_mode, bounds):
     assert view.target_temperature == 30.0
 
 
+@pytest.mark.parametrize(
+    ("mode", "hvac_mode"),
+    [(0, "off"), (1, "heat"), (2, "heat"), (3, "cool"), (4, "fan_only"), (5, "off")],
+)
+def test_aquapura_status_modes(mode, hvac_mode):
+    # AQUAPURA reports Cool as 3 and DHW as 2 (ITS pool unit 2026-12-07:
+    # cooling with compressor running read back as status mode 3; reported by gu3stZA).
+    view = _view(AQUAPURA_SN8, ITSStatus(mode=mode, t5s_def=28.0))
+
+    assert view.hvac_mode == hvac_mode
+
+
 def test_legacy_fan_only_hides_target_and_refuses_temperature():
     view = _view(None, ITSStatus(mode=4, t5s_def=31.0))
 
