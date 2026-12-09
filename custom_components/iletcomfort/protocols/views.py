@@ -97,8 +97,8 @@ class EntityCapabilities:
     zone2_curve: EntitySupport = UNSUPPORTED
     fast_dhw: EntitySupport = UNSUPPORTED
     # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint,
-    # Zone 1 Target, Zone 1 Weather Curve, Fast DHW, TBH, Silent Mode and
-    # Silent Level (#69).
+    # Zone 1 Target, Zone 1 Active Target sensor (#489), Zone 1 Weather Curve,
+    # Fast DHW, TBH, Silent Mode and Silent Level (#69).
     kjrh120l_zone1: EntitySupport = UNSUPPORTED
     # KJRH-120L Zone 1 Target and Mode writes: both send field 0x04, so both
     # need the Zone 1 weather curve known to be off (#69). ``available`` is

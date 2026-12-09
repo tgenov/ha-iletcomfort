@@ -111,7 +111,8 @@ class ILetComfortKjrh120lZone1Setpoint(
     a valid range (Auto) the entity is unavailable and refuses writes. It is
     unavailable too while the Zone 1 weather curve is on or unknown
     (``EntityCapabilities.kjrh120l_zone1_target``): the unit then sets the
-    target from the curve, and the Heat Pump climate still shows it.
+    target from the curve, and the read-only Zone 1 Active Target sensor still
+    shows it (#489).
     Whole-degree and range validation and the curve refusal are the dialect's
     (``plan_kjrh120l_write``).
     """

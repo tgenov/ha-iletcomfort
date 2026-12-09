@@ -38,7 +38,12 @@ from .energy_sync import (
     sensor_attributes,
     sync_state,
 )
-from .entity import CapabilityGatedEntity, async_add_supported, build_device_info
+from .entity import (
+    CapabilityGatedEntity,
+    async_add_kjrh120l_zone1_entities,
+    async_add_supported,
+    build_device_info,
+)
 from .error_codes import ERROR_CODES
 from .protocols import EntityCapabilities, EntitySupport, HeatPumpState
 
@@ -383,6 +388,22 @@ PUSH_DATA_AGE_SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
     ),
 )
 
+# Read-only active Zone 1 target for dual KJRH-120L units (#489). Stays
+# available when the Zone 1 weather curve is on (unlike the writable Zone 1
+# Target number entity, which goes unavailable to block fixed-target writes).
+KJRH120L_ZONE1_SENSOR_DESCRIPTIONS: tuple[ILetComfortSensorDescription, ...] = (
+    ILetComfortSensorDescription(
+        key="kjrh120l_zone1_target",
+        translation_key="kjrh120l_zone1_target",
+        icon="mdi:radiator",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda state: state.zone1_target_temp,
+        support_fn=lambda caps: caps.kjrh120l_zone1,
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -403,6 +424,15 @@ async def async_setup_entry(
         lambda: [
             ILetComfortSensor(coordinator, description)
             for description in PUSH_DATA_AGE_SENSOR_DESCRIPTIONS
+        ],
+    )
+    async_add_kjrh120l_zone1_entities(
+        coordinator,
+        entry,
+        async_add_entities,
+        lambda: [
+            ILetComfortSensor(coordinator, description)
+            for description in KJRH120L_ZONE1_SENSOR_DESCRIPTIONS
         ],
     )
     # Only when the entry has an energy-history sync (the label rule is set,
