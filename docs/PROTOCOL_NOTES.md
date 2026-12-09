@@ -981,4 +981,39 @@ signature = base64.b64encode(hmac.new(key, message, hashlib.sha256).digest()).de
   returns a BLE pairing `verificationCode`.) Even with v2.1 signing solved, Dollin cannot provision
   per-device Midea V3 LAN `token`/`key` pairs.
 
+---
+
+### iOS Weex command routing & `mg_iot/encode` / `mg_iot/decode` contract
+
+Extracted from the unencrypted (`cryptid 0`) `OEMPlusDataKit.framework` shipped inside `iLetComfort`
+iOS v1.7.3 (`com.btri.OEMPlus`):
+
+- **Only `control/hexadecimal` (and `appliance/control`) are used by device plugins:**
+  `OEMPluginRemoteAPI` exposes only `deviceControl` (`/midea/open/business/v1/appliance/control`) and
+  `deviceControlHex` (`/midea/open/business/v1/appliance/control/hexadecimal`). The vendored
+  `OEMBluetooth` SDK wrapper contains `OEMDeviceManager.fullQuery` (`/appliance/fullQuery`),
+  `controlByJSON` (`/appliance/control/json`), `queryB5` (`/appliance/asyncQueryB5`), and
+  `/appliance/status`, but none of them have callers in `WXEventModule`, `OEMPluginRemoteAPI`,
+  `OEMProductRemoteAPI`, or `OEMPlusUIKit`.
+- **Weex `luaQuery` / `luaControl` pipeline (`WXEventModule.swift`, `0x20e584..0x219684`):**
+  Even semantic Lua plugin calls still route through `control/hexadecimal`:
+  1. `operateLuaJSONQueryOrControl` → `jsonToHex` → `getIotEncode` (`POST /api/mibp-connector-mo-parser/mibp/sys/mg_iot/encode`)
+  2. `cmdLuaControl` → `deviceControlHex` (`POST /midea/open/business/v1/appliance/control/hexadecimal`)
+  3. `getIotDecode` (`POST /api/mibp-connector-mo-parser/mibp/sys/mg_iot/decode`)
+  Accordingly, `code=1214` on our standard C3 query (`0x01`/`0x02`/`0x10`) is not solved by switching
+  to a hidden `fullQuery` or `appliance/status` endpoint — the plugin for that `sn8` sends a different
+  C3 hex frame over `control/hexadecimal`.
+- **`mg_iot/encode` & `mg_iot/decode` wire contract (`OEMProductRemoteAPI`, `0x17ff3c..0x1805c8`):**
+  - **Host & headers:** Regional `ibuildinghvac` / `mideaibp` host (same as `energy_cloud.py`) with
+    Dollin v1 app-key signed headers (`appId`, `accessToken`, `random` in `YYYYMMddHHmmss…`, `sign`,
+    `registerRegion`).
+  - **`POST /api/mibp-connector-mo-parser/mibp/sys/mg_iot/encode`:**
+    - Request body: `{"deviceinfo": {...}, "<command>": {...}}` (plus optional `"status": {...}` when
+      current state is supplied for read-modify-write control encoding).
+    - Response (`JSONToHexEncodeModel`): `{"code": 0, "data": "<hex string>"}`.
+  - **`POST /api/mibp-connector-mo-parser/mibp/sys/mg_iot/decode`:**
+    - Request body: `{"deviceinfo": {...}, "msg": {"data": "<hex string>"}}`.
+    - Response (`HexToJSONDecodeModel`): `{"code": 0, "data": {"status": {...}}}`.
+
+
 
