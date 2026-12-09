@@ -37,8 +37,11 @@ from custom_components.iletcomfort.protocols.kjr86t3 import (
     KJR86T3_FIRMWARE_END,
     KJR86T3_FIRMWARE_START,
     KJR86T3_MASK_START,
+    build_kjr86t3_boost_write,
+    build_kjr86t3_power_write,
     build_kjr86t3_settings_write,
     build_kjr86t3_table_query,
+    build_kjr86t3_tlv_write,
     decode_kjr86t3_sensors,
     decode_kjr86t3_status,
     kjr86t3_table_matches,
@@ -299,21 +302,32 @@ def test_snapshot_projects_tank_setpoint_and_silence() -> None:
     silent[17] = 0x01
     assert _state(bytes(silent)).silent_level == 1
 
+    disparo = bytearray(TABLE_500)
+    disparo[14] = 0x80
+    assert _state(bytes(disparo)).boost_enabled is True
 
-def test_climate_view_is_dhw_setpoint_only() -> None:
+    both = bytearray(TABLE_500)
+    both[14] = 0x80
+    both[17] = 0x01
+    both_state = _state(bytes(both))
+    assert both_state.boost_enabled is True
+    assert both_state.silent_level == 1
+
+
+def test_climate_view_supports_power_and_dhw_setpoint() -> None:
     view = ADAPTER.climate_view(_state().status, ViewContext())
     assert view.hvac_mode == "heat"
     assert view.hvac_modes == ("off", "heat")
     assert view.target_temperature == 55.0
     assert (view.min_temp, view.max_temp) == (38.0, 70.0)
     assert view.supports_target_temperature is True
-    assert view.supports_turn_on_off is False
+    assert view.supports_turn_on_off is True
 
 
-def test_entity_capabilities_expose_silent_but_not_boost() -> None:
+def test_entity_capabilities_expose_boost_and_silent() -> None:
     caps = ADAPTER.entity_capabilities(_state().status, ViewContext())
     assert caps.mute.exists and caps.mute.writable
-    assert caps.boost == UNSUPPORTED
+    assert caps.boost.exists and caps.boost.writable
     assert caps.dhw_water_heater == UNSUPPORTED
 
 
@@ -340,9 +354,37 @@ def test_settings_write_rejects_out_of_range() -> None:
         build_kjr86t3_settings_write()
 
 
+def test_tlv_writes_match_mitmproxy_captures() -> None:
+    # Exact app frames captured on an Aquapura Split Green 17186T3A (jgvsaramago).
+    assert (
+        build_kjr86t3_power_write(True)
+        == "aa18c3000000000000020001f4ffffffff01ffff000b010126"
+    )
+    assert (
+        build_kjr86t3_power_write(False)
+        == "aa18c3000000000000020001f4ffffffff01ffff000b010027"
+    )
+    assert (
+        build_kjr86t3_boost_write(True)
+        == "aa18c3000000000000020001f4ffffffff01ffff000c0180a6"
+    )
+    assert (
+        build_kjr86t3_boost_write(False)
+        == "aa18c3000000000000020001f4ffffffff01ffff000c0140e6"
+    )
+    with pytest.raises(ValueError):
+        build_kjr86t3_tlv_write(500, 0x0B, b"")
+
+
 @pytest.mark.parametrize(
     ("command", "expected"),
     [
+        (SetPowerCommand(True), build_kjr86t3_power_write(True)),
+        (SetPowerCommand(False), build_kjr86t3_power_write(False)),
+        (SetHvacModeCommand("heat"), build_kjr86t3_power_write(True)),
+        (SetHvacModeCommand("off"), build_kjr86t3_power_write(False)),
+        (SetBoostCommand(True), build_kjr86t3_boost_write(True)),
+        (SetBoostCommand(False), build_kjr86t3_boost_write(False)),
         (SetTargetTemperatureCommand(54), build_kjr86t3_settings_write(setpoint=54)),
         (SetDhwTargetCommand(54.4), build_kjr86t3_settings_write(setpoint=54)),
         # Clamped to the table-100 range the climate entity shows.
@@ -360,9 +402,8 @@ def test_plan_write(command, expected) -> None:
 @pytest.mark.parametrize(
     "command",
     [
-        SetPowerCommand(True),
-        SetHvacModeCommand("off"),
-        SetBoostCommand(True),
+        SetHvacModeCommand("cool"),
+        SetHvacModeCommand("fan_only"),
         SetSilentModeCommand(level=2),
     ],
 )
@@ -389,6 +430,13 @@ def test_write_accepts_table_reply_and_rejects_echo() -> None:
     # Non-table-500 reply is also rejected.
     with pytest.raises(ApiError, match="table 500"):
         run_write_plan(plan, lambda _cmd: _frame(TABLE_900))
+
+    # TLV writes (power / boost) accept updated table-500 replies and reject echoes.
+    tlv_plan = ADAPTER.plan_write(SetPowerCommand(True), WriteContext())
+    tlv_result = run_write_plan(tlv_plan, lambda _cmd: _frame(TABLE_500))
+    assert tlv_result["sent"] == build_kjr86t3_power_write(True)
+    with pytest.raises(ApiError, match="echoed"):
+        run_write_plan(tlv_plan, lambda cmd: cmd)
 
 
 # -- push ------------------------------------------------------------------------

@@ -36,6 +36,7 @@ class DialectStateView:
     silent_enabled: bool | None = None
     super_silent_selected: bool | None = None
     eco_enabled: bool | None = None
+    boost_enabled: bool | None = None
     zone1_power: bool | None = None
     zone1_run_mode: str | None = None
     zone1_target_temp: float | None = None
@@ -387,7 +388,9 @@ class HeatPumpState:
 
     @property
     def boost_enabled(self) -> bool:
-        """Whether legacy boost (ctrl_flag 2) is active."""
+        """Whether boost is active (dialect projection, else legacy ctrl_flag 2)."""
+        if self._dialect_view.boost_enabled is not None:
+            return self._dialect_view.boost_enabled
         return self.sensors is not None and self.sensors.ctrl_flag == 2
 
     @property

@@ -400,8 +400,9 @@ def test_boost_and_mute_exposure_contract(case: dict[str, Any]) -> None:
     Deliberate changes:
     - KJRH-120L (#192) & KJRH-120L2 (#272): no legacy Boost/Silent write exists,
       so neither is exposed and stale registry entries are removed.
-    - ATW (#138) & KJR-86T3 (#126): no Boost write exists, so Boost is not
-      exposed; Silent Mode (``mute``) stays exposed.
+    - ATW (#138): no legacy Boost write exists, so Boost is not exposed;
+      Silent Mode (``mute``) stays exposed.
+    - KJR-86T3: Boost (Eco/Disparo TLV write) and Silent Mode are both exposed.
     """
     sn8 = case["sn8"]
     status, _sensors, _raw = _decode_corpus_case(case)
@@ -411,7 +412,11 @@ def test_boost_and_mute_exposure_contract(case: dict[str, Any]) -> None:
             caps = project_entity_capabilities(
                 sn8, state, ViewContext(c3_basic_control=control, kjrh120l_zone1_latched=latched)
             )
-            expect_boost = case["expected_profile"] in ("standard", "aquapura")
+            expect_boost = case["expected_profile"] in (
+                "standard",
+                "aquapura",
+                "kjr86t3",
+            )
             expect_mute = case["expected_profile"] not in ("kjrh120l", "kjrh120l2")
             assert caps.boost.exists is expect_boost
             assert caps.mute.exists is expect_mute

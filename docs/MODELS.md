@@ -11,7 +11,7 @@ Unknown models default to the **Standard** layout so they can never be corrupted
 | `171H120F` | [KJRH-120F (ATW)](#171h120f-kjrh-120f-air-to-water-units) | Rotenso Aquami, Hyundai HPSI-Split, Galmet, Kanion, Kaisai, Airwell, Nordis, Kosner, Inventor, Italtherm | Full (`0x01`/`0x10`/`0x0A`/`0x05`/`0x07` + optional `0x04` push) | Opt-in C3 control (Heat/Cool/Off, Zone 1/2, DHW, Fast DHW, curves, Silent, ECO) |
 | `17100003` | [KJRH-120L](#17100003-kjrh-120l-controller) | Solius Aerobox, Keramys | Status & sensors | Zone 1 power/target/mode/curve, DHW power/target/Fast DHW/TBH, Silent & level |
 | `17100007` | [KJRH-120L2](#17100007-kjrh-120l2-controller) | Kaisai KHC-12RY3-B | Page reads (`0x2010`/`0x2F10`/`0x2F12`) | Zone 1 power & target temperature (other settings app-only) |
-| `17186T3A` | [KJR-86T3](#17186t3a-kjr-86t3-dhw-controller) | Aquapura DHW variant | Table reads (`500`/`900`/`1000`) | DHW setpoint & Silent Mode (Level 1); power/mode app-only |
+| `17186T3A` | [KJR-86T3](#17186t3a-kjr-86t3-dhw-controller) | Aquapura DHW variant | Table reads (`500`/`900`/`1000`) | Power, DHW setpoint, Boost (Eco/Disparo) & Silent Mode (Level 1) |
 | `171000AU` / other | [Standard ITS / Aquapura](#standard-its--aquapura-units) | ITS, Aquapura | Standard `0xC3` status & sensors | Legacy ITS climate, Boost & Silent Mode |
 
 ---
@@ -187,11 +187,12 @@ Units whose diagnostics show `sn8` **`17186T3A`** (table-based DHW Aquapura
 variant, #126) do not answer the standard C3 subtype queries. The integration
 reads tables `500` (settings), `900` (icons), and `1000` (parameters):
 
-* **Heat Pump** climate: shows DHW tank temperature and supports writing the
-  **DHW target setpoint** (35–60 °C). Power and operating mode changes stay
-  app-only.
+* **Heat Pump** climate: shows DHW tank temperature and supports **Heat/Off**
+  power (table `500` TLV field `0x0b`) and **DHW target setpoint** (38–70 °C).
+* **Boost** (switch): switches between **Eco** (`0x40`) and **Disparo / Boost**
+  (`0x80`) via table `500` TLV field `0x0c`.
 * **Silent Mode** (select): supports Off / Level 1 writes through table `500`
-  (Level 2 is not supported).
+  (Level 2 is not supported). Smart-Grid-ready stays app-only.
 * **Sensors:** DHW tank temperature, T3/T4/Tp temperatures, ODU voltage, and
   total electrical energy. No fault code field is mapped yet, so **Error Code**
   and **Error** show unknown.
