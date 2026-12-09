@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.4...v0.56.0) (2026-12-09)
+
+
+### Features
+
+* **kjrh120l:** decode 0x10 and 0x0A hardware-verified telemetry ([#131](https://github.com/tgenov/ha-iletcomfort/issues/131)) ([#477](https://github.com/tgenov/ha-iletcomfort/issues/477)) ([d4a8e3d](https://github.com/tgenov/ha-iletcomfort/commit/d4a8e3da36c599f7ff03fd6588d8e107d2af27b5))
+
 ## [0.55.4](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.3...v0.55.4) (2026-12-08)
 
 
