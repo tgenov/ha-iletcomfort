@@ -492,3 +492,21 @@ disable Home Assistant. You can run everything remotely from **Settings → Tool
 > **Note for phone app coexistence mode:** Only `snapshot` is allowed in phone app
 > mode; cloud-query modes (`pages`, `subtypes`, `energy_temp_profile`) are blocked so
 > Home Assistant never disturbs the mobile app session.
+
+---
+
+## Local Modbus option when `171H120F` cloud queries reject `0x10`
+
+Some 25-byte `171H120F` air-to-water controllers return a placeholder `0x02` frame
+and reject optional `0x10` / `0x0A` cloud queries with `code=1214`. On those units:
+
+- Enabling **Also receive MQTT push** in **HA is the primary client** mode still
+  gives live outdoor temperature (`T4`), ODU voltage, heating/DHW/IBH active flags,
+  and cumulative electrical/thermal energy counters via unsolicited `0x04` push frames.
+- If you also want local water inlet/outlet, compressor frequency, pressure, or flow
+  registers that the Dollin cloud does not expose for your controller, many Midea
+  M-Thermal split wired controllers (`171H120F` family) provide a local **RS-485
+  Modbus RTU** bus on the wired controller's `H1`/`H2` terminals (typically 9600 8N1)
+  that can be read with Home Assistant's built-in Modbus integration or ESPHome.
+  Always check your exact wired-controller manual and isolate mains power before
+  connecting any RS-485 adapter (do not guess from terminal labels on the main PCB).

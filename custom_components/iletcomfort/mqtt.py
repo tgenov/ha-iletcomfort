@@ -223,9 +223,11 @@ class MqttBrokerTransport:
         self._on_energy = on_energy
         self._on_connected_change = on_connected_change
         self.client: mqtt.Client | None = None
+        self._pending_subscriptions: dict[int, str] = {}
 
     def connect(self, cert: AppCert, credentials: MaterializedCredentials) -> None:
         """Configure TLS with materialized credentials, connect, and start loop."""
+        self._pending_subscriptions.clear()
         c = mqtt.Client()
         c.tls_set_context(
             build_tls_context(
@@ -233,6 +235,7 @@ class MqttBrokerTransport:
             )
         )
         c.on_connect = self._on_connect
+        c.on_subscribe = self._on_subscribe
         c.on_disconnect = self._on_disconnect
         c.on_message = self._on_message
         self.client = c
@@ -266,12 +269,12 @@ class MqttBrokerTransport:
         """Stop the paho loop and disconnect this transport."""
         client = self.client
         self.client = None
-        if client is None:
-            return
-        if suppress_disconnect:
-            client.on_disconnect = None
-        client.loop_stop()
-        client.disconnect()
+        if client is not None:
+            if suppress_disconnect:
+                client.on_disconnect = None
+            client.loop_stop()
+            client.disconnect()
+        self._pending_subscriptions.clear()
 
     def _on_connect(
         self, client: mqtt.Client, userdata: object, flags: object, rc: object
@@ -283,13 +286,74 @@ class MqttBrokerTransport:
                 rc,
             )
             return
+        self._pending_subscriptions.clear()
         for topic in push_topics(self._region, self._appliance_code):
-            client.subscribe(topic, qos=0)
+            result = client.subscribe(topic, qos=0)
+            if isinstance(result, tuple) and len(result) == 2:
+                rc_sub, mid = result
+                if (
+                    rc_sub == mqtt.MQTT_ERR_SUCCESS
+                    and isinstance(mid, int)
+                    and not isinstance(mid, bool)
+                ):
+                    self._pending_subscriptions[mid] = topic
+                elif rc_sub != mqtt.MQTT_ERR_SUCCESS:
+                    _LOGGER.warning(
+                        "MQTT push subscribe request failed for appliance %s (rc=%s)",
+                        mask_identifier(self._appliance_code),
+                        rc_sub,
+                    )
         _LOGGER.debug(
             "MQTT push subscribed for appliance %s",
             mask_identifier(self._appliance_code),
         )
         self._on_connected_change(True)
+
+    def _on_subscribe(
+        self,
+        client: mqtt.Client,
+        userdata: object,
+        mid: int,
+        granted_qos: object,
+        *extra: object,
+    ) -> None:
+        """Log the broker's SUBACK so rejected vs quiet topics can be distinguished."""
+        topic = self._pending_subscriptions.pop(mid, None)
+        if topic is None:
+            return
+        raw_codes: list[object]
+        if isinstance(granted_qos, (list, tuple)):
+            raw_codes = list(granted_qos)
+        elif granted_qos is None:
+            raw_codes = []
+        else:
+            raw_codes = [granted_qos]
+        codes: list[int] = []
+        for code in raw_codes:
+            value: object = getattr(code, "value", code)
+            if isinstance(value, bool):
+                codes.append(-1)
+            elif isinstance(value, int):
+                codes.append(value)
+            elif isinstance(value, str):
+                try:
+                    codes.append(int(value))
+                except ValueError:
+                    codes.append(-1)
+            else:
+                codes.append(-1)
+        if not codes or any(code >= 128 or code < 0 for code in codes):
+            _LOGGER.warning(
+                "MQTT push subscription rejected for appliance %s (codes=%s)",
+                mask_identifier(self._appliance_code),
+                codes,
+            )
+        else:
+            _LOGGER.debug(
+                "MQTT push subscription acknowledged for appliance %s (codes=%s)",
+                mask_identifier(self._appliance_code),
+                codes,
+            )
 
     def _on_disconnect(
         self, client: mqtt.Client, userdata: object, rc: object

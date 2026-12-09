@@ -446,5 +446,65 @@
       "twin_temp": null,
       "twout_temp": null
     }
+  },
+  {
+    "id": "atw_inventor_ats04s_25byte_zone1_off_gerocash",
+    "source_issue": "gerocash/ha-iletcomfort-atwha-iletcomfort-atw#1",
+    "hardware": "Inventor Matrix Split ATS04S / HU060S3 (25-byte status Zone-1 OFF + 38-byte 0x02 03-28 placeholder)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,04,17,90,03,03,23,1e,2c,30,41,23,19,05,37,19,19,05,3c,22,3c,14,32,00,80",
+      "0x02": "02,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00"
+    },
+    "expected_status": {
+      "mode": 0,
+      "mode_name": "Off",
+      "pump_system": false,
+      "set_temperature": 44,
+      "t5s_def": 35.0,
+      "box_bottom_temp": 50.0,
+      "error_code": 0,
+      "comp_running": null,
+      "comp_frq": null
+    },
+    "expected_sensors": {
+      "th_temp": 50.0,
+      "t4_temp": null,
+      "twin_temp": null,
+      "twout_temp": null
+    }
+  },
+  {
+    "id": "atw_inventor_ats04s_25byte_zone1_on_gerocash",
+    "source_issue": "gerocash/ha-iletcomfort-atwha-iletcomfort-atw#1",
+    "hardware": "Inventor Matrix Split ATS04S / HU060S3 (25-byte status Zone-1 ON + 38-byte 0x02 03-28 placeholder)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,05,17,90,03,03,23,1e,2c,30,41,23,19,05,37,19,19,05,3c,22,3c,14,30,00,80",
+      "0x02": "02,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "pump_system": true,
+      "set_temperature": 44,
+      "t5s_def": 35.0,
+      "box_bottom_temp": 48.0,
+      "error_code": 0,
+      "comp_running": null,
+      "comp_frq": null
+    },
+    "expected_sensors": {
+      "th_temp": 48.0,
+      "t4_temp": null,
+      "twin_temp": null,
+      "twout_temp": null
+    }
   }
 ]
