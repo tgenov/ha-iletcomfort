@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.56.0...v0.56.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **mqtt:** log broker SUBACK rejections and pin Inventor ATS04S corpus ([#479](https://github.com/tgenov/ha-iletcomfort/issues/479)) ([b20eb20](https://github.com/tgenov/ha-iletcomfort/commit/b20eb201ad4c99976d0bce795075c72df281ea7b))
+
 ## [0.56.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.55.4...v0.56.0) (2026-12-09)
 
 
