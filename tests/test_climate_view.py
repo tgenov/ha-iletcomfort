@@ -110,6 +110,38 @@ def test_aquapura_status_modes(mode, hvac_mode):
     assert view.hvac_mode == hvac_mode
 
 
+@pytest.mark.parametrize(
+    ("mode", "expected_set_mode"),
+    [(0, None), (1, 1), (2, 2), (3, 3), (4, 4), (5, None)],
+)
+def test_aquapura_restore_set_mode_preserves_cool_and_dhw(mode, expected_set_mode):
+    """AQUAPURA power-on restore preserves Cool (3) and DHW (2) instead of mis-mapping via ITS."""
+    adapter = get_adapter(AQUAPURA_SN8)
+    assert adapter.restore_set_mode(ITSStatus(mode=mode)) == expected_set_mode
+
+
+def test_atw_schedule_placeholder_accepts_empty_idle_slot_and_rejects_zero_active_slot():
+    """Empty idle slots (03 00 00 00 00 00) are valid, but active slots still require val > 0."""
+    from custom_components.iletcomfort.protocols.atw.decode import (
+        atw_sensors_are_placeholder,
+    )
+
+    kanion = bytes.fromhex(
+        "02 00 03 29 14 1e 14 32 05 28 05 00 0a 00 "
+        "03 23 00 00 00 00 03 23 00 00 00 00 "
+        "03 00 00 00 00 00 03 00 00 00 00 00"
+    )
+    assert atw_sensors_are_placeholder(kanion) is True
+
+    # Active slot (08:00-10:00) with val=0 is still rejected as non-schedule.
+    bad_active = bytes.fromhex(
+        "02 00 03 00 08 00 0a 00 05 28 05 00 0a 00 "
+        "03 23 00 00 00 00 03 23 00 00 00 00 "
+        "03 00 00 00 00 00 03 00 00 00 00 00"
+    )
+    assert atw_sensors_are_placeholder(bad_active) is False
+
+
 def test_legacy_fan_only_hides_target_and_refuses_temperature():
     view = _view(None, ITSStatus(mode=4, t5s_def=31.0))
 

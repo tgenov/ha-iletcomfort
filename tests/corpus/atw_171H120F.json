@@ -506,5 +506,35 @@
       "twin_temp": null,
       "twout_temp": null
     }
+  },
+  {
+    "id": "atw_kanion_ecospar_25byte_empty_slot_schedule_mitestojanov",
+    "source_issue": "mitestojanov1990/iletcomfort-cli@d986c57",
+    "hardware": "Kanion Ecospar 16 kW (25-byte active Space+DHW status + 38-byte 0x02 schedule with 03-00 empty slots)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,55,17,90,03,03,23,1e,2d,17,41,23,19,05,37,19,19,05,3c,22,3c,14,35,00,80",
+      "0x02": "02,00,03,29,14,1e,14,32,05,28,05,00,0a,00,03,23,00,00,00,00,03,23,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "pump_system": true,
+      "set_temperature": 45,
+      "t5s_def": 35.0,
+      "box_bottom_temp": 53.0,
+      "error_code": 0,
+      "comp_running": null,
+      "comp_frq": null
+    },
+    "expected_sensors": {
+      "th_temp": 53.0,
+      "t4_temp": null,
+      "twin_temp": null,
+      "twout_temp": null
+    }
   }
 ]
