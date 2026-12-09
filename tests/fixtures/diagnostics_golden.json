@@ -78,6 +78,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -368,6 +372,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -662,6 +670,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -953,6 +965,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1242,6 +1258,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -1536,6 +1556,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -1826,6 +1850,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -2146,6 +2174,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2464,6 +2496,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -2708,6 +2744,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -2956,6 +2996,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3202,6 +3246,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -3446,6 +3494,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -3803,6 +3855,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4156,6 +4212,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -4515,6 +4575,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -4872,6 +4936,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5189,6 +5257,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -5510,6 +5582,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5753,6 +5829,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -5994,6 +6074,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -6240,6 +6324,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -6482,6 +6570,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -6802,6 +6894,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7120,6 +7216,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7363,6 +7463,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -7604,6 +7708,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -7924,6 +8032,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8240,6 +8352,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -8560,6 +8676,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -8876,6 +8996,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -9196,6 +9320,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -9512,6 +9640,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -9834,6 +9966,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10152,6 +10288,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -10474,6 +10614,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -10792,6 +10936,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -11151,6 +11299,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11508,6 +11660,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -11861,6 +12017,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -12218,6 +12378,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12536,6 +12700,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -12775,6 +12943,1394 @@
    }
   }
  },
+ "kjrh120l_dual_inventor_0x10_0x0a_issue131|poll": {
+  "entry": {
+   "version": 2,
+   "data": {
+    "email": "**REDACTED**",
+    "password": "**REDACTED**",
+    "appliance_code": "15393\u2026",
+    "region": "us",
+    "kjrh120l_zone1_capable": false
+   },
+   "options": {}
+  },
+  "coordinator": {
+   "last_update_success": true,
+   "update_interval_seconds": 60.0,
+   "status_degraded": false,
+   "sensors_degraded": false,
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
+   "energy_counter_guarded": null
+  },
+  "protocol": {
+   "resolved_profile": "kjrh120l",
+   "resolved_sn8": "17100003",
+   "sn8_source": "cloud",
+   "matched_variant": "kjrh120l_dual",
+   "atw_0x02_placeholder": null,
+   "kjrh120l_zone1_capable": false,
+   "probes": {
+    "0x10_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_hmi_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
+    }
+   },
+   "raw_frames": {
+    "0x01": "01,fe,00,00,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c4,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,09,00,1a,00,00,00,00,00,ff",
+    "0x02": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff",
+    "0x05": "05,fe,02,3a,02,45,00,0c,00,01,00,0c,00,0f,00,00,16,00,07,00,ff",
+    "0x0a": "0a,fe,05,0a,05,63,00,c1,01,00,c4,21,fb,01,75,01,73,01,7b,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,0c,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,00,00,00,00,02,ff",
+    "0x10": "10,fe,04,38,05,09,00,ef,21,03,37,06,01,c2,c4,0e,f5,f8,7f,03,00,00,00,05,00,e0,00,0a,0a,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,00,00,01,01,00,01,00,00,00,f8,dd,f4,09,dd,7f,f7,7f,00,07,94,01,a4,c5,06,01,38,25,dc,ff,ff,00,6f,0c,01,4f,00,00,00,ff,00,ff,2d,00,01,13,05,00,03,29,9c,00,01,13,05,00,03,29,9c,00,88,00,f0,00,02,6e,ec,30,28,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00"
+   },
+   "atw_energy_notify_merged": null
+  },
+  "appliance": {
+   "applianceCode": "15393\u2026",
+   "applianceType": "0xC3",
+   "modelNumber": "0",
+   "sn8": "17100003",
+   "sn": "**REDACTED**",
+   "owner": "**REDACTED**",
+   "name": "**REDACTED**"
+  },
+  "status": {
+   "pump_outdoor": false,
+   "pump_system": false,
+   "mode": 0,
+   "mode_name": "Off",
+   "t5s_def": 52.0,
+   "t5s_max": null,
+   "set_temperature": 52,
+   "config_status": 0,
+   "td_max": null,
+   "td_min": null,
+   "ptc_temperature_1": null,
+   "trdh_max": null,
+   "trdh_min": null,
+   "trdh_def": null,
+   "mute_valid": false,
+   "force_heat_valid": false,
+   "sterilize_valid": false,
+   "comp_running": true,
+   "ibh_running": null,
+   "sterilize_running": false,
+   "status_flags_raw": 0,
+   "enable_flags_1": 0,
+   "enable_flags_2": 0,
+   "box_bottom_temp": null,
+   "ptc_temperature": null,
+   "tr_temperature": null,
+   "version_or_sterilize_hour": 0,
+   "sterilize_min": 0,
+   "sterilize_temperature": null,
+   "sterilize_cycle_days": 0,
+   "error_code": 0,
+   "heat_pump_work_temp_limit": null,
+   "vacation_start_year": 0,
+   "vacation_start_month": 0,
+   "vacation_start_day": 0,
+   "vacation_end_month": 0,
+   "vacation_end_day": 0,
+   "exv_drg": null,
+   "pressure_h": 1940,
+   "pressure_l": 420,
+   "comp_frq": 33,
+   "total_kwh": null,
+   "total_thermal_kwh": null,
+   "comp_total_run_hours": 373,
+   "comp_target_frq": null,
+   "comp_current": 5,
+   "comp_run_minutes": 8699,
+   "fan_speed_rpm": 550,
+   "unit_capacity_kw": 3.35,
+   "instant_power_kw": null,
+   "instant_renew_power_kw": null,
+   "fan_total_run_hours": 371,
+   "kjrh120l_dhw_setpoint": 50.0,
+   "kjrh120l_zone1_power": true,
+   "kjrh120l_dhw_power": false,
+   "kjrh120l_run_mode": 3,
+   "kjrh120l_zone1_setpoint": 52.0,
+   "kjrh120l_zone1_heat_max": 75,
+   "kjrh120l_zone1_heat_min": 35,
+   "kjrh120l_zone1_cool_max": 25,
+   "kjrh120l_zone1_cool_min": 5,
+   "kjrh120l_dhw_max": 70,
+   "kjrh120l_dhw_min": 20,
+   "kjrh120l_outdoor_temp": 0.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": true,
+   "atw_silent_mode": null,
+   "atw_silent_level": null,
+   "atw_silent_super_selected": null,
+   "atw_eco_mode": null,
+   "atw_eco_timer": null,
+   "atw_operation_flags": null,
+   "atw_dhw_active": null,
+   "atw_tbh_running": null,
+   "c3_basic": null,
+   "kjrh120l2": null,
+   "raw_body": "01,fe,00,00,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c4,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,09,00,1a,00,00,00,00,00,ff"
+  },
+  "sensors": {
+   "status_byte": 0,
+   "online_num": 0,
+   "odu_mac_type": 0,
+   "limit_frq_code": 0,
+   "tf_temp": 24.0,
+   "tp_temp": 74.0,
+   "th_temp": null,
+   "water_pres": 0,
+   "water_flow": 111,
+   "capacity_hp": 0,
+   "t3_temp": -2.0,
+   "t4_temp": 0.0,
+   "t2_temp": 48.0,
+   "t2b_temp": 69.0,
+   "twin_temp": 49.0,
+   "twout_temp": 52.0,
+   "t1_temp": 52.0,
+   "suction_temp": 1.0,
+   "buffer_tank_temp": 51.0,
+   "odu_current": null,
+   "odu_voltage": 224,
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
+   "ctrl_flag": 0,
+   "mute_level": 0,
+   "dc_voltage": 370,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
+   "tbh_total_run_hours": 0,
+   "ahs_total_run_hours": 0,
+   "hpc_value": 0,
+   "raw_body": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff"
+  },
+  "sensors_temperature_scan": {
+   "0": -33.0,
+   "1": 219.0,
+   "2": -35.0,
+   "3": 35.0,
+   "4": -35.0,
+   "5": 124.0,
+   "6": -35.0,
+   "7": 55.0,
+   "8": -35.0,
+   "9": -32.0,
+   "10": 75.0,
+   "11": -27.0,
+   "12": -35.0,
+   "13": -35.0,
+   "14": -32.0,
+   "15": 61.0,
+   "16": -13.0,
+   "17": -35.0,
+   "18": -35.0,
+   "19": -35.0,
+   "20": -35.0,
+   "21": -35.0,
+   "22": -35.0,
+   "23": -35.0,
+   "24": -35.0,
+   "25": -35.0,
+   "26": -35.0,
+   "27": -35.0,
+   "28": -35.0,
+   "29": -35.0,
+   "30": -35.0,
+   "31": -35.0,
+   "32": -35.0,
+   "33": -35.0,
+   "34": -35.0,
+   "35": -35.0,
+   "36": -35.0,
+   "37": -35.0,
+   "38": -35.0,
+   "39": -35.0,
+   "40": -35.0,
+   "41": -35.0,
+   "42": -35.0,
+   "43": -35.0,
+   "44": -35.0,
+   "45": -35.0,
+   "46": -35.0,
+   "47": -35.0,
+   "48": -35.0,
+   "49": -35.0,
+   "50": -35.0,
+   "51": -35.0,
+   "52": -35.0,
+   "53": -35.0,
+   "54": -35.0,
+   "55": -35.0,
+   "56": -35.0,
+   "57": -35.0,
+   "58": -35.0,
+   "59": -35.0,
+   "60": -35.0,
+   "61": -35.0,
+   "62": -35.0,
+   "63": -35.0,
+   "64": -35.0,
+   "65": -35.0,
+   "66": -35.0,
+   "67": -35.0,
+   "68": -35.0,
+   "69": -35.0,
+   "70": 15.0,
+   "71": -35.0,
+   "72": -35.0,
+   "73": -35.0,
+   "74": -35.0,
+   "75": 15.0,
+   "76": -35.0,
+   "77": -35.0,
+   "78": -35.0,
+   "79": -35.0,
+   "80": 15.0,
+   "81": -35.0,
+   "82": -35.0,
+   "83": -35.0,
+   "84": -35.0,
+   "85": 15.0,
+   "86": -35.0,
+   "87": -35.0,
+   "88": -35.0,
+   "89": -35.0,
+   "90": 15.0,
+   "91": -35.0,
+   "92": -35.0,
+   "93": -35.0,
+   "94": -35.0,
+   "95": 15.0,
+   "96": -35.0,
+   "97": -35.0,
+   "98": 220.0
+  },
+  "energy_history": {
+   "enabled": false,
+   "available": true,
+   "time_rule": "LOCAL_START",
+   "time_zone": "Etc/GMT-1",
+   "lookback_days": 3,
+   "state": "not_running",
+   "stopped": false,
+   "reason": null,
+   "host": null,
+   "last_sync": null,
+   "last_success": null,
+   "last_backfill_day": null,
+   "failed_backfill_day": null,
+   "last_error": null,
+   "counts": {
+    "requests": 0,
+    "days": 0,
+    "rows_written": 0,
+    "skipped_days": 0,
+    "statistics": 0,
+    "parse_issues": {}
+   }
+  }
+ },
+ "kjrh120l_dual_inventor_0x10_0x0a_issue131|push": {
+  "entry": {
+   "version": 2,
+   "data": {
+    "email": "**REDACTED**",
+    "password": "**REDACTED**",
+    "appliance_code": "15393\u2026",
+    "region": "us",
+    "kjrh120l_zone1_capable": true
+   },
+   "options": {}
+  },
+  "coordinator": {
+   "last_update_success": true,
+   "update_interval_seconds": 60.0,
+   "status_degraded": false,
+   "sensors_degraded": false,
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
+   "energy_counter_guarded": null
+  },
+  "protocol": {
+   "resolved_profile": "kjrh120l",
+   "resolved_sn8": "17100003",
+   "sn8_source": "cloud",
+   "matched_variant": "kjrh120l_dual",
+   "atw_0x02_placeholder": null,
+   "kjrh120l_zone1_capable": true,
+   "probes": {
+    "0x10_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_hmi_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
+    }
+   },
+   "raw_frames": {
+    "0x01": "01,fe,00,00,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c4,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,09,00,1a,00,00,00,00,00,ff",
+    "0x02": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff",
+    "0x05": "05,fe,02,3a,02,45,00,0c,00,01,00,0c,00,0f,00,00,16,00,07,00,ff",
+    "0x0a": "0a,fe,05,0a,05,63,00,c1,01,00,c4,21,fb,01,75,01,73,01,7b,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,0c,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,00,00,00,00,02,ff",
+    "0x10": "10,fe,04,38,05,09,00,ef,21,03,37,06,01,c2,c4,0e,f5,f8,7f,03,00,00,00,05,00,e0,00,0a,0a,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,00,00,01,01,00,01,00,00,00,f8,dd,f4,09,dd,7f,f7,7f,00,07,94,01,a4,c5,06,01,38,25,dc,ff,ff,00,6f,0c,01,4f,00,00,00,ff,00,ff,2d,00,01,13,05,00,03,29,9c,00,01,13,05,00,03,29,9c,00,88,00,f0,00,02,6e,ec,30,28,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00"
+   },
+   "atw_energy_notify_merged": null
+  },
+  "appliance": {
+   "applianceCode": "15393\u2026",
+   "applianceType": "0xC3",
+   "modelNumber": "0",
+   "sn8": "17100003",
+   "sn": "**REDACTED**",
+   "owner": "**REDACTED**",
+   "name": "**REDACTED**"
+  },
+  "status": {
+   "pump_outdoor": false,
+   "pump_system": false,
+   "mode": 0,
+   "mode_name": "Off",
+   "t5s_def": 52.0,
+   "t5s_max": null,
+   "set_temperature": 52,
+   "config_status": 0,
+   "td_max": null,
+   "td_min": null,
+   "ptc_temperature_1": null,
+   "trdh_max": null,
+   "trdh_min": null,
+   "trdh_def": null,
+   "mute_valid": false,
+   "force_heat_valid": false,
+   "sterilize_valid": false,
+   "comp_running": null,
+   "ibh_running": null,
+   "sterilize_running": false,
+   "status_flags_raw": 0,
+   "enable_flags_1": 0,
+   "enable_flags_2": 0,
+   "box_bottom_temp": null,
+   "ptc_temperature": null,
+   "tr_temperature": null,
+   "version_or_sterilize_hour": 0,
+   "sterilize_min": 0,
+   "sterilize_temperature": null,
+   "sterilize_cycle_days": 0,
+   "error_code": 0,
+   "heat_pump_work_temp_limit": null,
+   "vacation_start_year": 0,
+   "vacation_start_month": 0,
+   "vacation_start_day": 0,
+   "vacation_end_month": 0,
+   "vacation_end_day": 0,
+   "exv_drg": null,
+   "pressure_h": null,
+   "pressure_l": null,
+   "comp_frq": null,
+   "total_kwh": null,
+   "total_thermal_kwh": null,
+   "comp_total_run_hours": 373,
+   "comp_target_frq": null,
+   "comp_current": null,
+   "comp_run_minutes": null,
+   "fan_speed_rpm": null,
+   "unit_capacity_kw": null,
+   "instant_power_kw": null,
+   "instant_renew_power_kw": null,
+   "fan_total_run_hours": 371,
+   "kjrh120l_dhw_setpoint": 50.0,
+   "kjrh120l_zone1_power": true,
+   "kjrh120l_dhw_power": false,
+   "kjrh120l_run_mode": 3,
+   "kjrh120l_zone1_setpoint": 52.0,
+   "kjrh120l_zone1_heat_max": 75,
+   "kjrh120l_zone1_heat_min": 35,
+   "kjrh120l_zone1_cool_max": 25,
+   "kjrh120l_zone1_cool_min": 5,
+   "kjrh120l_dhw_max": 70,
+   "kjrh120l_dhw_min": 20,
+   "kjrh120l_outdoor_temp": 0.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": true,
+   "atw_silent_mode": null,
+   "atw_silent_level": null,
+   "atw_silent_super_selected": null,
+   "atw_eco_mode": null,
+   "atw_eco_timer": null,
+   "atw_operation_flags": null,
+   "atw_dhw_active": null,
+   "atw_tbh_running": null,
+   "c3_basic": null,
+   "kjrh120l2": null,
+   "raw_body": "01,fe,00,00,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c4,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,09,00,1a,00,00,00,00,00,ff"
+  },
+  "sensors": {
+   "status_byte": 0,
+   "online_num": 0,
+   "odu_mac_type": 0,
+   "limit_frq_code": 0,
+   "tf_temp": null,
+   "tp_temp": null,
+   "th_temp": null,
+   "water_pres": 0,
+   "water_flow": null,
+   "capacity_hp": 0,
+   "t3_temp": null,
+   "t4_temp": 0.0,
+   "t2_temp": null,
+   "t2b_temp": null,
+   "twin_temp": null,
+   "twout_temp": null,
+   "t1_temp": null,
+   "suction_temp": null,
+   "buffer_tank_temp": null,
+   "odu_current": null,
+   "odu_voltage": null,
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
+   "ctrl_flag": 0,
+   "mute_level": 0,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
+   "tbh_total_run_hours": 0,
+   "ahs_total_run_hours": 0,
+   "hpc_value": 0,
+   "raw_body": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff"
+  },
+  "sensors_temperature_scan": {
+   "0": -33.0,
+   "1": 219.0,
+   "2": -35.0,
+   "3": 35.0,
+   "4": -35.0,
+   "5": 124.0,
+   "6": -35.0,
+   "7": 55.0,
+   "8": -35.0,
+   "9": -32.0,
+   "10": 75.0,
+   "11": -27.0,
+   "12": -35.0,
+   "13": -35.0,
+   "14": -32.0,
+   "15": 61.0,
+   "16": -13.0,
+   "17": -35.0,
+   "18": -35.0,
+   "19": -35.0,
+   "20": -35.0,
+   "21": -35.0,
+   "22": -35.0,
+   "23": -35.0,
+   "24": -35.0,
+   "25": -35.0,
+   "26": -35.0,
+   "27": -35.0,
+   "28": -35.0,
+   "29": -35.0,
+   "30": -35.0,
+   "31": -35.0,
+   "32": -35.0,
+   "33": -35.0,
+   "34": -35.0,
+   "35": -35.0,
+   "36": -35.0,
+   "37": -35.0,
+   "38": -35.0,
+   "39": -35.0,
+   "40": -35.0,
+   "41": -35.0,
+   "42": -35.0,
+   "43": -35.0,
+   "44": -35.0,
+   "45": -35.0,
+   "46": -35.0,
+   "47": -35.0,
+   "48": -35.0,
+   "49": -35.0,
+   "50": -35.0,
+   "51": -35.0,
+   "52": -35.0,
+   "53": -35.0,
+   "54": -35.0,
+   "55": -35.0,
+   "56": -35.0,
+   "57": -35.0,
+   "58": -35.0,
+   "59": -35.0,
+   "60": -35.0,
+   "61": -35.0,
+   "62": -35.0,
+   "63": -35.0,
+   "64": -35.0,
+   "65": -35.0,
+   "66": -35.0,
+   "67": -35.0,
+   "68": -35.0,
+   "69": -35.0,
+   "70": 15.0,
+   "71": -35.0,
+   "72": -35.0,
+   "73": -35.0,
+   "74": -35.0,
+   "75": 15.0,
+   "76": -35.0,
+   "77": -35.0,
+   "78": -35.0,
+   "79": -35.0,
+   "80": 15.0,
+   "81": -35.0,
+   "82": -35.0,
+   "83": -35.0,
+   "84": -35.0,
+   "85": 15.0,
+   "86": -35.0,
+   "87": -35.0,
+   "88": -35.0,
+   "89": -35.0,
+   "90": 15.0,
+   "91": -35.0,
+   "92": -35.0,
+   "93": -35.0,
+   "94": -35.0,
+   "95": 15.0,
+   "96": -35.0,
+   "97": -35.0,
+   "98": 220.0
+  },
+  "energy_history": {
+   "enabled": false,
+   "available": true,
+   "time_rule": "LOCAL_START",
+   "time_zone": "Etc/GMT-1",
+   "lookback_days": 3,
+   "state": "not_running",
+   "stopped": false,
+   "reason": null,
+   "host": null,
+   "last_sync": null,
+   "last_success": null,
+   "last_backfill_day": null,
+   "failed_backfill_day": null,
+   "last_error": null,
+   "counts": {
+    "requests": 0,
+    "days": 0,
+    "rows_written": 0,
+    "skipped_days": 0,
+    "statistics": 0,
+    "parse_issues": {}
+   }
+  }
+ },
+ "kjrh120l_dual_inventor_0x10_0x0a_issue131|push_silent_flipped": {
+  "entry": {
+   "version": 2,
+   "data": {
+    "email": "**REDACTED**",
+    "password": "**REDACTED**",
+    "appliance_code": "15393\u2026",
+    "region": "us",
+    "kjrh120l_zone1_capable": false
+   },
+   "options": {}
+  },
+  "coordinator": {
+   "last_update_success": true,
+   "update_interval_seconds": 60.0,
+   "status_degraded": false,
+   "sensors_degraded": false,
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
+   "energy_counter_guarded": null
+  },
+  "protocol": {
+   "resolved_profile": "kjrh120l",
+   "resolved_sn8": "17100003",
+   "sn8_source": "cloud",
+   "matched_variant": "kjrh120l_dual",
+   "atw_0x02_placeholder": null,
+   "kjrh120l_zone1_capable": false,
+   "probes": {
+    "0x10_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_hmi_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
+    }
+   },
+   "raw_frames": {
+    "0x01": "01,fe,00,02,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c4,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,09,00,1a,00,00,00,00,00,ff",
+    "0x02": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff",
+    "0x05": "05,fe,02,3a,02,45,00,0c,00,01,00,0c,00,0f,00,00,16,00,07,00,ff",
+    "0x0a": "0a,fe,05,0a,05,63,00,c1,01,00,c4,21,fb,01,75,01,73,01,7b,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,0c,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,00,00,00,00,02,ff",
+    "0x10": "10,fe,04,38,05,09,00,ef,21,03,37,06,01,c2,c4,0e,f5,f8,7f,03,00,00,00,05,00,e0,00,0a,0a,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,00,00,01,01,00,01,00,00,00,f8,dd,f4,09,dd,7f,f7,7f,00,07,94,01,a4,c5,06,01,38,25,dc,ff,ff,00,6f,0c,01,4f,00,00,00,ff,00,ff,2d,00,01,13,05,00,03,29,9c,00,01,13,05,00,03,29,9c,00,88,00,f0,00,02,6e,ec,30,28,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00"
+   },
+   "atw_energy_notify_merged": null
+  },
+  "appliance": {
+   "applianceCode": "15393\u2026",
+   "applianceType": "0xC3",
+   "modelNumber": "0",
+   "sn8": "17100003",
+   "sn": "**REDACTED**",
+   "owner": "**REDACTED**",
+   "name": "**REDACTED**"
+  },
+  "status": {
+   "pump_outdoor": false,
+   "pump_system": false,
+   "mode": 0,
+   "mode_name": "Off",
+   "t5s_def": 52.0,
+   "t5s_max": null,
+   "set_temperature": 52,
+   "config_status": 0,
+   "td_max": null,
+   "td_min": null,
+   "ptc_temperature_1": null,
+   "trdh_max": null,
+   "trdh_min": null,
+   "trdh_def": null,
+   "mute_valid": false,
+   "force_heat_valid": false,
+   "sterilize_valid": false,
+   "comp_running": null,
+   "ibh_running": null,
+   "sterilize_running": false,
+   "status_flags_raw": 0,
+   "enable_flags_1": 0,
+   "enable_flags_2": 0,
+   "box_bottom_temp": null,
+   "ptc_temperature": null,
+   "tr_temperature": null,
+   "version_or_sterilize_hour": 0,
+   "sterilize_min": 0,
+   "sterilize_temperature": null,
+   "sterilize_cycle_days": 0,
+   "error_code": 0,
+   "heat_pump_work_temp_limit": null,
+   "vacation_start_year": 0,
+   "vacation_start_month": 0,
+   "vacation_start_day": 0,
+   "vacation_end_month": 0,
+   "vacation_end_day": 0,
+   "exv_drg": null,
+   "pressure_h": null,
+   "pressure_l": null,
+   "comp_frq": null,
+   "total_kwh": null,
+   "total_thermal_kwh": null,
+   "comp_total_run_hours": 373,
+   "comp_target_frq": null,
+   "comp_current": null,
+   "comp_run_minutes": null,
+   "fan_speed_rpm": null,
+   "unit_capacity_kw": null,
+   "instant_power_kw": null,
+   "instant_renew_power_kw": null,
+   "fan_total_run_hours": 371,
+   "kjrh120l_dhw_setpoint": 50.0,
+   "kjrh120l_zone1_power": true,
+   "kjrh120l_dhw_power": false,
+   "kjrh120l_run_mode": 3,
+   "kjrh120l_zone1_setpoint": 52.0,
+   "kjrh120l_zone1_heat_max": 75,
+   "kjrh120l_zone1_heat_min": 35,
+   "kjrh120l_zone1_cool_max": 25,
+   "kjrh120l_zone1_cool_min": 5,
+   "kjrh120l_dhw_max": 70,
+   "kjrh120l_dhw_min": 20,
+   "kjrh120l_outdoor_temp": 0.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": true,
+   "atw_silent_mode": null,
+   "atw_silent_level": null,
+   "atw_silent_super_selected": null,
+   "atw_eco_mode": null,
+   "atw_eco_timer": null,
+   "atw_operation_flags": null,
+   "atw_dhw_active": null,
+   "atw_tbh_running": null,
+   "c3_basic": null,
+   "kjrh120l2": null,
+   "raw_body": "01,fe,00,02,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c4,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,09,00,1a,00,00,00,00,00,ff"
+  },
+  "sensors": {
+   "status_byte": 0,
+   "online_num": 0,
+   "odu_mac_type": 0,
+   "limit_frq_code": 0,
+   "tf_temp": null,
+   "tp_temp": null,
+   "th_temp": null,
+   "water_pres": 0,
+   "water_flow": null,
+   "capacity_hp": 0,
+   "t3_temp": null,
+   "t4_temp": 0.0,
+   "t2_temp": null,
+   "t2b_temp": null,
+   "twin_temp": null,
+   "twout_temp": null,
+   "t1_temp": null,
+   "suction_temp": null,
+   "buffer_tank_temp": null,
+   "odu_current": null,
+   "odu_voltage": null,
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
+   "ctrl_flag": 0,
+   "mute_level": 0,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
+   "tbh_total_run_hours": 0,
+   "ahs_total_run_hours": 0,
+   "hpc_value": 0,
+   "raw_body": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff"
+  },
+  "sensors_temperature_scan": {
+   "0": -33.0,
+   "1": 219.0,
+   "2": -35.0,
+   "3": 35.0,
+   "4": -35.0,
+   "5": 124.0,
+   "6": -35.0,
+   "7": 55.0,
+   "8": -35.0,
+   "9": -32.0,
+   "10": 75.0,
+   "11": -27.0,
+   "12": -35.0,
+   "13": -35.0,
+   "14": -32.0,
+   "15": 61.0,
+   "16": -13.0,
+   "17": -35.0,
+   "18": -35.0,
+   "19": -35.0,
+   "20": -35.0,
+   "21": -35.0,
+   "22": -35.0,
+   "23": -35.0,
+   "24": -35.0,
+   "25": -35.0,
+   "26": -35.0,
+   "27": -35.0,
+   "28": -35.0,
+   "29": -35.0,
+   "30": -35.0,
+   "31": -35.0,
+   "32": -35.0,
+   "33": -35.0,
+   "34": -35.0,
+   "35": -35.0,
+   "36": -35.0,
+   "37": -35.0,
+   "38": -35.0,
+   "39": -35.0,
+   "40": -35.0,
+   "41": -35.0,
+   "42": -35.0,
+   "43": -35.0,
+   "44": -35.0,
+   "45": -35.0,
+   "46": -35.0,
+   "47": -35.0,
+   "48": -35.0,
+   "49": -35.0,
+   "50": -35.0,
+   "51": -35.0,
+   "52": -35.0,
+   "53": -35.0,
+   "54": -35.0,
+   "55": -35.0,
+   "56": -35.0,
+   "57": -35.0,
+   "58": -35.0,
+   "59": -35.0,
+   "60": -35.0,
+   "61": -35.0,
+   "62": -35.0,
+   "63": -35.0,
+   "64": -35.0,
+   "65": -35.0,
+   "66": -35.0,
+   "67": -35.0,
+   "68": -35.0,
+   "69": -35.0,
+   "70": 15.0,
+   "71": -35.0,
+   "72": -35.0,
+   "73": -35.0,
+   "74": -35.0,
+   "75": 15.0,
+   "76": -35.0,
+   "77": -35.0,
+   "78": -35.0,
+   "79": -35.0,
+   "80": 15.0,
+   "81": -35.0,
+   "82": -35.0,
+   "83": -35.0,
+   "84": -35.0,
+   "85": 15.0,
+   "86": -35.0,
+   "87": -35.0,
+   "88": -35.0,
+   "89": -35.0,
+   "90": 15.0,
+   "91": -35.0,
+   "92": -35.0,
+   "93": -35.0,
+   "94": -35.0,
+   "95": 15.0,
+   "96": -35.0,
+   "97": -35.0,
+   "98": 220.0
+  },
+  "energy_history": {
+   "enabled": false,
+   "available": true,
+   "time_rule": "LOCAL_START",
+   "time_zone": "Etc/GMT-1",
+   "lookback_days": 3,
+   "state": "not_running",
+   "stopped": false,
+   "reason": null,
+   "host": null,
+   "last_sync": null,
+   "last_success": null,
+   "last_backfill_day": null,
+   "failed_backfill_day": null,
+   "last_error": null,
+   "counts": {
+    "requests": 0,
+    "days": 0,
+    "rows_written": 0,
+    "skipped_days": 0,
+    "statistics": 0,
+    "parse_issues": {}
+   }
+  }
+ },
+ "kjrh120l_dual_inventor_0x10_0x0a_issue131|push_silent_unknown": {
+  "entry": {
+   "version": 2,
+   "data": {
+    "email": "**REDACTED**",
+    "password": "**REDACTED**",
+    "appliance_code": "15393\u2026",
+    "region": "us",
+    "kjrh120l_zone1_capable": false
+   },
+   "options": {}
+  },
+  "coordinator": {
+   "last_update_success": true,
+   "update_interval_seconds": 60.0,
+   "status_degraded": false,
+   "sensors_degraded": false,
+   "repair_issued": false,
+   "last_status_update": null,
+   "last_status_source": null,
+   "last_energy_update": null,
+   "push": {
+    "requested": false,
+    "wanted": false,
+    "running": false,
+    "mqtt_transport_connected": null,
+    "mqtt_status_fresh": null,
+    "seconds_since_last_push": null,
+    "certificate_expires_at": null,
+    "last_start_error": null,
+    "next_start_retry_at": null,
+    "retry_due": false,
+    "last_renewal_error": null,
+    "last_renewal_failed_at": null
+   },
+   "merge": {
+    "counter_source": null,
+    "counter_source_latched": false,
+    "counter_source_final": false,
+    "undecided_polls": 0,
+    "live_energy_seen": false,
+    "reused_subtypes": [],
+    "energy_flags_stale": false,
+    "push_live": true,
+    "push_outage_exceeded": false
+   },
+   "energy_counter_guarded": null
+  },
+  "protocol": {
+   "resolved_profile": "kjrh120l",
+   "resolved_sn8": "17100003",
+   "sn8_source": "cloud",
+   "matched_variant": "kjrh120l_dual",
+   "atw_0x02_placeholder": null,
+   "kjrh120l_zone1_capable": false,
+   "probes": {
+    "0x10_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_hmi_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x07_eco": {
+     "supported": null,
+     "error": null
+    },
+    "0x05_kjrh120l_silent": {
+     "supported": null,
+     "error": null
+    },
+    "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
+    }
+   },
+   "raw_frames": {
+    "0x01": "01,fe,00,02,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c4,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,09,00,1a,00,00,00,00,00,ff",
+    "0x02": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff",
+    "0x05": "05,fe,02,3a,02,45,00,0c,00,01,00,0c,00,0f,00,00,16,00,07,00,ff",
+    "0x0a": "0a,fe,05,0a,05,63,00,c1,01,00,c4,21,fb,01,75,01,73,01,7b,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,0c,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,00,00,00,00,02,ff",
+    "0x10": "10,fe,04,38,05,09,00,ef,21,03,37,06,01,c2,c4,0e,f5,f8,7f,03,00,00,00,05,00,e0,00,0a,0a,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,00,00,01,01,00,01,00,00,00,f8,dd,f4,09,dd,7f,f7,7f,00,07,94,01,a4,c5,06,01,38,25,dc,ff,ff,00,6f,0c,01,4f,00,00,00,ff,00,ff,2d,00,01,13,05,00,03,29,9c,00,01,13,05,00,03,29,9c,00,88,00,f0,00,02,6e,ec,30,28,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00"
+   },
+   "atw_energy_notify_merged": null
+  },
+  "appliance": {
+   "applianceCode": "15393\u2026",
+   "applianceType": "0xC3",
+   "modelNumber": "0",
+   "sn8": "17100003",
+   "sn": "**REDACTED**",
+   "owner": "**REDACTED**",
+   "name": "**REDACTED**"
+  },
+  "status": {
+   "pump_outdoor": false,
+   "pump_system": false,
+   "mode": 0,
+   "mode_name": "Off",
+   "t5s_def": 52.0,
+   "t5s_max": null,
+   "set_temperature": 52,
+   "config_status": 0,
+   "td_max": null,
+   "td_min": null,
+   "ptc_temperature_1": null,
+   "trdh_max": null,
+   "trdh_min": null,
+   "trdh_def": null,
+   "mute_valid": false,
+   "force_heat_valid": false,
+   "sterilize_valid": false,
+   "comp_running": null,
+   "ibh_running": null,
+   "sterilize_running": false,
+   "status_flags_raw": 0,
+   "enable_flags_1": 0,
+   "enable_flags_2": 0,
+   "box_bottom_temp": null,
+   "ptc_temperature": null,
+   "tr_temperature": null,
+   "version_or_sterilize_hour": 0,
+   "sterilize_min": 0,
+   "sterilize_temperature": null,
+   "sterilize_cycle_days": 0,
+   "error_code": 0,
+   "heat_pump_work_temp_limit": null,
+   "vacation_start_year": 0,
+   "vacation_start_month": 0,
+   "vacation_start_day": 0,
+   "vacation_end_month": 0,
+   "vacation_end_day": 0,
+   "exv_drg": null,
+   "pressure_h": null,
+   "pressure_l": null,
+   "comp_frq": null,
+   "total_kwh": null,
+   "total_thermal_kwh": null,
+   "comp_total_run_hours": 373,
+   "comp_target_frq": null,
+   "comp_current": null,
+   "comp_run_minutes": null,
+   "fan_speed_rpm": null,
+   "unit_capacity_kw": null,
+   "instant_power_kw": null,
+   "instant_renew_power_kw": null,
+   "fan_total_run_hours": 371,
+   "kjrh120l_dhw_setpoint": 50.0,
+   "kjrh120l_zone1_power": true,
+   "kjrh120l_dhw_power": false,
+   "kjrh120l_run_mode": 3,
+   "kjrh120l_zone1_setpoint": 52.0,
+   "kjrh120l_zone1_heat_max": 75,
+   "kjrh120l_zone1_heat_min": 35,
+   "kjrh120l_zone1_cool_max": 25,
+   "kjrh120l_zone1_cool_min": 5,
+   "kjrh120l_dhw_max": 70,
+   "kjrh120l_dhw_min": 20,
+   "kjrh120l_outdoor_temp": 0.0,
+   "kjrh120l_zone1_curve": false,
+   "kjrh120l_tbh": false,
+   "kjrh120l_fast_dhw": false,
+   "kjrh120l_silent": false,
+   "kjrh120l_super_silent": true,
+   "atw_silent_mode": null,
+   "atw_silent_level": null,
+   "atw_silent_super_selected": null,
+   "atw_eco_mode": null,
+   "atw_eco_timer": null,
+   "atw_operation_flags": null,
+   "atw_dhw_active": null,
+   "atw_tbh_running": null,
+   "c3_basic": null,
+   "kjrh120l2": null,
+   "raw_body": "01,fe,00,02,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c4,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,09,00,1a,00,00,00,00,00,ff"
+  },
+  "sensors": {
+   "status_byte": 0,
+   "online_num": 0,
+   "odu_mac_type": 0,
+   "limit_frq_code": 0,
+   "tf_temp": null,
+   "tp_temp": null,
+   "th_temp": null,
+   "water_pres": 0,
+   "water_flow": null,
+   "capacity_hp": 0,
+   "t3_temp": null,
+   "t4_temp": 0.0,
+   "t2_temp": null,
+   "t2b_temp": null,
+   "twin_temp": null,
+   "twout_temp": null,
+   "t1_temp": null,
+   "suction_temp": null,
+   "buffer_tank_temp": null,
+   "odu_current": null,
+   "odu_voltage": null,
+   "dc_current": null,
+   "idu_version": "",
+   "odu_version": "",
+   "hmi_version": "",
+   "ctrl_flag": 0,
+   "mute_level": 0,
+   "dc_voltage": null,
+   "ibh1_total_run_hours": 0,
+   "ibh2_total_run_hours": 0,
+   "tbh_total_run_hours": 0,
+   "ahs_total_run_hours": 0,
+   "hpc_value": 0,
+   "raw_body": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff"
+  },
+  "sensors_temperature_scan": {
+   "0": -33.0,
+   "1": 219.0,
+   "2": -35.0,
+   "3": 35.0,
+   "4": -35.0,
+   "5": 124.0,
+   "6": -35.0,
+   "7": 55.0,
+   "8": -35.0,
+   "9": -32.0,
+   "10": 75.0,
+   "11": -27.0,
+   "12": -35.0,
+   "13": -35.0,
+   "14": -32.0,
+   "15": 61.0,
+   "16": -13.0,
+   "17": -35.0,
+   "18": -35.0,
+   "19": -35.0,
+   "20": -35.0,
+   "21": -35.0,
+   "22": -35.0,
+   "23": -35.0,
+   "24": -35.0,
+   "25": -35.0,
+   "26": -35.0,
+   "27": -35.0,
+   "28": -35.0,
+   "29": -35.0,
+   "30": -35.0,
+   "31": -35.0,
+   "32": -35.0,
+   "33": -35.0,
+   "34": -35.0,
+   "35": -35.0,
+   "36": -35.0,
+   "37": -35.0,
+   "38": -35.0,
+   "39": -35.0,
+   "40": -35.0,
+   "41": -35.0,
+   "42": -35.0,
+   "43": -35.0,
+   "44": -35.0,
+   "45": -35.0,
+   "46": -35.0,
+   "47": -35.0,
+   "48": -35.0,
+   "49": -35.0,
+   "50": -35.0,
+   "51": -35.0,
+   "52": -35.0,
+   "53": -35.0,
+   "54": -35.0,
+   "55": -35.0,
+   "56": -35.0,
+   "57": -35.0,
+   "58": -35.0,
+   "59": -35.0,
+   "60": -35.0,
+   "61": -35.0,
+   "62": -35.0,
+   "63": -35.0,
+   "64": -35.0,
+   "65": -35.0,
+   "66": -35.0,
+   "67": -35.0,
+   "68": -35.0,
+   "69": -35.0,
+   "70": 15.0,
+   "71": -35.0,
+   "72": -35.0,
+   "73": -35.0,
+   "74": -35.0,
+   "75": 15.0,
+   "76": -35.0,
+   "77": -35.0,
+   "78": -35.0,
+   "79": -35.0,
+   "80": 15.0,
+   "81": -35.0,
+   "82": -35.0,
+   "83": -35.0,
+   "84": -35.0,
+   "85": 15.0,
+   "86": -35.0,
+   "87": -35.0,
+   "88": -35.0,
+   "89": -35.0,
+   "90": 15.0,
+   "91": -35.0,
+   "92": -35.0,
+   "93": -35.0,
+   "94": -35.0,
+   "95": 15.0,
+   "96": -35.0,
+   "97": -35.0,
+   "98": 220.0
+  },
+  "energy_history": {
+   "enabled": false,
+   "available": true,
+   "time_rule": "LOCAL_START",
+   "time_zone": "Etc/GMT-1",
+   "lookback_days": 3,
+   "state": "not_running",
+   "stopped": false,
+   "reason": null,
+   "host": null,
+   "last_sync": null,
+   "last_success": null,
+   "last_backfill_day": null,
+   "failed_backfill_day": null,
+   "last_error": null,
+   "counts": {
+    "requests": 0,
+    "days": 0,
+    "rows_written": 0,
+    "skipped_days": 0,
+    "statistics": 0,
+    "parse_issues": {}
+   }
+  }
+ },
  "kjrh120l_dual_issue142_keramys_v0183|poll": {
   "entry": {
    "version": 2,
@@ -12852,6 +14408,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -13194,6 +14754,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -13534,6 +15098,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -13823,6 +15391,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -14116,6 +15688,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -14405,6 +15981,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -14698,6 +16278,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -14987,6 +16571,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }
@@ -15280,6 +16868,10 @@
     "0x10_kjrh120l_unit_params": {
      "supported": null,
      "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
+     "supported": null,
+     "error": null
     }
    },
    "raw_frames": {
@@ -15570,6 +17162,10 @@
      "error": null
     },
     "0x10_kjrh120l_unit_params": {
+     "supported": null,
+     "error": null
+    },
+    "0x0a_kjrh120l_hmi_params": {
      "supported": null,
      "error": null
     }

@@ -250,7 +250,9 @@ def test_silent_probe_has_its_own_fetcher_and_session_state():
     adapter = get_adapter(KJRH120L_SN8)
     status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
 
-    silent_probe, unit_probe = adapter.optional_probes(status, {}, zone1_latched=False)
+    silent_probe, unit_probe, hmi_probe = adapter.optional_probes(
+        status, {}, zone1_latched=False
+    )
 
     assert silent_probe.subtype == 0x05
     assert silent_probe.command == SILENT_QUERY
@@ -262,23 +264,28 @@ def test_silent_probe_has_its_own_fetcher_and_session_state():
     assert unit_probe.validate is not None
     assert unit_probe.sanitize is not None
     assert unit_probe.capability == "kjrh120l_unit_params"
-    assert adapter.probe_catalogue == (silent_probe, unit_probe)
-    # A frame too short to carry body[21] omits the Silent probe but still asks for 0x10.
+    assert hmi_probe.subtype == 0x0A
+    assert hmi_probe.command == "ffff0a0a0aff"
+    assert hmi_probe.requires == 0x10
+    assert hmi_probe.validate is not None
+    assert hmi_probe.capability == "kjrh120l_hmi_params"
+    assert adapter.probe_catalogue == (silent_probe, unit_probe, hmi_probe)
+    # A frame too short to carry body[21] omits the Silent probe but still asks for 0x10/0x0A.
     assert adapter.optional_probes(
         decode_kjrh120l_status(KJRH120L_SNAPSHOT_A[:20]), {}, zone1_latched=False
-    ) == (unit_probe,)
+    ) == (unit_probe, hmi_probe)
 
 
 def test_silent_probe_follows_the_zone1_gate():
     """Same evidence as the Silent entities: the latched Zone 1, or Zone 1 in
-    this frame. A unit never seen with a Zone 1 is never asked for 0x05 or 0x10."""
+    this frame. A unit never seen with a Zone 1 is never asked for 0x05, 0x10 or 0x0A."""
     adapter = get_adapter(KJRH120L_SN8)
     zone1_on = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
     zone1_off = decode_kjrh120l_status(KJRH120L_SNAPSHOT_B)
 
-    assert len(adapter.optional_probes(zone1_on, {}, zone1_latched=False)) == 2
+    assert len(adapter.optional_probes(zone1_on, {}, zone1_latched=False)) == 3
     assert adapter.optional_probes(zone1_off, {}, zone1_latched=False) == ()
-    assert len(adapter.optional_probes(zone1_off, {}, zone1_latched=True)) == 2
+    assert len(adapter.optional_probes(zone1_off, {}, zone1_latched=True)) == 3
 
 
 def test_silent_level_command_needs_a_bool():
@@ -736,6 +743,27 @@ SOLIUS_413_0X10_BODY = bytes.fromhex(
     + "00" * 107
 )
 
+# Real Inventor MX290-10S (17100003) 248-byte 0x10 and 202-byte 0x0A bodies
+# from issue #131 (2026-12-08, serial bytes body[140:] zeroed, paired with
+# wired controller readout).
+INVENTOR_131_0X10_BODY = bytes.fromhex(
+    "10fe0438050900ef2103370601c2c40ef5f87f030000000500e0000a0a01"
+    + "00" * 20
+    + "01000000000000000000010000000000000000000000000001010001000000"
+    + "f8ddf409dd7ff77f00079401a4c506013825dcffff006f0c014f000000ff"
+    + "00ff2d000113050003299c000113050003299c008800f000026eec3028"
+    + "00" * 108
+)
+INVENTOR_131_0X0A_BODY = bytes.fromhex(
+    "0afe050a056300c10100c421fb01750173017b"
+    + "00" * 38
+    + "0c3634ffffff0016241a0b173634ffffff0016241a0b173634ffffff0016"
+    + "1c1a0b173634ffffff00161c1a0b173634ffffff0016161a0b173634ffff"
+    + "ff0016161a0b174533ffffffffffffffffffff4533ffffffffffffffffffff"
+    + "4533ffffffffffffffffffff4533ffffffffffffffffffff4533ffffffffff"
+    + "ffffffffff4533ffffffffffffffffffff0000000002ff"
+)
+
 
 def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
     from custom_components.iletcomfort.protocols import OverlayContext
@@ -747,91 +775,401 @@ def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
     assert len(SOLIUS_413_0X10_BODY) == 247
     validate_kjrh120l_unit_params(SOLIUS_413_0X10_BODY)
 
-    base = ITSSensors(t4_temp=4.0)
-    updated = apply_kjrh120l_unit_params(base, SOLIUS_413_0X10_BODY, retained=False)
+    base_status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
+    base_sensors = ITSSensors(t4_temp=4.0)
+    up_status, updated = apply_kjrh120l_unit_params(
+        base_status, base_sensors, SOLIUS_413_0X10_BODY, retained=False
+    )
     assert updated is not None
-    assert updated.twout_temp == 48.0
+    assert up_status.comp_frq == 41
+    assert up_status.comp_running is True
+    assert up_status.fan_speed_rpm == 530
+    assert up_status.comp_current == 7
+    assert up_status.pressure_h == 1920
+    assert up_status.pressure_l == 480
+    assert up_status.unit_capacity_kw == 5.27
+    assert updated.t3_temp == 0.0
     assert updated.t4_temp == 4.0
+    assert updated.tp_temp == 69.0
+    assert updated.twin_temp == 43.0
+    assert updated.twout_temp == 48.0
+    assert updated.odu_voltage == 227
+    assert updated.t1_temp == 48.0
+    assert updated.t2_temp == 41.0
+    assert updated.t2b_temp == 65.0
+    assert updated.buffer_tank_temp is None  # 0x7F sentinel (no buffer tank)
+    assert updated.suction_temp == 5.0
+    assert updated.dc_voltage == 370
+    assert updated.tf_temp == 28.0
+    assert updated.water_flow == 141
 
-    # Retained push rebuild in phone-app mode never republishes stale live 0x10
-    # telemetry (P2, #372), while HA-primary regular polling keeps the fresh poll.
-    retained = apply_kjrh120l_unit_params(base, SOLIUS_413_0X10_BODY, retained=True)
+    # t4_temp falls back to 0x10 body[14] only when 0x01 left t4_temp None.
+    _, fallback_sensors = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(), SOLIUS_413_0X10_BODY, retained=False
+    )
+    assert fallback_sensors is not None and fallback_sensors.t4_temp == 4.0
+    _, keep_t4 = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(t4_temp=12.0), SOLIUS_413_0X10_BODY, retained=False
+    )
+    assert keep_t4 is not None and keep_t4.t4_temp == 12.0
+
+    # Retained push rebuild in phone-app mode clears already-populated live 0x10
+    # telemetry (P2, #366, #372), while HA-primary regular polling keeps it.
+    ret_status, retained = apply_kjrh120l_unit_params(
+        up_status, updated, SOLIUS_413_0X10_BODY, retained=True
+    )
+    assert ret_status.comp_frq is None
+    assert ret_status.comp_running is None
+    assert ret_status.fan_speed_rpm is None
+    assert ret_status.comp_current is None
+    assert ret_status.pressure_h is None
+    assert ret_status.pressure_l is None
+    assert ret_status.unit_capacity_kw is None
     assert retained is not None
     assert retained.twout_temp is None
+    assert retained.twin_temp is None
+    assert retained.t3_temp is None
+    assert retained.tp_temp is None
+    assert retained.odu_voltage is None
+    assert retained.water_flow is None
+    assert retained.t4_temp == 4.0  # preserved from 0x01
 
     adapter = get_adapter(KJRH120L_SN8)
-    status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
-    _, phone_sensors = adapter.apply_overlays(
-        status,
-        base,
-        {0x10: SOLIUS_413_0X10_BODY},
+    phone_status, phone_sensors = adapter.apply_overlays(
+        up_status,
+        updated,
+        {0x10: SOLIUS_413_0X10_BODY, 0x0A: INVENTOR_131_0X0A_BODY},
         retained_subtypes=True,
         energy_notify=None,
         context=None,
     )
+    assert phone_status.comp_frq is None
+    assert phone_status.comp_run_minutes is None
+    assert phone_status.comp_total_run_hours == 373  # cumulative survives retained
     assert phone_sensors is not None and phone_sensors.twout_temp is None
-    _, regular_sensors = adapter.apply_overlays(
-        status,
-        base,
-        {0x10: SOLIUS_413_0X10_BODY},
+    reg_status, regular_sensors = adapter.apply_overlays(
+        base_status,
+        base_sensors,
+        {0x10: SOLIUS_413_0X10_BODY, 0x0A: INVENTOR_131_0X0A_BODY},
         retained_subtypes=True,
         energy_notify=None,
         context=OverlayContext(regular_polling=True),
     )
+    assert reg_status.comp_frq == 41
+    assert reg_status.comp_run_minutes == 8699
+    assert reg_status.comp_total_run_hours == 373
     assert regular_sensors is not None and regular_sensors.twout_temp == 48.0
+    assert adapter.climate_current_temperature(regular_sensors) == 48.0
+    assert adapter.climate_current_temperature(ITSSensors(twin_temp=43.0)) == 43.0
+    assert adapter.climate_current_temperature(None) is None
 
-    # None sensors, short body (< 18 bytes), and out-of-range temps stay safe.
-    assert apply_kjrh120l_unit_params(None, SOLIUS_413_0X10_BODY, retained=False) is None
+    # None sensors still updates status without crashing.
+    none_status, none_sensors = apply_kjrh120l_unit_params(
+        base_status, None, SOLIUS_413_0X10_BODY, retained=False
+    )
+    assert none_status.comp_frq == 41
+    assert none_sensors is None
+
+    # Short body, wrong start register, end < start, and bad payload length fail.
     with pytest.raises(ValueError, match="unit-parameters layout"):
         validate_kjrh120l_unit_params(SOLIUS_413_0X10_BODY[:17])
+    for idx, val in ((2, 0x99), (4, 0x03), (7, 0xEF)):
+        bad = bytearray(SOLIUS_413_0X10_BODY)
+        bad[idx] = val
+        with pytest.raises(ValueError, match="unit-parameters layout"):
+            validate_kjrh120l_unit_params(bytes(bad))
+        bad_st, bad_out = apply_kjrh120l_unit_params(
+            base_status, base_sensors, bytes(bad), retained=False
+        )
+        assert bad_st.comp_frq is None
+        assert bad_out is not None and bad_out.twout_temp is None
+
+    # Out-of-range temps, 0x7F/0xFF/0xFFFF sentinels, and 0 Hz compressor idle.
     for raw_oob in (0xAF, 0x29):  # -21 °C, 101 °C
         oob_body = bytearray(SOLIUS_413_0X10_BODY)
         oob_body[17] = raw_oob
-        oob_out = apply_kjrh120l_unit_params(base, bytes(oob_body), retained=False)
+        _, oob_out = apply_kjrh120l_unit_params(
+            base_status, base_sensors, bytes(oob_body), retained=False
+        )
         assert oob_out is not None and oob_out.twout_temp is None
 
-    # 0x7F sentinel decodes as unknown (None).
-    sentinel_body = bytearray(SOLIUS_413_0X10_BODY)
-    sentinel_body[17] = 0x7F
-    sentinel_out = apply_kjrh120l_unit_params(base, bytes(sentinel_body), retained=False)
-    assert sentinel_out is not None
-    assert sentinel_out.twout_temp is None
+    sent_body = bytearray(SOLIUS_413_0X10_BODY)
+    sent_body[8] = 0xFF
+    sent_body[10] = 0xFF
+    sent_body[17] = 0x7F
+    sent_body[23] = 0xFF
+    sent_body[24:26] = b"\xff\xff"
+    sent_body[90:94] = b"\xff\xff\xff\xff"
+    sent_body[98] = 0xFF
+    sent_body[102:104] = b"\xff\xff"
+    sent_body[105:107] = b"\xff\xff"
+    sent_st, sent_out = apply_kjrh120l_unit_params(
+        base_status, base_sensors, bytes(sent_body), retained=False
+    )
+    assert sent_st.comp_frq is None
+    assert sent_st.comp_running is None
+    assert sent_st.fan_speed_rpm is None
+    assert sent_st.comp_current is None
+    assert sent_st.pressure_h is None
+    assert sent_st.pressure_l is None
+    assert sent_st.unit_capacity_kw is None
+    assert sent_out is not None
+    assert sent_out.twout_temp is None
+    assert sent_out.odu_voltage is None
+    assert sent_out.dc_voltage is None
+    assert sent_out.water_flow is None
 
-    # Unexpected header is rejected so wrong offsets are never decoded.
-    bad_header = bytearray(SOLIUS_413_0X10_BODY)
-    bad_header[2] = 0x99
+    idle_body = bytearray(SOLIUS_413_0X10_BODY)
+    idle_body[8] = 0
+    idle_st, _ = apply_kjrh120l_unit_params(
+        base_status, base_sensors, bytes(idle_body), retained=False
+    )
+    assert idle_st.comp_frq == 0
+    assert idle_st.comp_running is False
+
+
+def test_kjrh120l_0x10_248byte_inventor_and_0x0a_hmi_params():
+    from custom_components.iletcomfort.protocols.kjrh120l import (
+        apply_kjrh120l_hmi_params,
+        apply_kjrh120l_unit_params,
+        validate_kjrh120l_hmi_params,
+        validate_kjrh120l_unit_params,
+    )
+
+    assert len(INVENTOR_131_0X10_BODY) == 248
+    assert len(INVENTOR_131_0X0A_BODY) == 202
+    validate_kjrh120l_unit_params(INVENTOR_131_0X10_BODY)
+    validate_kjrh120l_hmi_params(INVENTOR_131_0X0A_BODY)
+
+    base_status = decode_kjrh120l_status(KJRH120L_SNAPSHOT_A)
+    status, sensors = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(), INVENTOR_131_0X10_BODY, retained=False
+    )
+    assert sensors is not None
+    assert status.comp_frq == 33
+    assert status.comp_running is True
+    assert status.fan_speed_rpm == 550
+    assert status.comp_current == 5
+    assert status.pressure_h == 1940
+    assert status.pressure_l == 420
+    assert status.unit_capacity_kw == 3.35
+    assert sensors.t3_temp == -2.0
+    assert sensors.t4_temp == 0.0
+    assert sensors.tp_temp == 74.0
+    assert sensors.twin_temp == 49.0
+    assert sensors.twout_temp == 52.0
+    assert sensors.odu_voltage == 224
+    assert sensors.t1_temp == 52.0
+    assert sensors.t2_temp == 48.0
+    assert sensors.t2b_temp == 69.0
+    assert sensors.buffer_tank_temp == 51.0
+    assert sensors.suction_temp == 1.0
+    assert sensors.dc_voltage == 370
+    assert sensors.tf_temp == 24.0
+    assert sensors.water_flow == 111
+
+    # Trailer byte (0xFF) is never read as payload on shorter valid 0x10/0x0A frames.
+    def _framed_0x10(payload_len: int) -> bytes:
+        body = bytearray(8 + payload_len + 1)
+        body[:4] = bytes.fromhex("10fe0438")
+        body[4:6] = (0x0438 + payload_len).to_bytes(2, "big")
+        body[6:8] = payload_len.to_bytes(2, "big")
+        copy_n = min(payload_len, len(INVENTOR_131_0X10_BODY) - 9)
+        body[8 : 8 + copy_n] = INVENTOR_131_0X10_BODY[8 : 8 + copy_n]
+        body[-1] = 0xFF
+        return bytes(body)
+
+    # 18-byte 0x10 (payload_len=9, body[17]==0xFF trailer) must be rejected;
+    # 19-byte 0x10 (payload_len=10, body[17]=twout, body[18]=0xFF) is valid.
     with pytest.raises(ValueError, match="unit-parameters layout"):
-        validate_kjrh120l_unit_params(bytes(bad_header))
-    bad_out = apply_kjrh120l_unit_params(base, bytes(bad_header), retained=False)
-    assert bad_out is not None
-    assert bad_out.twout_temp is None
+        validate_kjrh120l_unit_params(_framed_0x10(9))
+    short_19 = _framed_0x10(10)
+    validate_kjrh120l_unit_params(short_19)
+    st_19, sens_19 = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(), short_19, retained=False
+    )
+    assert st_19.comp_frq == 33
+    assert st_19.comp_current is None
+    assert st_19.pressure_h is None
+    assert st_19.unit_capacity_kw is None
+    assert sens_19 is not None and sens_19.twout_temp == 52.0
+    assert sens_19.odu_voltage is None and sens_19.t1_temp is None
+
+    # 82-byte 0x10 (body[81]==0xFF trailer) must not decode 0xFF as t1_temp=59 C;
+    # 107-byte 0x10 (body[106]==0xFF trailer) must not fold 0xFF into capacity.
+    _, sens_82 = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(), _framed_0x10(73), retained=False
+    )
+    assert sens_82 is not None and sens_82.t1_temp is None
+    st_107, _ = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(), _framed_0x10(98), retained=False
+    )
+    assert st_107.unit_capacity_kw is None
+
+    def _framed_0x0a(payload_len: int) -> bytes:
+        body = bytearray(8 + payload_len + 1)
+        body[:4] = bytes.fromhex("0afe050a")
+        body[4:6] = (0x050A + payload_len).to_bytes(2, "big")
+        body[6:8] = payload_len.to_bytes(2, "big")
+        copy_n = min(payload_len, len(INVENTOR_131_0X0A_BODY) - 9)
+        body[8 : 8 + copy_n] = INVENTOR_131_0X0A_BODY[8 : 8 + copy_n]
+        body[-1] = 0xFF
+        return bytes(body)
+
+    # 17-byte 0x0A (body[16]==0xFF trailer) rejected; 18-byte 0x0A accepted.
+    with pytest.raises(ValueError, match="HMI-parameters layout"):
+        validate_kjrh120l_hmi_params(_framed_0x0a(8))
+    short_18_0a = _framed_0x0a(9)
+    validate_kjrh120l_hmi_params(short_18_0a)
+    hmi_18 = apply_kjrh120l_hmi_params(status, short_18_0a, live=True)
+    assert hmi_18.comp_run_minutes == 8699
+    assert hmi_18.comp_total_run_hours == 373
+    assert hmi_18.fan_total_run_hours == 371
+
+    # 0x0A HMI parameters: live populates run minutes + cumulative hours;
+    # retained rebuild from an already-populated snapshot clears run minutes (P2).
+    hmi_live = apply_kjrh120l_hmi_params(status, INVENTOR_131_0X0A_BODY, live=True)
+    assert hmi_live.comp_run_minutes == 8699
+    assert hmi_live.comp_total_run_hours == 373
+    assert hmi_live.fan_total_run_hours == 371
+
+    hmi_retained = apply_kjrh120l_hmi_params(hmi_live, INVENTOR_131_0X0A_BODY, live=False)
+    assert hmi_retained.comp_run_minutes is None
+    assert hmi_retained.comp_total_run_hours == 373
+    assert hmi_retained.fan_total_run_hours == 371
+
+    # 0 and 0xFFFF sentinels never overwrite TOTAL_INCREASING run hours;
+    # comp_run_minutes accepts 0 and clears 0xFFFF.
+    zero_hmi = bytearray(INVENTOR_131_0X0A_BODY)
+    zero_hmi[11:17] = b"\x00\x00\x00\x00\x00\x00"
+    z_out = apply_kjrh120l_hmi_params(hmi_live, bytes(zero_hmi), live=True)
+    assert z_out.comp_run_minutes == 0
+    assert z_out.comp_total_run_hours == 373
+    assert z_out.fan_total_run_hours == 371
+
+    ff_hmi = bytearray(INVENTOR_131_0X0A_BODY)
+    ff_hmi[11:17] = b"\xff\xff\xff\xff\xff\xff"
+    ff_out = apply_kjrh120l_hmi_params(hmi_live, bytes(ff_hmi), live=True)
+    assert ff_out.comp_run_minutes is None
+    assert ff_out.comp_total_run_hours == 373
+    assert ff_out.fan_total_run_hours == 371
+
+    # Invalid 0x0A headers/lengths are rejected cleanly.
+    with pytest.raises(ValueError, match="HMI-parameters layout"):
+        validate_kjrh120l_hmi_params(INVENTOR_131_0X0A_BODY[:16])
+    for idx, val in ((2, 0x99), (4, 0x04), (7, 0xC2)):
+        bad = bytearray(INVENTOR_131_0X0A_BODY)
+        bad[idx] = val
+        with pytest.raises(ValueError, match="HMI-parameters layout"):
+            validate_kjrh120l_hmi_params(bytes(bad))
+        assert apply_kjrh120l_hmi_params(status, bytes(bad), live=True) is status
 
 
 async def test_kjrh120l_0x10_populates_water_outlet_and_masks_serial(
     hass: HomeAssistant, mock_client
 ):
-    body_with_serial = bytearray(SOLIUS_413_0X10_BODY)
+    body_with_serial = bytearray(INVENTOR_131_0X10_BODY)
     body_with_serial[140:150] = b"SECRET1234"
     bind_optional_probes(
         mock_client,
-        {0x05: SILENT_REAL_BODY, 0x10: bytes(body_with_serial)},
+        {
+            0x05: SILENT_REAL_BODY,
+            0x10: bytes(body_with_serial),
+            0x0A: INVENTOR_131_0X0A_BODY,
+        },
     )
     entry = await _setup(hass, mock_client, KJRH120L_SNAPSHOT_A, latched=True)
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
     assert coordinator.data is not None
     assert coordinator.data.sensors is not None
-    assert coordinator.data.sensors.twout_temp == 48.0
+    assert coordinator.data.sensors.twout_temp == 52.0
+    assert coordinator.data.sensors.twin_temp == 49.0
+    assert coordinator.data.compressor_frequency == 33
+    assert coordinator.data.compressor_running is True
+    assert coordinator.data.compressor_run_hours == 373
+    assert coordinator.data.compressor_run_minutes == 8699
+    assert coordinator.data.fan_speed_rpm == 550
+    assert coordinator.data.compressor_current == 5
+    assert coordinator.data.buffer_tank_temp == 51.0
+    assert coordinator.data.suction_temp == 1.0
+    assert coordinator.data.dc_bus_voltage == 370
+    assert coordinator.data.water_flow_m3h == 1.11
+    assert coordinator.data.heat_pump_capacity_kw == 3.35
     # Serial tail body[140:] must be zeroed before storage/diagnostics.
     stored_0x10 = coordinator.data.raw_frames[0x10]
     assert b"SECRET1234" not in stored_0x10
     assert stored_0x10[140:] == bytes(len(stored_0x10) - 140)
     registry = er.async_get(hass)
-    outlet_entity_id = registry.async_get_entity_id(
-        "sensor", DOMAIN, "APPL1_water_outlet"
+    for key, expected_state in (
+        ("APPL1_water_outlet", "52.0"),
+        ("APPL1_water_inlet", "49.0"),
+        ("APPL1_condenser", "-2.0"),
+        ("APPL1_evaporator", "48.0"),
+        ("APPL1_plate_hx", "74.0"),
+        ("APPL1_refrigerant", "24.0"),
+        ("APPL1_compressor_freq", "33"),
+        ("APPL1_pressure_high", "1940"),
+        ("APPL1_pressure_low", "420"),
+        ("APPL1_odu_voltage", "224"),
+        ("APPL1_comp_run_hours", "373"),
+    ):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, key)
+        assert entity_id is not None, f"missing sensor {key}"
+        assert hass.states.get(entity_id).state == expected_state
+    comp_running_id = registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, "APPL1_compressor_running"
     )
-    assert outlet_entity_id is not None
-    assert hass.states.get(outlet_entity_id).state == "48.0"
+    assert comp_running_id is not None
+    assert hass.states.get(comp_running_id).state == "on"
+
+
+async def test_kjrh120l_0x0a_not_queried_when_0x10_rejected(
+    hass: HomeAssistant, mock_client
+):
+    from custom_components.iletcomfort.api import ApiError
+
+    bind_optional_probes(
+        mock_client,
+        {
+            0x05: SILENT_REAL_BODY,
+            0x10: ApiError("code=1214"),
+            0x0A: INVENTOR_131_0X0A_BODY,
+        },
+    )
+    entry = await _setup(hass, mock_client, KJRH120L_SNAPSHOT_A, latched=True)
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+
+    probed = [call.args[1].subtype for call in mock_client.async_query_optional_probe.call_args_list]
+    assert 0x10 in probed
+    assert 0x0A not in probed
+    assert coordinator.capabilities.probe("kjrh120l_unit_params").supported is False
+    assert coordinator.capabilities.probe("kjrh120l_hmi_params").supported is None
+
+
+async def test_kjrh120l_0x0a_rejection_keeps_0x10_telemetry(
+    hass: HomeAssistant, mock_client
+):
+    from custom_components.iletcomfort.api import ApiError
+
+    bind_optional_probes(
+        mock_client,
+        {
+            0x05: SILENT_REAL_BODY,
+            0x10: INVENTOR_131_0X10_BODY,
+            0x0A: ApiError("code=1214"),
+        },
+    )
+    entry = await _setup(hass, mock_client, KJRH120L_SNAPSHOT_A, latched=True)
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+
+    assert coordinator.capabilities.probe("kjrh120l_unit_params").supported is True
+    assert coordinator.capabilities.probe("kjrh120l_hmi_params").supported is False
+    assert coordinator.data is not None
+    assert coordinator.data.water_outlet_temp == 52.0
+    assert coordinator.data.compressor_frequency == 33
+    assert coordinator.data.compressor_run_hours is None
+    assert coordinator.data.compressor_run_minutes is None
 
 
 async def test_never_dual_unit_gets_no_new_entities(hass: HomeAssistant, mock_client):

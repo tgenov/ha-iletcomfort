@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from ...api import DialectStatus, ITSSensors, ITSStatus
+from ...api import DialectStatus, ITSSensors, ITSStatus, valid_u16_counter
 from ..codecs import decode_signed_i8, mask_tail_bytes
 
 KJRH120L_POWER_INDEX = 10
@@ -82,20 +82,90 @@ KJRH120L_OUTDOOR_TEMP_MAX = 58
 KJRH120L_TANK_TEMP_MIN = -20
 KJRH120L_TANK_TEMP_MAX = 100
 
-# Subtype 0x10 (unit telemetry, 247 B, 8-byte header ``10 fe 04 38 05 08 00 ee``):
-# Tw_out (water outlet temperature) sits at body[17] in Lua ``temp`` encoding
-# (verified against SOLIUS AEROBOX R290 #413 paired app screenshot: 0xF4 -> 48 °C).
-# Live power/energy fields live at body[102..137] and the three 32-byte ASCII
-# serial blocks (iduSNCode, oduSNCode, hmiSNCode) start at body[140]
-# (T_0000_C3_17100003_2024011601.lua idx 1187..1282, #413).
+# Subtype 0x10 (unit telemetry, 8-byte header ``10 fe 04 38 <end:u16> <len:u16>``):
+# Both captured dual KJRH-120L units anchor at start register 0x0438 (body[8]):
+#   - SOLIUS AEROBOX R290 (#413, 247 B): 10 fe 04 38 05 08 00 ee (Tw_out 48 °C)
+#   - Inventor MX290-10S (#131, 248 B): 10 fe 04 38 05 09 00 ef (full controller
+#     readout matching every offset decoded below).
+# Three 32-byte ASCII serial blocks (iduSNCode, oduSNCode, hmiSNCode) start at
+# body[140] (T_0000_C3_17100003_2024011601.lua idx 1187..1282, #413).
+# Fields lacking unambiguous paired confirmation (EXV body[26..27], dc_current,
+# cumulative energy body[114..121], instant power body[130..133]) stay unmapped (P4).
 KJRH120L_UNIT_PARAMS_SUBTYPE = 0x10
 KJRH120L_HEADER_MARKER = 0xFE
+KJRH120L_UNIT_PARAMS_START_INDEX = 0x0438
+KJRH120L_UNIT_PARAMS_PREFIX = bytes.fromhex("10fe0438")
 KJRH120L_UNIT_PARAMS_HEADER = bytes.fromhex("10fe0438050800ee")
+KJRH120L_COMP_FRQ_INDEX = 8
+KJRH120L_FAN_SPEED_INDEX = 10
+KJRH120L_T3_INDEX = 13
+KJRH120L_UNIT_T4_INDEX = 14
+KJRH120L_TP_INDEX = 15
+KJRH120L_TWIN_INDEX = 16
 KJRH120L_TWOUT_INDEX = 17
-KJRH120L_UNIT_PARAMS_MIN_LEN = KJRH120L_TWOUT_INDEX + 1
+KJRH120L_COMP_CURRENT_INDEX = 23
+KJRH120L_ODU_VOLTAGE_INDEX = 24
+KJRH120L_T1_INDEX = 81
+KJRH120L_T2_INDEX = 83
+KJRH120L_T2B_INDEX = 84
+KJRH120L_BUFFER_TANK_INDEX = 87
+KJRH120L_PRESSURE_H_INDEX = 90
+KJRH120L_PRESSURE_L_INDEX = 92
+KJRH120L_SUCTION_INDEX = 94
+KJRH120L_DC_VOLTAGE_INDEX = 98
+KJRH120L_TF_INDEX = 99
+KJRH120L_WATER_FLOW_INDEX = 102
+KJRH120L_UNIT_CAPACITY_INDEX = 105
+KJRH120L_UNIT_PARAMS_MIN_LEN = KJRH120L_TWOUT_INDEX + 2
 KJRH120L_UNIT_PARAMS_MASK_START = 140
 KJRH120L_WATER_TEMP_MIN = -20
 KJRH120L_WATER_TEMP_MAX = 100
+KJRH120L_COIL_TEMP_MIN = -40
+KJRH120L_COIL_TEMP_MAX = 80
+KJRH120L_DISCHARGE_TEMP_MIN = -30
+KJRH120L_DISCHARGE_TEMP_MAX = 125
+KJRH120L_PLATE_TEMP_MIN = -30
+KJRH120L_PLATE_TEMP_MAX = 120
+
+# Live 0x10 fields cleared on a retained rebuild so a stale poll reading is
+# never republished (P2, #366, #372).
+_KJRH120L_UNIT_LIVE_STATUS_FIELDS = (
+    "comp_frq",
+    "comp_running",
+    "fan_speed_rpm",
+    "comp_current",
+    "pressure_h",
+    "pressure_l",
+    "unit_capacity_kw",
+)
+_KJRH120L_UNIT_LIVE_SENSOR_FIELDS = (
+    "t3_temp",
+    "tp_temp",
+    "twin_temp",
+    "twout_temp",
+    "odu_voltage",
+    "t1_temp",
+    "t2_temp",
+    "t2b_temp",
+    "buffer_tank_temp",
+    "suction_temp",
+    "dc_voltage",
+    "tf_temp",
+    "water_flow",
+)
+
+# Subtype 0x0A (HMI parameters, 202 B, header ``0a fe 05 0a <end:u16> <len:u16>``):
+# Verified against Inventor MX290-10S (#131) wired controller readout:
+#   - body[11..12] (u16 BE): comp_run_minutes (8699 MIN)
+#   - body[13..14] (u16 BE): comp_total_run_hours (373 h)
+#   - body[15..16] (u16 BE): fan_total_run_hours (371 h)
+KJRH120L_HMI_PARAMS_SUBTYPE = 0x0A
+KJRH120L_HMI_PARAMS_START_INDEX = 0x050A
+KJRH120L_HMI_PARAMS_PREFIX = bytes.fromhex("0afe050a")
+KJRH120L_COMP_RUN_MINUTES_INDEX = 11
+KJRH120L_COMP_RUN_HOURS_INDEX = 13
+KJRH120L_FAN_RUN_HOURS_INDEX = 15
+KJRH120L_HMI_PARAMS_MIN_LEN = KJRH120L_FAN_RUN_HOURS_INDEX + 3
 
 _KJRH120L_MODES = {0: "Off", 1: "Heat", 2: "Cool", 3: "Auto", 4: "Water Pump"}
 
@@ -105,45 +175,215 @@ def mask_kjrh120l_unit_params_serial(body: bytes | bytearray) -> bytes:
     return mask_tail_bytes(body, KJRH120L_UNIT_PARAMS_MASK_START)
 
 
-def validate_kjrh120l_unit_params(body: bytes) -> None:
-    """Validate the KJRH-120L subtype 0x10 header and minimum length (#413).
-
-    Raises ``ValueError`` unless ``body`` starts with the captured 8-byte
-    header ``10 fe 04 38 05 08 00 ee`` and is long enough to hold ``body[17]``
-    (water outlet temperature). An unexpected 0x10 layout disables the probe
-    for the session rather than decoding wrong offsets.
-    """
-    if (
-        len(body) < KJRH120L_UNIT_PARAMS_MIN_LEN
-        or bytes(body[: len(KJRH120L_UNIT_PARAMS_HEADER)]) != KJRH120L_UNIT_PARAMS_HEADER
-    ):
+def _validate_kjrh120l_block_header(
+    body: bytes,
+    *,
+    prefix: bytes,
+    start_index: int,
+    min_len: int,
+    kind: str,
+) -> None:
+    """Validate a KJRH-120L ``<sub> fe <start:u16> <end:u16> <len:u16>`` header."""
+    if len(body) < min_len or bytes(body[:4]) != prefix:
         raise ValueError(
-            "The heat pump's subtype 0x10 reply does not match the KJRH-120L "
-            f"unit-parameters layout ({len(body)} body bytes)"
+            f"The heat pump's subtype 0x{prefix[0]:02x} reply does not match "
+            f"the KJRH-120L {kind} layout ({len(body)} body bytes)"
+        )
+    end_index = int.from_bytes(body[4:6], "big")
+    payload_len = int.from_bytes(body[6:8], "big")
+    if end_index < start_index or payload_len <= 0 or len(body) != 8 + payload_len + 1:
+        raise ValueError(
+            f"The heat pump's subtype 0x{prefix[0]:02x} reply does not match "
+            f"the KJRH-120L {kind} layout ({len(body)} body bytes)"
         )
 
 
-def apply_kjrh120l_unit_params(
-    sensors: ITSSensors | None, unit_body: bytes | None, *, retained: bool
-) -> ITSSensors | None:
-    """Overlay validated live telemetry from a KJRH-120L 0x10 reply onto ``sensors``.
+def validate_kjrh120l_unit_params(body: bytes) -> None:
+    """Validate the KJRH-120L subtype 0x10 header and framing (#413, #131).
 
-    ``retained`` (a push rebuild) never republishes live 0x10 telemetry so a
-    stale poll value is not shown as a fresh reading (P2, #372).
+    Accepts any ``10 fe 04 38 <end:u16> <len:u16>`` reply whose start register
+    is ``0x0438`` (anchoring ``body[8..]``) and whose declared payload length
+    matches ``len(body) == 8 + payload_len + 1`` (covering both the 247-byte
+    SOLIUS #413 and 248-byte Inventor #131 replies). An unexpected layout
+    disables the probe for the session rather than decoding wrong offsets.
     """
-    if sensors is None or unit_body is None or retained:
-        return sensors
+    _validate_kjrh120l_block_header(
+        body,
+        prefix=KJRH120L_UNIT_PARAMS_PREFIX,
+        start_index=KJRH120L_UNIT_PARAMS_START_INDEX,
+        min_len=KJRH120L_UNIT_PARAMS_MIN_LEN,
+        kind="unit-parameters",
+    )
+
+
+def validate_kjrh120l_hmi_params(body: bytes) -> None:
+    """Validate the KJRH-120L subtype 0x0A header and framing (#131)."""
+    _validate_kjrh120l_block_header(
+        body,
+        prefix=KJRH120L_HMI_PARAMS_PREFIX,
+        start_index=KJRH120L_HMI_PARAMS_START_INDEX,
+        min_len=KJRH120L_HMI_PARAMS_MIN_LEN,
+        kind="HMI-parameters",
+    )
+
+
+def _u16_be(body: bytes, index: int) -> int | None:
+    """Read a big-endian uint16 at ``body[index:index+2]``, treating 0xFFFF as None."""
+    if len(body) <= index + 1:
+        return None
+    val = (body[index] << 8) | body[index + 1]
+    return None if val == 0xFFFF else val
+
+
+def apply_kjrh120l_unit_params(
+    status: ITSStatus,
+    sensors: ITSSensors | None,
+    unit_body: bytes | None,
+    *,
+    retained: bool,
+) -> tuple[ITSStatus, ITSSensors | None]:
+    """Overlay hardware-verified KJRH-120L 0x10 telemetry onto status & sensors.
+
+    ``retained`` (a push rebuild) never republishes live 0x10 telemetry and
+    explicitly clears live 0x10 fields so a stale poll reading is never carried
+    forward from a cached snapshot (P2, #366, #372).
+    """
+    if unit_body is None:
+        return status, sensors
+    if retained:
+        cleared_status_fields: dict[str, Any] = dict.fromkeys(
+            _KJRH120L_UNIT_LIVE_STATUS_FIELDS
+        )
+        cleared_status = dataclasses.replace(status, **cleared_status_fields)
+        if sensors is None:
+            return cleared_status, None
+        cleared_sensor_fields: dict[str, Any] = dict.fromkeys(
+            _KJRH120L_UNIT_LIVE_SENSOR_FIELDS
+        )
+        return cleared_status, dataclasses.replace(sensors, **cleared_sensor_fields)
     body = bytes(unit_body)
     try:
         validate_kjrh120l_unit_params(body)
     except ValueError:
-        return sensors
-    twout = _decode_kjrh120l_temp(
-        body[KJRH120L_TWOUT_INDEX],
-        min_temp=KJRH120L_WATER_TEMP_MIN,
-        max_temp=KJRH120L_WATER_TEMP_MAX,
+        return status, sensors
+    # Exclude the 1-byte trailing terminator (0xFF, or 0x00 after body[140:]
+    # masking) so optional bounds checks on shorter valid frames never read it.
+    payload = body[:-1]
+
+    status_updates: dict[str, Any] = dict.fromkeys(_KJRH120L_UNIT_LIVE_STATUS_FIELDS)
+    raw_frq = payload[KJRH120L_COMP_FRQ_INDEX]
+    if raw_frq != 0xFF:
+        status_updates["comp_frq"] = raw_frq
+        status_updates["comp_running"] = raw_frq > 0
+    raw_fan = payload[KJRH120L_FAN_SPEED_INDEX]
+    if raw_fan != 0xFF:
+        status_updates["fan_speed_rpm"] = raw_fan * 10
+    if len(payload) > KJRH120L_COMP_CURRENT_INDEX:
+        raw_cur = payload[KJRH120L_COMP_CURRENT_INDEX]
+        if raw_cur != 0xFF:
+            status_updates["comp_current"] = raw_cur
+    status_updates["pressure_h"] = _u16_be(payload, KJRH120L_PRESSURE_H_INDEX)
+    status_updates["pressure_l"] = _u16_be(payload, KJRH120L_PRESSURE_L_INDEX)
+    capacity = _u16_be(payload, KJRH120L_UNIT_CAPACITY_INDEX)
+    if capacity is not None:
+        status_updates["unit_capacity_kw"] = capacity / 100
+    status = dataclasses.replace(status, **status_updates)
+
+    if sensors is None:
+        return status, None
+
+    sensor_updates: dict[str, Any] = dict.fromkeys(_KJRH120L_UNIT_LIVE_SENSOR_FIELDS)
+    sensor_updates.update(
+        {
+            "t3_temp": _decode_kjrh120l_temp(
+                payload[KJRH120L_T3_INDEX],
+                min_temp=KJRH120L_COIL_TEMP_MIN,
+                max_temp=KJRH120L_COIL_TEMP_MAX,
+            ),
+            "tp_temp": _decode_kjrh120l_temp(
+                payload[KJRH120L_TP_INDEX],
+                min_temp=KJRH120L_DISCHARGE_TEMP_MIN,
+                max_temp=KJRH120L_DISCHARGE_TEMP_MAX,
+            ),
+            "twin_temp": _decode_kjrh120l_temp(
+                payload[KJRH120L_TWIN_INDEX],
+                min_temp=KJRH120L_WATER_TEMP_MIN,
+                max_temp=KJRH120L_WATER_TEMP_MAX,
+            ),
+            "twout_temp": _decode_kjrh120l_temp(
+                payload[KJRH120L_TWOUT_INDEX],
+                min_temp=KJRH120L_WATER_TEMP_MIN,
+                max_temp=KJRH120L_WATER_TEMP_MAX,
+            ),
+        }
     )
-    return dataclasses.replace(sensors, twout_temp=twout)
+    if sensors.t4_temp is None:
+        t4 = _decode_kjrh120l_temp(
+            payload[KJRH120L_UNIT_T4_INDEX],
+            min_temp=KJRH120L_OUTDOOR_TEMP_MIN,
+            max_temp=KJRH120L_OUTDOOR_TEMP_MAX,
+        )
+        if t4 is not None:
+            sensor_updates["t4_temp"] = t4
+    sensor_updates["odu_voltage"] = _u16_be(payload, KJRH120L_ODU_VOLTAGE_INDEX)
+    for field_name, idx, lo, hi in (
+        ("t1_temp", KJRH120L_T1_INDEX, KJRH120L_WATER_TEMP_MIN, KJRH120L_WATER_TEMP_MAX),
+        ("t2_temp", KJRH120L_T2_INDEX, KJRH120L_PLATE_TEMP_MIN, KJRH120L_PLATE_TEMP_MAX),
+        ("t2b_temp", KJRH120L_T2B_INDEX, KJRH120L_PLATE_TEMP_MIN, KJRH120L_PLATE_TEMP_MAX),
+        (
+            "buffer_tank_temp",
+            KJRH120L_BUFFER_TANK_INDEX,
+            KJRH120L_WATER_TEMP_MIN,
+            KJRH120L_WATER_TEMP_MAX,
+        ),
+        ("suction_temp", KJRH120L_SUCTION_INDEX, KJRH120L_COIL_TEMP_MIN, KJRH120L_COIL_TEMP_MAX),
+        ("tf_temp", KJRH120L_TF_INDEX, KJRH120L_PLATE_TEMP_MIN, KJRH120L_PLATE_TEMP_MAX),
+    ):
+        if len(payload) > idx:
+            sensor_updates[field_name] = _decode_kjrh120l_temp(
+                payload[idx], min_temp=lo, max_temp=hi
+            )
+    if len(payload) > KJRH120L_DC_VOLTAGE_INDEX:
+        raw_dc_v = payload[KJRH120L_DC_VOLTAGE_INDEX]
+        if raw_dc_v != 0xFF:
+            sensor_updates["dc_voltage"] = raw_dc_v * 10
+    sensor_updates["water_flow"] = _u16_be(payload, KJRH120L_WATER_FLOW_INDEX)
+
+    return status, dataclasses.replace(sensors, **sensor_updates)
+
+
+def apply_kjrh120l_hmi_params(
+    status: ITSStatus,
+    hmi_body: bytes | None,
+    *,
+    live: bool,
+) -> ITSStatus:
+    """Overlay hardware-verified KJRH-120L 0x0A compressor & fan run times (#131).
+
+    ``live`` False (a retained push rebuild) keeps cumulative lifetime counters
+    and clears the live compressor run-minutes timer (P2).
+    """
+    if hmi_body is None:
+        return status
+    body = bytes(hmi_body)
+    try:
+        validate_kjrh120l_hmi_params(body)
+    except ValueError:
+        return status
+    updates: dict[str, Any] = {}
+    comp_run_minutes = _u16_be(body, KJRH120L_COMP_RUN_MINUTES_INDEX)
+    updates["comp_run_minutes"] = comp_run_minutes if live else None
+    comp_hours = (body[KJRH120L_COMP_RUN_HOURS_INDEX] << 8) | body[
+        KJRH120L_COMP_RUN_HOURS_INDEX + 1
+    ]
+    if valid_u16_counter(comp_hours):
+        updates["comp_total_run_hours"] = comp_hours
+    fan_hours = (body[KJRH120L_FAN_RUN_HOURS_INDEX] << 8) | body[
+        KJRH120L_FAN_RUN_HOURS_INDEX + 1
+    ]
+    if valid_u16_counter(fan_hours):
+        updates["fan_total_run_hours"] = fan_hours
+    return dataclasses.replace(status, **updates)
 
 
 def _decode_kjrh120l_temp(
