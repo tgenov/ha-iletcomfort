@@ -41,6 +41,7 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
         "0x07_eco": {"supported": None, "error": None},
         "0x05_kjrh120l_silent": {"supported": True, "error": None},
         "0x10_kjrh120l_unit_params": {"supported": None, "error": None},
+        "0x0a_kjrh120l_hmi_params": {"supported": None, "error": None},
     }
 
     caps.reset_probes()
@@ -51,6 +52,7 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
         "0x07_eco": {"supported": None, "error": None},
         "0x05_kjrh120l_silent": {"supported": None, "error": None},
         "0x10_kjrh120l_unit_params": {"supported": None, "error": None},
+        "0x0a_kjrh120l_hmi_params": {"supported": None, "error": None},
     }
 
 
@@ -67,6 +69,7 @@ def test_probe_diagnostics_keys_and_order_are_a_contract() -> None:
         "0x07_eco",
         "0x05_kjrh120l_silent",
         "0x10_kjrh120l_unit_params",
+        "0x0a_kjrh120l_hmi_params",
     ]
 
 

@@ -26,6 +26,8 @@ from .control import (
 from .decode import (
     KJRH120L_DHW_TEMP_MAX,
     KJRH120L_DHW_TEMP_MIN,
+    KJRH120L_HMI_PARAMS_MIN_LEN,
+    KJRH120L_HMI_PARAMS_SUBTYPE,
     KJRH120L_RUN_MODE_AUTO,
     KJRH120L_RUN_MODE_COOL,
     KJRH120L_RUN_MODE_HEAT,
@@ -33,6 +35,7 @@ from .decode import (
     KJRH120L_SILENT_SUBTYPE,
     KJRH120L_UNIT_PARAMS_MIN_LEN,
     KJRH120L_UNIT_PARAMS_SUBTYPE,
+    apply_kjrh120l_hmi_params,
     apply_kjrh120l_silent,
     apply_kjrh120l_unit_params,
     decode_kjrh120l_status,
@@ -40,6 +43,7 @@ from .decode import (
     kjrh120l_silent_block,
     kjrh120l_status,
     mask_kjrh120l_unit_params_serial,
+    validate_kjrh120l_hmi_params,
     validate_kjrh120l_unit_params,
 )
 
@@ -71,9 +75,21 @@ _KJRH120L_UNIT_PARAMS_PROBE = OptionalProbe(
     capability="kjrh120l_unit_params",
     diagnostics_key="0x10_kjrh120l_unit_params",
 )
+_KJRH120L_HMI_PARAMS_PROBE = OptionalProbe(
+    subtype=KJRH120L_HMI_PARAMS_SUBTYPE,
+    label="KJRH-120L HMI parameters",
+    min_len=KJRH120L_HMI_PARAMS_MIN_LEN,
+    requires=KJRH120L_UNIT_PARAMS_SUBTYPE,
+    command=build_kjrh120l_query(KJRH120L_HMI_PARAMS_SUBTYPE),
+    validate=validate_kjrh120l_hmi_params,
+    query_label="KJRH-120L hmi_params (0x0A)",
+    capability="kjrh120l_hmi_params",
+    diagnostics_key="0x0a_kjrh120l_hmi_params",
+)
 KJRH120L_PROBE_CATALOGUE: tuple[OptionalProbe, ...] = (
     _KJRH120L_SILENT_PROBE,
     _KJRH120L_UNIT_PARAMS_PROBE,
+    _KJRH120L_HMI_PARAMS_PROBE,
 )
 
 
@@ -125,6 +141,7 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
         if kjrh120l_status(status).silent is not None:
             probes.append(_KJRH120L_SILENT_PROBE)
         probes.append(_KJRH120L_UNIT_PARAMS_PROBE)
+        probes.append(_KJRH120L_HMI_PARAMS_PROBE)
         return tuple(probes)
 
     def apply_overlays(
@@ -142,11 +159,19 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
             raw_frames.get(KJRH120L_SILENT_SUBTYPE),
             retained=retained_subtypes,
         )
-        sensors = apply_kjrh120l_unit_params(
+        is_live = not retained_subtypes or (
+            context is not None and context.regular_polling
+        )
+        status, sensors = apply_kjrh120l_unit_params(
+            status,
             sensors,
             raw_frames.get(KJRH120L_UNIT_PARAMS_SUBTYPE),
-            retained=retained_subtypes
-            and not (context is not None and context.regular_polling),
+            retained=not is_live,
+        )
+        status = apply_kjrh120l_hmi_params(
+            status,
+            raw_frames.get(KJRH120L_HMI_PARAMS_SUBTYPE),
+            live=is_live,
         )
         return status, sensors
 
@@ -160,6 +185,15 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
         if not body:
             return "kjrh120l_unclassified"
         return "kjrh120l_dual" if kjrh120l_has_zone1(body) else "kjrh120l_pure_dhw"
+
+    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
+        if sensors is None:
+            return None
+        # Prefer leaving-water outlet temperature (matching ATW 0x10 and
+        # KJRH-120L2), falling back to water inlet when outlet is absent.
+        if sensors.twout_temp is not None:
+            return sensors.twout_temp
+        return sensors.twin_temp
 
     def climate_temp_bounds(
         self, status: ITSStatus | None, set_mode: int | None
