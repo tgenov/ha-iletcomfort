@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
-from .api import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
+from .api import ITSSensors, ITSStatus
 from .const import (
     DEFAULT_OPERATION_MODE,
     MQTT_STATUS_STALE_AFTER,
@@ -521,7 +521,7 @@ class AcquisitionHealthStateMachine:
             self._status_source = "poll"
         # Track last on-state for power restore.
         if status.mode != 0:
-            set_mode = QUERY_TO_SET_MODE.get(status.mode)
+            set_mode = adapter.restore_set_mode(status)
             if set_mode is not None:
                 temp = (
                     int(status.t5s_def)

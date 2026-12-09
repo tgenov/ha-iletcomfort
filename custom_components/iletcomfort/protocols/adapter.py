@@ -93,6 +93,13 @@ class BaseProtocolAdapter:
 
         return default_climate_temp_bounds(set_mode)
 
+    def restore_set_mode(self, status: ITSStatus) -> int | None:
+        if status.mode == 0:
+            return None
+        from ..api import QUERY_TO_SET_MODE
+
+        return QUERY_TO_SET_MODE.get(status.mode)
+
     def has_dual_zone_dhw(
         self, status: ITSStatus | None, zone1_latched: bool
     ) -> bool:
