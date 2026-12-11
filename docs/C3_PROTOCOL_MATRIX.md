@@ -20,7 +20,7 @@ Legend:
 | `0x07` | ECO mode + schedule | **Hardware-Verified (Rotenso & Airwell #139)** | Verified on Rotenso Aquami (`07 00 08 00 13 00` → 6-byte SET `07 <on> 08 00 13 00 00`) for opt-in C3Basic ECO control (`build_feature_set`), and Airwell `#139` C8 verified 7B ECO (`bit 0` ON/OFF, `bit 1` Timer enabled; schedules in `[2..6]`). Probed & decoded on `C3Basic` ATW units alongside `0x05`. |
 | `0x09` | Disinfect query | **Dollin-Divergent / Rejected** | Returned `code=1214` on NØRDIS (#120). |
 | `0x0A` | HMI parameters | **Hardware-Verified (`body[4..5]`)** | `body[4..5]` (`comp_total_run_hours`, uint16 BE) verified on NØRDIS #120 (`0x1c8f` = `7311 Hrs`). `body[2..3]` (`comp_run_minutes`, uint16 BE, controller "COMP. RUN TIME" in minutes) verified on Kanion #341 (`3620` / `3694 MIN`, two paired captures, #366). Polled only after `0x10` succeeds (`v0.23.0`). |
-| `0x10` | Unit parameters | **Hardware-Verified (Selective)** | Live telemetry verified on NØRDIS (#120) and Airwell Wellea Split (#139); rejected (`code=1214`) on Rotenso (#143) & M-Thermal (#142 `@blahavl`). Gated on ATW `0x02` placeholder + single-probe `ApiError` session disable (`capabilities.py`). |
+| `0x10` | Unit parameters | **Hardware-Verified (Selective)** | Live telemetry verified on NØRDIS (#120) and Airwell Wellea Split (#139); rejected (`code=1214`) on Rotenso (#143) & M-Thermal (#142 `@blahavl`). Gated on ATW `0x02` placeholder + single-probe `ApiError` session disable (`probe_runner.py`). |
 
 ---
 

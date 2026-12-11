@@ -18,7 +18,6 @@ PROTOCOLS_DIR = PACKAGE_ROOT / "protocols"
 
 PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "c3_frame.py",
-    PACKAGE_ROOT / "capabilities.py",
     PACKAGE_ROOT / "commands.py",
     PACKAGE_ROOT / "const.py",
     PACKAGE_ROOT / "counter_source.py",

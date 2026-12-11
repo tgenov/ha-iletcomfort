@@ -200,8 +200,8 @@ async def test_coordinator_probes_silent_and_eco_and_wires_entities_and_diagnost
         data = await coord._poll()
     coord.async_set_updated_data(data)
 
-    assert coord.capabilities.probe("atw_silent").supported is True
-    assert coord.capabilities.probe("atw_eco").supported is True
+    assert coord.probe_runner.probe("atw_silent").supported is True
+    assert coord.probe_runner.probe("atw_eco").supported is True
     assert atw_features(data.status).silent_level == 2
     assert atw_features(data.status).eco_mode is True
 

@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from custom_components.iletcomfort.api import ApiError, AuthError, ITSStatus
-from custom_components.iletcomfort.capabilities import DeviceCapabilities
 from custom_components.iletcomfort.probe_runner import OptionalProbeRunner, ProbeRound
 from custom_components.iletcomfort.protocols import ProbeOutcome, get_adapter
 from custom_components.iletcomfort.protocols.atw import mask_atw_unit_params_serial
@@ -47,9 +46,8 @@ class _Client:
         return reply  # type: ignore[no-any-return]
 
 
-def _runner() -> tuple[OptionalProbeRunner, DeviceCapabilities]:
-    capabilities = DeviceCapabilities()
-    return OptionalProbeRunner(capabilities), capabilities
+def _runner() -> OptionalProbeRunner:
+    return OptionalProbeRunner()
 
 
 def _status() -> ITSStatus:
@@ -89,7 +87,7 @@ async def _run(
 
 
 async def test_a_confirmed_probe_is_stored_masked_and_reported() -> None:
-    runner, capabilities = _runner()
+    runner = _runner()
     client = _ok_client()
     round_ = await _run(runner, client, template=True)
 
@@ -100,12 +98,12 @@ async def test_a_confirmed_probe_is_stored_masked_and_reported() -> None:
     assert round_.outcomes[0x10] == ProbeOutcome(supported=True, requested=True)
     # An empty 0x05/0x07 reply before any valid one disables the probe.
     assert round_.outcomes[0x05] == ProbeOutcome(supported=False, requested=True)
-    assert capabilities.probe("atw_unit_params").supported is True
+    assert runner.probe("atw_unit_params").supported is True
     assert set(round_.outcomes) == {0x10, 0x0A, 0x05, 0x07}
 
 
 async def test_a_confirmed_probe_not_asked_is_reused_in_ha_primary_mode_only() -> None:
-    runner, _ = _runner()
+    runner = _runner()
     client = _ok_client()
     await _run(runner, client, template=True)
     client.calls.clear()
@@ -122,31 +120,31 @@ async def test_a_confirmed_probe_not_asked_is_reused_in_ha_primary_mode_only() -
 
 
 async def test_a_first_api_error_disables_and_a_later_one_falls_back() -> None:
-    runner, capabilities = _runner()
+    runner = _runner()
     rejected = _ok_client()
     rejected.replies["atw_unit_params"] = ApiError("code=1214")
     round_ = await _run(runner, rejected, template=True)
-    assert capabilities.probe("atw_unit_params").supported is False
+    assert runner.probe("atw_unit_params").supported is False
     assert 0x10 not in round_.raw_frames
     assert "atw_hmi_params" not in rejected.calls  # requires 0x10
 
-    runner, capabilities = _runner()
+    runner = _runner()
     client = _ok_client()
     first = await _run(runner, client, template=True)
     client.replies["atw_unit_params"] = ApiError("blip")
     second = await _run(runner, client, template=True)
-    assert capabilities.probe("atw_unit_params").supported is True
+    assert runner.probe("atw_unit_params").supported is True
     assert second.raw_frames[0x10] == first.raw_frames[0x10]
     assert second.reused == frozenset()
 
 
 async def test_auth_errors_propagate_and_reset_forgets_everything() -> None:
-    runner, capabilities = _runner()
+    runner = _runner()
     client = _ok_client()
     await _run(runner, client, template=True)
     runner.reset()
     assert runner.last_frames == {}
-    assert capabilities.probe("atw_unit_params").supported is None
+    assert runner.probe("atw_unit_params").supported is None
 
     client.replies["atw_unit_params"] = AuthError("token")
     with pytest.raises(AuthError):
@@ -154,7 +152,7 @@ async def test_auth_errors_propagate_and_reset_forgets_everything() -> None:
 
 
 async def test_a_dialect_without_probes_gives_an_empty_round() -> None:
-    runner, _ = _runner()
+    runner = _runner()
     client = _ok_client()
     round_ = await runner.async_run(
         get_adapter(None),

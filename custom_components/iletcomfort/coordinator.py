@@ -35,7 +35,6 @@ from .api import (
     ITSStatus,
     mask_identifier,
 )
-from .capabilities import DeviceCapabilities
 from .cloud import async_call_with_stale_retry
 from .commands import HeatPumpCommand
 from .const import (
@@ -226,10 +225,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
         # In-memory redacted diagnostic probe captures (#377); cleared on reload.
         self.probe_captures: dict[str, Any] = {}
-        # Centralized runtime probe / capability state (#171), and the runner
-        # of the dialect's optional subtype probes (#348).
-        self.capabilities = DeviceCapabilities()
-        self.probe_runner = OptionalProbeRunner(self.capabilities)
+        # Session probe state and runner for the dialect's optional subtype
+        # probes (#171, #348).
+        self.probe_runner = OptionalProbeRunner()
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
         # Optional cloud ``getEnergyLatest`` live power polling (#412).

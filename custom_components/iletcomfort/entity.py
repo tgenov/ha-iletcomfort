@@ -23,23 +23,25 @@ SupportSelector = Callable[[EntityCapabilities], EntitySupport]
 class CapabilityGatedEntity(CoordinatorEntity[ILetComfortCoordinator]):
     """Coordinator entity that is available only while its capability is (#192, #315).
 
-    The entity description may set ``support_fn`` (a ``SupportSelector``).
-    Then the entity is available when the coordinator is and the selected
+    The entity description may set ``support_fn`` (a ``SupportSelector``), or
+    a subclass without a description may override ``_entity_support``. Then
+    the entity is available when the coordinator is and the selected
     ``EntitySupport`` of ``coordinator.entity_capabilities`` is available
     (for example the push-only entities during an HA-primary MQTT outage).
-    Without ``support_fn`` the coordinator alone decides. Put this class
-    before the platform entity class in the bases.
+    Without either, the coordinator alone decides. Put this class before the
+    platform entity class in the bases.
     """
 
-    @property
-    def available(self) -> bool:
+    def _entity_support(self, caps: EntityCapabilities) -> EntitySupport | None:
         support_fn: SupportSelector | None = getattr(
             self.entity_description, "support_fn", None
         )
-        return super().available and (
-            support_fn is None
-            or support_fn(self.coordinator.entity_capabilities).available
-        )
+        return support_fn(caps) if support_fn is not None else None
+
+    @property
+    def available(self) -> bool:
+        support = self._entity_support(self.coordinator.entity_capabilities)
+        return super().available and (support is None or support.available)
 
 
 def target_command[CommandT](factory: Callable[[float], CommandT], value: float) -> CommandT:
@@ -129,23 +131,6 @@ def async_add_supported(
         is_capable=lambda: support(coordinator.entity_capabilities).exists,
         can_become_capable=lambda: support(coordinator.entity_capabilities).possible,
         build=build,
-    )
-
-
-@callback
-def async_add_kjrh120l_zone1_entities(
-    coordinator: ILetComfortCoordinator,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
-    build: Callable[[], Iterable[Entity]],
-) -> None:
-    """Add a platform's KJRH-120L Zone 1 entities once the unit is capable."""
-    async_add_supported(
-        coordinator,
-        entry,
-        async_add_entities,
-        lambda caps: caps.kjrh120l_zone1,
-        build,
     )
 
 

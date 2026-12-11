@@ -21,11 +21,12 @@ from .commands import SetDhwTargetCommand, SetZoneTargetCommand
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
 from .entity import (
-    async_add_kjrh120l_zone1_entities,
+    CapabilityGatedEntity,
+    async_add_supported,
     build_device_info,
     target_command,
 )
-from .protocols import get_adapter
+from .protocols import EntityCapabilities, EntitySupport
 
 PARALLEL_UPDATES = 1
 
@@ -37,15 +38,16 @@ async def async_setup_entry(
 ) -> None:
     """Create DHW and Zone 1 controls for the latched dual KJRH-120L variant.
 
-    Both entities follow the latched Zone 1 capability (see
-    ``async_add_kjrh120l_zone1_entities``) so they stay available across Zone 1
-    off states and restarts while leaving pure-DHW #5 units untouched.
+    Both entities follow the latched Zone 1 capability so they stay available
+    across Zone 1 off states and restarts while leaving pure-DHW #5 units
+    untouched.
     """
     coordinator: ILetComfortCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_kjrh120l_zone1_entities(
+    async_add_supported(
         coordinator,
         entry,
         async_add_entities,
+        lambda caps: caps.kjrh120l_zone1,
         lambda: [
             ILetComfortKjrh120lDhwSetpoint(coordinator),
             ILetComfortKjrh120lZone1Setpoint(coordinator),
@@ -78,7 +80,7 @@ class ILetComfortKjrh120lDhwSetpoint(
         state = self.coordinator.data
         if state is not None and state.dhw_target_range is not None:
             return state.dhw_target_range
-        return get_adapter(self.coordinator.sn8).dhw_default_target_range
+        return self.coordinator.entity_capabilities.dhw_default_target_range
 
     @property
     def native_min_value(self) -> float:
@@ -101,9 +103,7 @@ class ILetComfortKjrh120lDhwSetpoint(
         )
 
 
-class ILetComfortKjrh120lZone1Setpoint(
-    CoordinatorEntity[ILetComfortCoordinator], NumberEntity
-):
+class ILetComfortKjrh120lZone1Setpoint(CapabilityGatedEntity, NumberEntity):
     """Zone 1 target for the KJRH-120L, written with field 0x04.
 
     Value is status body[12]. Min and max are the range the device reports
@@ -129,6 +129,9 @@ class ILetComfortKjrh120lZone1Setpoint(
         self._attr_unique_id = f"{coordinator.appliance_code}_kjrh120l_zone1_setpoint"
         self._attr_device_info = build_device_info(coordinator)
 
+    def _entity_support(self, caps: EntityCapabilities) -> EntitySupport | None:
+        return caps.kjrh120l_zone1_target
+
     @property
     def _range(self) -> tuple[int, int] | None:
         state = self.coordinator.data
@@ -138,7 +141,6 @@ class ILetComfortKjrh120lZone1Setpoint(
     def available(self) -> bool:
         return (
             super().available
-            and self.coordinator.entity_capabilities.kjrh120l_zone1_target.available
             and self._range is not None
             and self.native_value is not None
         )

@@ -253,8 +253,8 @@ async def test_diagnostics_preserves_raw_frames_and_probe_state_for_atw(
     json.dumps(result)
 
     # Verify probe error is surfaced when 0x10 is rejected with code=1214.
-    coord.capabilities.probe("atw_unit_params").supported = None
-    coord.capabilities.probe("atw_hmi_params").supported = None
+    coord.probe_runner.probe("atw_unit_params").supported = None
+    coord.probe_runner.probe("atw_hmi_params").supported = None
     bind_optional_probes(
         client,
         {0x10: ApiError("Send command failed: code=1214"), 0x0A: NORDIS_HMI_PARAMS_0X0A},

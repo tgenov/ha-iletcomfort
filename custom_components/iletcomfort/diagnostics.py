@@ -185,7 +185,7 @@ async def async_get_config_entry_diagnostics(
                 adapter.sensors_placeholder(raw_0x02) if raw_0x02 else None
             ),
             "kjrh120l_zone1_capable": coordinator.kjrh120l_zone1_capable,
-            "probes": coordinator.capabilities.probes_as_dict(),
+            "probes": coordinator.probe_runner.probes_as_dict(),
             "raw_frames": {
                 f"0x{subtype:02x}": format_hex(body)
                 for subtype, body in sorted(raw_frames.items())

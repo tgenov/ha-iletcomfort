@@ -64,13 +64,14 @@ from custom_components.iletcomfort.sensor import (
     ILetComfortSensor,
 )
 from custom_components.iletcomfort.switch import (
-    ILetComfortBoostSwitch,
-    ILetComfortKjrh120lDhwPowerSwitch,
-    ILetComfortKjrh120lFastDhwSwitch,
-    ILetComfortKjrh120lSilentSwitch,
-    ILetComfortKjrh120lTbhSwitch,
-    ILetComfortKjrh120lZone1CurveSwitch,
-    ILetComfortKjrh120lZone1PowerSwitch,
+    BOOST_SWITCH_DESCRIPTION,
+    KJRH120L_DHW_POWER_SWITCH_DESCRIPTION,
+    KJRH120L_FAST_DHW_SWITCH_DESCRIPTION,
+    KJRH120L_SILENT_SWITCH_DESCRIPTION,
+    KJRH120L_TBH_SWITCH_DESCRIPTION,
+    KJRH120L_ZONE1_CURVE_SWITCH_DESCRIPTION,
+    KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION,
+    ILetComfortSwitch,
 )
 from custom_components.iletcomfort.water_heater import ILetComfortDhw
 
@@ -348,7 +349,7 @@ def test_platform_unique_id_stability_contract() -> None:
 
     assert ILetComfortClimate(coord).unique_id == "APPL123_climate"
     assert ILetComfortDhw(coord).unique_id == "APPL123_dhw"
-    assert ILetComfortBoostSwitch(coord).unique_id == "APPL123_boost"
+    assert ILetComfortSwitch(coord, BOOST_SWITCH_DESCRIPTION).unique_id == "APPL123_boost"
     assert ILetComfortMuteSelect(coord).unique_id == "APPL123_mute"
     assert (
         ILetComfortKjrh120lDhwSetpoint(coord).unique_id
@@ -363,24 +364,30 @@ def test_platform_unique_id_stability_contract() -> None:
     ] == ["APPL123_kjrh120l_zone1_target"]
     assert ILetComfortKjrh120lModeSelect(coord).unique_id == "APPL123_kjrh120l_mode"
     assert (
-        ILetComfortKjrh120lZone1PowerSwitch(coord).unique_id
+        ILetComfortSwitch(coord, KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION).unique_id
         == "APPL123_kjrh120l_zone1_power"
     )
     assert (
-        ILetComfortKjrh120lDhwPowerSwitch(coord).unique_id
+        ILetComfortSwitch(coord, KJRH120L_DHW_POWER_SWITCH_DESCRIPTION).unique_id
         == "APPL123_kjrh120l_dhw_power"
     )
     # KJRH-120L controls from the 2026-12-01 capture (#69).
     assert (
-        ILetComfortKjrh120lZone1CurveSwitch(coord).unique_id
+        ILetComfortSwitch(coord, KJRH120L_ZONE1_CURVE_SWITCH_DESCRIPTION).unique_id
         == "APPL123_kjrh120l_zone1_curve"
     )
     assert (
-        ILetComfortKjrh120lFastDhwSwitch(coord).unique_id
+        ILetComfortSwitch(coord, KJRH120L_FAST_DHW_SWITCH_DESCRIPTION).unique_id
         == "APPL123_kjrh120l_fast_dhw"
     )
-    assert ILetComfortKjrh120lTbhSwitch(coord).unique_id == "APPL123_kjrh120l_tbh"
-    assert ILetComfortKjrh120lSilentSwitch(coord).unique_id == "APPL123_kjrh120l_silent"
+    assert (
+        ILetComfortSwitch(coord, KJRH120L_TBH_SWITCH_DESCRIPTION).unique_id
+        == "APPL123_kjrh120l_tbh"
+    )
+    assert (
+        ILetComfortSwitch(coord, KJRH120L_SILENT_SWITCH_DESCRIPTION).unique_id
+        == "APPL123_kjrh120l_silent"
+    )
     assert (
         ILetComfortKjrh120lSilentLevelSelect(coord).unique_id
         == "APPL123_kjrh120l_silent_level"

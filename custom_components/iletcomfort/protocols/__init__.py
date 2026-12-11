@@ -154,7 +154,7 @@ def build_snapshot(
 def all_probe_specs() -> tuple[OptionalProbe, ...]:
     """Return the optional probes of every registered dialect (#360).
 
-    In registry order, each ``capability`` once. ``DeviceCapabilities``
+    In registry order, each ``capability`` once. ``OptionalProbeRunner``
     keeps one session ``ProbeState`` for each, so the diagnostics ``probes``
     block shows the same keys for every dialect. Two dialects that name the
     same ``capability`` share its state and must give the same

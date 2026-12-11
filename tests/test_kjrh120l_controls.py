@@ -49,10 +49,11 @@ from custom_components.iletcomfort.select import (
     ILetComfortKjrh120lSilentLevelSelect,
 )
 from custom_components.iletcomfort.switch import (
-    ILetComfortKjrh120lFastDhwSwitch,
-    ILetComfortKjrh120lSilentSwitch,
-    ILetComfortKjrh120lTbhSwitch,
-    ILetComfortKjrh120lZone1CurveSwitch,
+    KJRH120L_FAST_DHW_SWITCH_DESCRIPTION,
+    KJRH120L_SILENT_SWITCH_DESCRIPTION,
+    KJRH120L_TBH_SWITCH_DESCRIPTION,
+    KJRH120L_ZONE1_CURVE_SWITCH_DESCRIPTION,
+    ILetComfortSwitch,
 )
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B
 from tests.probe_helpers import bind_optional_probes
@@ -374,8 +375,13 @@ def test_zone1_number_unavailable_in_auto_without_range():
 
 
 async def test_curve_switch_reads_body16_and_writes_field_36():
-    off = ILetComfortKjrh120lZone1CurveSwitch(_coordinator(KJRH120L_SNAPSHOT_A))
-    on = ILetComfortKjrh120lZone1CurveSwitch(_coordinator(_with(KJRH120L_SNAPSHOT_A, b16=1)))
+    off = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_ZONE1_CURVE_SWITCH_DESCRIPTION
+    )
+    on = ILetComfortSwitch(
+        _coordinator(_with(KJRH120L_SNAPSHOT_A, b16=1)),
+        KJRH120L_ZONE1_CURVE_SWITCH_DESCRIPTION,
+    )
 
     await on.async_turn_off()
     await off.async_turn_on()
@@ -404,7 +410,10 @@ def test_curve_state_reads_body16_and_body80(changes, expected):
 
     assert len(KJRH120L_SNAPSHOT_A) == 94  # the captured 105-byte 0x01 frame
     assert _state(body).zone1_curve_enabled is expected
-    assert ILetComfortKjrh120lZone1CurveSwitch(_coordinator(body)).is_on is expected
+    assert (
+        ILetComfortSwitch(_coordinator(body), KJRH120L_ZONE1_CURVE_SWITCH_DESCRIPTION).is_on
+        is expected
+    )
 
 
 def test_curve_state_unknown_on_a_body_without_body80():
@@ -453,7 +462,9 @@ def test_silent_unknown_on_short_body_never_legacy_flag(length):
     )
 
     assert state.silent_enabled is None
-    switch = ILetComfortKjrh120lSilentSwitch(_coordinator(KJRH120L_SNAPSHOT_A[:length]))
+    switch = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_A[:length]), KJRH120L_SILENT_SWITCH_DESCRIPTION
+    )
     assert switch.is_on is None
 
 
@@ -476,7 +487,10 @@ async def test_zone1_target_unavailable_and_refused_while_curve_is_on():
 
 
 async def test_fast_dhw_switch_reads_body19_and_writes_field_0b():
-    entity = ILetComfortKjrh120lFastDhwSwitch(_coordinator(_with(KJRH120L_SNAPSHOT_A, b19=1)))
+    entity = ILetComfortSwitch(
+        _coordinator(_with(KJRH120L_SNAPSHOT_A, b19=1)),
+        KJRH120L_FAST_DHW_SWITCH_DESCRIPTION,
+    )
 
     await entity.async_turn_on()
     await entity.async_turn_off()
@@ -488,7 +502,10 @@ async def test_fast_dhw_switch_reads_body19_and_writes_field_0b():
 
 
 async def test_tbh_switch_reads_body18_and_writes_field_0a():
-    entity = ILetComfortKjrh120lTbhSwitch(_coordinator(_with(KJRH120L_SNAPSHOT_A, b18=1)))
+    entity = ILetComfortSwitch(
+        _coordinator(_with(KJRH120L_SNAPSHOT_A, b18=1)),
+        KJRH120L_TBH_SWITCH_DESCRIPTION,
+    )
 
     await entity.async_turn_on()
     await entity.async_turn_off()
@@ -503,7 +520,7 @@ async def test_dropped_fast_dhw_request_stays_off():
     """The unit acks 000b0101ff but drops it when the tank is not below the
     setpoint; the switch shows the read-back state, never an optimistic one."""
     coordinator = _coordinator(KJRH120L_SNAPSHOT_A)
-    entity = ILetComfortKjrh120lFastDhwSwitch(coordinator)
+    entity = ILetComfortSwitch(coordinator, KJRH120L_FAST_DHW_SWITCH_DESCRIPTION)
 
     await entity.async_turn_on()
 
@@ -517,7 +534,7 @@ async def test_dropped_fast_dhw_request_stays_off():
 
 async def test_silent_switch_reads_body21_and_sends_whole_block():
     coordinator = _coordinator(_with(KJRH120L_SNAPSHOT_A, b21=1), _silent_body(1, 1))
-    entity = ILetComfortKjrh120lSilentSwitch(coordinator)
+    entity = ILetComfortSwitch(coordinator, KJRH120L_SILENT_SWITCH_DESCRIPTION)
 
     await entity.async_turn_off()
     await entity.async_turn_on()
@@ -543,7 +560,7 @@ async def test_silent_off_matches_the_app_capture_with_timer1_armed():
     """Third session of 2026-12-01: block 1,0,1,12,0,15,0,0,22,0,7,0 and the
     app's main Silent switch off sent 0x3a = 0 with 0x3c = 0."""
     coordinator = _coordinator(_with(KJRH120L_SNAPSHOT_A, b21=1))
-    entity = ILetComfortKjrh120lSilentSwitch(coordinator)
+    entity = ILetComfortSwitch(coordinator, KJRH120L_SILENT_SWITCH_DESCRIPTION)
 
     await entity.async_turn_off()
 
@@ -556,7 +573,7 @@ async def test_silent_off_matches_the_app_capture_with_timer1_armed():
 async def test_silent_off_clears_both_timer_enables_and_keeps_times(timer1, timer2):
     """The unit holds 0x3a at 1 while 0x3c or 0x41 is 1, so off clears both."""
     coordinator = _coordinator(_with(KJRH120L_SNAPSHOT_A, b21=1))
-    entity = ILetComfortKjrh120lSilentSwitch(coordinator)
+    entity = ILetComfortSwitch(coordinator, KJRH120L_SILENT_SWITCH_DESCRIPTION)
 
     await entity.async_turn_off()
 
@@ -569,7 +586,7 @@ async def test_silent_off_clears_both_timer_enables_and_keeps_times(timer1, time
 
 async def test_silent_on_keeps_armed_timers():
     coordinator = _coordinator(KJRH120L_SNAPSHOT_A)
-    entity = ILetComfortKjrh120lSilentSwitch(coordinator)
+    entity = ILetComfortSwitch(coordinator, KJRH120L_SILENT_SWITCH_DESCRIPTION)
 
     await entity.async_turn_on()
 
@@ -582,7 +599,7 @@ async def test_silent_on_keeps_armed_timers():
 
 async def test_silent_write_refused_on_short_0x05_reply():
     coordinator = _coordinator(KJRH120L_SNAPSHOT_A)
-    entity = ILetComfortKjrh120lSilentSwitch(coordinator)
+    entity = ILetComfortSwitch(coordinator, KJRH120L_SILENT_SWITCH_DESCRIPTION)
     await entity.async_turn_on()
 
     with pytest.raises(ValueError, match="did not report its Silent settings"):
@@ -734,9 +751,9 @@ async def test_rejected_0x05_leaves_level_unavailable(hass: HomeAssistant, mock_
     assert hass.states.get(ids["APPL1_kjrh120l_silent"]).state == STATE_OFF
     # Both probes disabled for the session after their first rejection.
     assert mock_client.async_query_optional_probe.call_count == 2
-    assert coordinator.capabilities.probe("kjrh120l_silent").supported is False
-    assert coordinator.capabilities.probe("kjrh120l_unit_params").supported is False
-    assert coordinator.capabilities.probe("atw_silent").supported is None
+    assert coordinator.probe_runner.probe("kjrh120l_silent").supported is False
+    assert coordinator.probe_runner.probe("kjrh120l_unit_params").supported is False
+    assert coordinator.probe_runner.probe("atw_silent").supported is None
 
 
 # Real SOLIUS AEROBOX R290 (17100003) 0x10 body from issue #413 (2026-12-05,
@@ -1150,8 +1167,8 @@ async def test_kjrh120l_0x0a_not_queried_when_0x10_rejected(
     probed = [call.args[1].subtype for call in mock_client.async_query_optional_probe.call_args_list]
     assert 0x10 in probed
     assert 0x0A not in probed
-    assert coordinator.capabilities.probe("kjrh120l_unit_params").supported is False
-    assert coordinator.capabilities.probe("kjrh120l_hmi_params").supported is None
+    assert coordinator.probe_runner.probe("kjrh120l_unit_params").supported is False
+    assert coordinator.probe_runner.probe("kjrh120l_hmi_params").supported is None
 
 
 async def test_kjrh120l_0x0a_rejection_keeps_0x10_telemetry(
@@ -1170,8 +1187,8 @@ async def test_kjrh120l_0x0a_rejection_keeps_0x10_telemetry(
     entry = await _setup(hass, mock_client, KJRH120L_SNAPSHOT_A, latched=True)
     coordinator = hass.data[DOMAIN][entry.entry_id]
 
-    assert coordinator.capabilities.probe("kjrh120l_unit_params").supported is True
-    assert coordinator.capabilities.probe("kjrh120l_hmi_params").supported is False
+    assert coordinator.probe_runner.probe("kjrh120l_unit_params").supported is True
+    assert coordinator.probe_runner.probe("kjrh120l_hmi_params").supported is False
     assert coordinator.data is not None
     assert coordinator.data.water_outlet_temp == 52.0
     assert coordinator.data.compressor_frequency == 33

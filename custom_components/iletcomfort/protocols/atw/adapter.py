@@ -302,6 +302,7 @@ class AtwAdapter(BaseProtocolAdapter):
             ibh_running=EntitySupport(
                 exists=True, possible=True, available=ctx.push_live
             ),
+            dhw_default_target_range=self.dhw_default_target_range,
         )
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:

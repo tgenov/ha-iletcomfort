@@ -88,10 +88,10 @@ from custom_components.iletcomfort.protocols.atw.c3_basic import (
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8
 from custom_components.iletcomfort.select import ILetComfortMuteSelect
 from custom_components.iletcomfort.switch import (
-    ILetComfortC3CurveSwitch,
-    ILetComfortC3FastDhwSwitch,
+    C3_CURVE_SWITCH_DESCRIPTION,
+    C3_FAST_DHW_SWITCH_DESCRIPTION,
     ILetComfortC3FeatureSwitch,
-    ILetComfortC3Zone2CurveSwitch,
+    ILetComfortSwitch,
 )
 from custom_components.iletcomfort.water_heater import ILetComfortDhw
 from tests.snapshot_helpers import make_state
@@ -1132,7 +1132,7 @@ async def test_switches(hass: HomeAssistant):
     coordinator.async_execute_plan = AsyncMock()  # type: ignore[method-assign]
     fresh = {0x01: _body(ROTENSO_BASELINE), 0x05: ROTENSO_SILENCE_QUERY}
 
-    curve = ILetComfortC3CurveSwitch(coordinator)
+    curve = ILetComfortSwitch(coordinator, C3_CURVE_SWITCH_DESCRIPTION)
     assert curve.is_on is True
     await curve.async_turn_off()
     assert sent_commands(coordinator, fresh) == [SET_CURVE_OFF]
@@ -1176,7 +1176,7 @@ async def test_switches(hass: HomeAssistant):
     )
     assert eco.is_on is True
 
-    fast_dhw = ILetComfortC3FastDhwSwitch(coordinator)
+    fast_dhw = ILetComfortSwitch(coordinator, C3_FAST_DHW_SWITCH_DESCRIPTION)
     assert fast_dhw.unique_id == "APPL1_fast_dhw"
     assert fast_dhw.is_on is False
     await fast_dhw.async_turn_on()
@@ -1465,7 +1465,7 @@ async def test_zone2_curve_switch_added_for_dual_zone_opt_in(hass: HomeAssistant
         "APPL1_zone1_curve",
         "APPL1_zone2_curve",
     ]
-    z2_curve = next(e for e in added if isinstance(e, ILetComfortC3Zone2CurveSwitch))
+    z2_curve = next(e for e in added if e.unique_id == "APPL1_zone2_curve")
     assert z2_curve.available is True
     assert z2_curve.is_on is True
     await z2_curve.async_turn_off()

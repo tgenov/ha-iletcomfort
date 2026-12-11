@@ -14,13 +14,17 @@ from homeassistant.const import ATTR_TEMPERATURE, STATE_OFF, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .commands import SetDhwPowerCommand, SetDhwTargetCommand
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
-from .entity import async_add_supported, build_device_info, target_command
-from .protocols import HeatPumpState
+from .entity import (
+    CapabilityGatedEntity,
+    async_add_supported,
+    build_device_info,
+    target_command,
+)
+from .protocols import EntityCapabilities, EntitySupport, HeatPumpState
 
 PARALLEL_UPDATES = 1
 
@@ -42,7 +46,7 @@ async def async_setup_entry(
     )
 
 
-class ILetComfortDhw(CoordinatorEntity[ILetComfortCoordinator], WaterHeaterEntity):
+class ILetComfortDhw(CapabilityGatedEntity, WaterHeaterEntity):
     """Domestic hot water: state, target and tank temperature.
 
     On/off and the target are writable when the owner enabled C3 basic
@@ -65,14 +69,13 @@ class ILetComfortDhw(CoordinatorEntity[ILetComfortCoordinator], WaterHeaterEntit
         self._attr_unique_id = f"{coordinator.appliance_code}_dhw"
         self._attr_device_info = build_device_info(coordinator)
 
+    def _entity_support(self, caps: EntityCapabilities) -> EntitySupport | None:
+        return caps.dhw_water_heater
+
     @property
     def _backed(self) -> bool:
         """Whether the current status carries the DHW layout this entity reads."""
         return self.coordinator.entity_capabilities.dhw_water_heater.available
-
-    @property
-    def available(self) -> bool:
-        return super().available and self._backed
 
     @property
     def supported_features(self) -> WaterHeaterEntityFeature:

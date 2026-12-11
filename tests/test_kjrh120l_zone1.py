@@ -42,8 +42,9 @@ from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_sta
 from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
 from custom_components.iletcomfort.select import ILetComfortKjrh120lModeSelect
 from custom_components.iletcomfort.switch import (
-    ILetComfortKjrh120lDhwPowerSwitch,
-    ILetComfortKjrh120lZone1PowerSwitch,
+    KJRH120L_DHW_POWER_SWITCH_DESCRIPTION,
+    KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION,
+    ILetComfortSwitch,
 )
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B
 from tests.snapshot_helpers import make_state
@@ -236,8 +237,12 @@ def test_mode_select_keeps_previous_unique_id_and_name():
 
 
 def test_zone1_power_switch_reads_body8():
-    on = ILetComfortKjrh120lZone1PowerSwitch(_coordinator(KJRH120L_SNAPSHOT_A))
-    off = ILetComfortKjrh120lZone1PowerSwitch(_coordinator(KJRH120L_SNAPSHOT_B))
+    on = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION
+    )
+    off = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_B), KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION
+    )
 
     assert on.is_on is True
     assert off.is_on is False
@@ -245,7 +250,9 @@ def test_zone1_power_switch_reads_body8():
 
 
 async def test_zone1_power_switch_writes_field_00():
-    entity = ILetComfortKjrh120lZone1PowerSwitch(_coordinator(KJRH120L_SNAPSHOT_B))
+    entity = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_B), KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION
+    )
 
     await entity.async_turn_on()
     await entity.async_turn_off()
@@ -254,7 +261,9 @@ async def test_zone1_power_switch_writes_field_00():
 
 
 def test_zone1_power_switch_keeps_previous_unique_id_and_name():
-    entity = ILetComfortKjrh120lZone1PowerSwitch(_coordinator(KJRH120L_SNAPSHOT_A))
+    entity = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION
+    )
 
     assert entity.unique_id == "APPL1_kjrh120l_zone1_power"
     assert entity.translation_key == "kjrh120l_zone1_power"
@@ -264,14 +273,19 @@ def test_zone1_power_switch_keeps_previous_unique_id_and_name():
 
 
 def test_dhw_power_switch_reads_body10_and_handles_truncated_or_none():
-    on = ILetComfortKjrh120lDhwPowerSwitch(_coordinator(KJRH120L_SNAPSHOT_A))
-    off = ILetComfortKjrh120lDhwPowerSwitch(
-        _coordinator(_with(KJRH120L_SNAPSHOT_A, b10=0))
+    on = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_DHW_POWER_SWITCH_DESCRIPTION
     )
-    short = ILetComfortKjrh120lDhwPowerSwitch(_coordinator(KJRH120L_SNAPSHOT_A[:10]))
+    off = ILetComfortSwitch(
+        _coordinator(_with(KJRH120L_SNAPSHOT_A, b10=0)),
+        KJRH120L_DHW_POWER_SWITCH_DESCRIPTION,
+    )
+    short = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_A[:10]), KJRH120L_DHW_POWER_SWITCH_DESCRIPTION
+    )
     no_data_coord = _coordinator(KJRH120L_SNAPSHOT_A)
     no_data_coord.data = None
-    no_data = ILetComfortKjrh120lDhwPowerSwitch(no_data_coord)
+    no_data = ILetComfortSwitch(no_data_coord, KJRH120L_DHW_POWER_SWITCH_DESCRIPTION)
 
     assert on.is_on is True
     assert off.is_on is False
@@ -280,7 +294,9 @@ def test_dhw_power_switch_reads_body10_and_handles_truncated_or_none():
 
 
 async def test_dhw_power_switch_writes_mode_on_off():
-    entity = ILetComfortKjrh120lDhwPowerSwitch(_coordinator(KJRH120L_SNAPSHOT_A))
+    entity = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_DHW_POWER_SWITCH_DESCRIPTION
+    )
 
     await entity.async_turn_on()
     await entity.async_turn_off()
@@ -289,7 +305,9 @@ async def test_dhw_power_switch_writes_mode_on_off():
 
 
 def test_dhw_power_switch_unique_id_and_name():
-    entity = ILetComfortKjrh120lDhwPowerSwitch(_coordinator(KJRH120L_SNAPSHOT_A))
+    entity = ILetComfortSwitch(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_DHW_POWER_SWITCH_DESCRIPTION
+    )
 
     assert entity.unique_id == "APPL1_kjrh120l_dhw_power"
     assert entity.translation_key == "kjrh120l_dhw_power"
