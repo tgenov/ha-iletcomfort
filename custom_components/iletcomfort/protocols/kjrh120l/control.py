@@ -341,9 +341,9 @@ def kjrh120l_zone1_target_support(
     decoded) and Mode keeps its state but refuses a change with the reason.
     ``plan_kjrh120l_write`` refuses the same writes as the last guard.
 
-    ``read_only_reason`` is the Mode refusal text: the Mode select shows it
-    before it sends. Zone 1 Target never shows it, because it goes
-    unavailable instead.
+    ``read_only_reason`` mirrors the Mode refusal text enforced by
+    ``plan_kjrh120l_write`` before any cloud I/O. Zone 1 Target never shows
+    it, because it goes unavailable instead.
     """
     curve = kjrh120l_status(status).zone1_curve
     if curve is False:

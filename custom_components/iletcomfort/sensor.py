@@ -40,7 +40,6 @@ from .energy_sync import (
 )
 from .entity import (
     CapabilityGatedEntity,
-    async_add_kjrh120l_zone1_entities,
     async_add_supported,
     build_device_info,
 )
@@ -426,10 +425,11 @@ async def async_setup_entry(
             for description in PUSH_DATA_AGE_SENSOR_DESCRIPTIONS
         ],
     )
-    async_add_kjrh120l_zone1_entities(
+    async_add_supported(
         coordinator,
         entry,
         async_add_entities,
+        lambda caps: caps.kjrh120l_zone1,
         lambda: [
             ILetComfortSensor(coordinator, description)
             for description in KJRH120L_ZONE1_SENSOR_DESCRIPTIONS

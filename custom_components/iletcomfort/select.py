@@ -18,7 +18,6 @@ from .commands import (
 from .const import DOMAIN
 from .coordinator import ILetComfortCoordinator
 from .entity import (
-    async_add_kjrh120l_zone1_entities,
     async_add_supported,
     async_remove_unsupported,
     build_device_info,
@@ -64,10 +63,11 @@ async def async_setup_entry(
         [mute_unique_id(coordinator.appliance_code)],
         "mute",
     )
-    async_add_kjrh120l_zone1_entities(
+    async_add_supported(
         coordinator,
         entry,
         async_add_entities,
+        lambda caps: caps.kjrh120l_zone1,
         lambda: [
             ILetComfortKjrh120lModeSelect(coordinator),
             ILetComfortKjrh120lSilentLevelSelect(coordinator),
@@ -117,8 +117,8 @@ class ILetComfortKjrh120lModeSelect(
     sent unchanged, as the app did.
 
     While the Zone 1 weather curve is on or unknown the mode stays readable
-    but a change is refused with the projected reason
-    (``EntityCapabilities.kjrh120l_zone1_target``), before anything is sent.
+    but a change is refused by the dialect's ``plan_write`` before anything is
+    sent.
     """
 
     _attr_has_entity_name = True
@@ -146,14 +146,6 @@ class ILetComfortKjrh120lModeSelect(
                 translation_domain=DOMAIN,
                 translation_key="unsupported_run_mode",
                 translation_placeholders={"option": option},
-            )
-        reason = self.coordinator.entity_capabilities.kjrh120l_zone1_target.read_only_reason
-        if reason is not None:
-            raise HomeAssistantError(
-                reason,
-                translation_domain=DOMAIN,
-                translation_key="write_refused",
-                translation_placeholders={"reason": reason},
             )
         await self.coordinator.async_send_command(
             SetZoneRunModeCommand(zone=1, mode=mode_intent)

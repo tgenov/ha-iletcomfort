@@ -235,7 +235,7 @@ diagnostics file exists. Never log the serial itself.
   (`decode_status`/`decode_sensors`, `build_snapshot` → `apply_overlays`), writes (`plan_write`),
   entity projections (`entity_capabilities`, `climate_view`), which optional subtypes to query
   (`optional_probes` → `OptionalProbe` specs that name their client `fetcher`, their
-  `capability` (the key of the session `ProbeState` in `DeviceCapabilities`, a map filled from
+  `capability` (the key of the session `ProbeState` in `OptionalProbeRunner`, a map filled from
   `protocols.all_probe_specs()`, #360) and their `diagnostics_key` (the key in the diagnostics
   `probes` block, a contract: every dialect shows the same keys); `probe_catalogue` lists every
   probe for the probe outcomes;

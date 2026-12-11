@@ -115,6 +115,9 @@ class EntityCapabilities:
     # (``ViewContext.push_live``).
     ibh_running: EntitySupport = ALWAYS_AVAILABLE
     profile_settled: bool = True
+    # Fallback DHW target range when the status frame does not carry live
+    # bounds (projected from ``ProtocolAdapter.dhw_default_target_range``).
+    dhw_default_target_range: tuple[float, float] | None = None
 
     def widen_possible(self, other: EntityCapabilities) -> EntityCapabilities:
         """Return a copy that is also ``possible`` wherever ``other`` is."""

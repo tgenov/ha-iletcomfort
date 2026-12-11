@@ -282,6 +282,7 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
                 exists=latched, possible=True, available=latched, writable=True
             ),
             kjrh120l_zone1_target=kjrh120l_zone1_target_support(status, latched),
+            dhw_default_target_range=self.dhw_default_target_range,
         )
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:

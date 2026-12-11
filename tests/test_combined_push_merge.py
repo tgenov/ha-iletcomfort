@@ -690,7 +690,7 @@ async def test_an_invalid_first_0x10_reply_disables_the_probe(hass: HomeAssistan
         {0x10: b"\x10\x00", 0x0A: _frame(NORDIS, "0x0a")},  # short 0x10
     )
     await _refresh(coordinator)
-    assert coordinator.capabilities.probe("atw_unit_params").supported is False
+    assert coordinator.probe_runner.probe("atw_unit_params").supported is False
 
     client.async_query_optional_probe.reset_mock()
     await _refresh(coordinator)

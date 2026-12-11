@@ -25,7 +25,7 @@ class OptionalProbe:
     valid reply for this probe. ``query_label`` (optional) names the probe in
     wire-level debug logs and ``ApiError`` messages (defaults to ``label``).
     ``capability`` is the key of the session ``ProbeState`` in
-    ``DeviceCapabilities`` (#360). ``diagnostics_key`` is the key of that
+    ``OptionalProbeRunner`` (#360). ``diagnostics_key`` is the key of that
     state in the diagnostics ``probes`` block (``probes_as_dict``); it is a
     contract with the diagnostics file and must not change. With these keys
     the coordinator never names a dialect subtype (AGENTS.md §4).

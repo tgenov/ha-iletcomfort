@@ -1,11 +1,11 @@
-"""Tests for DeviceCapabilities and async_add_when_capable (#171)."""
+"""Tests for OptionalProbeRunner probe state and async_add_when_capable (#171)."""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from custom_components.iletcomfort.capabilities import DeviceCapabilities, ProbeState
 from custom_components.iletcomfort.entity import async_add_when_capable
+from custom_components.iletcomfort.probe_runner import OptionalProbeRunner, ProbeState
 
 
 def test_probe_state_lifecycle() -> None:
@@ -29,12 +29,12 @@ def test_probe_state_lifecycle() -> None:
 
 
 def test_device_capabilities_reset_and_diagnostics() -> None:
-    caps = DeviceCapabilities()
-    caps.probe("atw_unit_params").mark_supported()
-    caps.probe("atw_hmi_params").mark_unsupported("code=1214")
-    caps.probe("kjrh120l_silent").mark_supported()
+    runner = OptionalProbeRunner()
+    runner.probe("atw_unit_params").mark_supported()
+    runner.probe("atw_hmi_params").mark_unsupported("code=1214")
+    runner.probe("kjrh120l_silent").mark_supported()
 
-    assert caps.probes_as_dict() == {
+    assert runner.probes_as_dict() == {
         "0x10_unit_params": {"supported": True, "error": None},
         "0x0a_hmi_params": {"supported": False, "error": "code=1214"},
         "0x05_silent": {"supported": None, "error": None},
@@ -44,8 +44,8 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
         "0x0a_kjrh120l_hmi_params": {"supported": None, "error": None},
     }
 
-    caps.reset_probes()
-    assert caps.probes_as_dict() == {
+    runner.reset()
+    assert runner.probes_as_dict() == {
         "0x10_unit_params": {"supported": None, "error": None},
         "0x0a_hmi_params": {"supported": None, "error": None},
         "0x05_silent": {"supported": None, "error": None},
@@ -59,10 +59,10 @@ def test_device_capabilities_reset_and_diagnostics() -> None:
 def test_probe_diagnostics_keys_and_order_are_a_contract() -> None:
     """The diagnostics ``probes`` keys and their order do not change (#360).
 
-    ``DeviceCapabilities`` builds them from the ``probe_catalogue`` of every
+    ``OptionalProbeRunner`` builds them from the ``probe_catalogue`` of every
     dialect, so every dialect shows the same probe keys.
     """
-    assert list(DeviceCapabilities().probes_as_dict()) == [
+    assert list(OptionalProbeRunner().probes_as_dict()) == [
         "0x10_unit_params",
         "0x0a_hmi_params",
         "0x05_silent",
@@ -115,11 +115,11 @@ def test_device_capabilities_from_explicit_specs() -> None:
         capability="test_probe",
         diagnostics_key="0x42_test",
     )
-    caps = DeviceCapabilities([spec])
-    caps.probe("test_probe").mark_unsupported("code=1214")
-    assert caps.probes_as_dict() == {"0x42_test": {"supported": False, "error": "code=1214"}}
+    runner = OptionalProbeRunner([spec])
+    runner.probe("test_probe").mark_unsupported("code=1214")
+    assert runner.probes_as_dict() == {"0x42_test": {"supported": False, "error": "code=1214"}}
     with pytest.raises(KeyError):
-        caps.probe("atw_unit_params")
+        runner.probe("atw_unit_params")
 
 
 def test_async_add_when_capable_skips_listener_when_cannot_become_capable() -> None:

@@ -255,9 +255,9 @@ async def test_rejected_0x10_disables_it_and_never_queries_0x0a(
     assert first == [name for name in expected if name != "hmi"]
     assert second == [name for name in expected if name not in ("unit", "hmi")]
     if "unit" in expected:
-        assert coord.capabilities.probe("atw_unit_params").supported is False
+        assert coord.probe_runner.probe("atw_unit_params").supported is False
     else:
-        assert coord.capabilities.probe("atw_unit_params").supported is None
+        assert coord.probe_runner.probe("atw_unit_params").supported is None
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -276,7 +276,7 @@ async def test_every_probe_rejected_disables_all_for_the_session(
     expected = EXPECTED_ALL_OK[case["id"]]
     assert first == [name for name in expected if name != "hmi"]
     assert _probe_calls(client) == []
-    probes = coord.capabilities.probes_as_dict()
+    probes = coord.probe_runner.probes_as_dict()
     assert probes["0x0a_hmi_params"]["supported"] is None
     for key, names in (
         ("0x10_unit_params", ("unit",)),
@@ -310,7 +310,7 @@ async def test_transient_error_after_support_keeps_cached_frame(
             assert second.raw_frames[subtype] == first.raw_frames[subtype]
         else:
             assert subtype not in second.raw_frames
-    probes = coord.capabilities.probes_as_dict()
+    probes = coord.probe_runner.probes_as_dict()
     for key, names in (
         ("0x10_unit_params", ("unit",)),
         ("0x0a_hmi_params", ("hmi",)),
@@ -476,7 +476,7 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
     coord, client, _manager = _make_coordinator(hass, case, sn8=before)
     sentinel = MagicMock()
     coord.data = sentinel
-    coord.capabilities.probe("atw_unit_params").mark_unsupported("earlier")
+    coord.probe_runner.probe("atw_unit_params").mark_unsupported("earlier")
     coord.probe_runner.last_frames[0x10] = b"\x10stale"
 
     async def _fetch_meta() -> None:
@@ -496,18 +496,18 @@ async def test_dialect_change_after_metadata_fetch_invalidates_caches(
     if invalidated:
         assert seen["data_at_query"] is None
         assert coord.probe_runner.last_frames.get(0x10) != b"\x10stale"
-        assert coord.capabilities.probe("atw_unit_params").error != "earlier"
+        assert coord.probe_runner.probe("atw_unit_params").error != "earlier"
     else:
         assert seen["data_at_query"] is sentinel
         assert coord.probe_runner.last_frames[0x10] == b"\x10stale"
-        assert coord.capabilities.probe("atw_unit_params").supported is False
+        assert coord.probe_runner.probe("atw_unit_params").supported is False
 
 
 def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None:
     """Guard the probe keys the coordinator resolves (#110 review, #348).
 
     A dialect decides *which* optional subtypes to probe and names the client
-    method (``fetcher``) and the ``DeviceCapabilities`` key (``capability``)
+    method (``fetcher``) and the ``OptionalProbeRunner`` key (``capability``)
     for each. A wrong name would raise AttributeError or KeyError in ``_poll`` and fail
     every poll, so every probe any registered adapter can return for any
     corpus capture must name a real client method and a ``ProbeState``, must
@@ -516,14 +516,14 @@ def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None
     the catalogue too.
     """
     from custom_components.iletcomfort.api import ILetComfortClient
-    from custom_components.iletcomfort.capabilities import (
-        DeviceCapabilities,
+    from custom_components.iletcomfort.probe_runner import (
+        OptionalProbeRunner,
         ProbeState,
     )
     from custom_components.iletcomfort.protocols import _ADAPTERS
 
     assert callable(ILetComfortClient.async_query_optional_probe)
-    capabilities = DeviceCapabilities()
+    runner = OptionalProbeRunner()
     seen: set[int] = set()
     for adapter in _ADAPTERS.values():
         catalogue = set(adapter.probe_catalogue)
@@ -531,7 +531,7 @@ def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None
         for regular in (False, True):
             assert set(adapter.reusable_subtypes(regular_polling=regular)) <= catalogued
         for spec in catalogue:
-            assert isinstance(capabilities.probe(spec.capability), ProbeState)
+            assert isinstance(runner.probe(spec.capability), ProbeState)
             if spec.validate is not None:
                 assert callable(spec.validate)
             if spec.sanitize is not None:

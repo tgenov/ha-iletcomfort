@@ -5,10 +5,10 @@ which probes exist (``probe_catalogue``) and which confirmed subtypes a poll
 may reuse without asking again (``reusable_subtypes``). This runner owns the
 rest, so the coordinator never names a dialect subtype:
 
-- the session probe state (one ``ProbeState`` per probe, in
-  ``DeviceCapabilities``, keyed by ``OptionalProbe.capability``): a first
-  ``ApiError`` or invalid reply disables the probe for the session
-  (AGENTS.md §4), a later error is transient;
+- the session probe state (one ``ProbeState`` per probe, keyed by
+  ``OptionalProbe.capability``): a first ``ApiError`` or invalid reply
+  disables the probe for the session (AGENTS.md §4), a later error is
+  transient;
 - the last valid reply per subtype, reused on a transient error and for a
   reusable subtype that this poll did not ask for;
 - the subtypes asked for in the current poll, for the probe outcomes.
@@ -20,15 +20,47 @@ No Home Assistant import: client calls run asynchronously over the injected
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from .api import ApiError, AuthError, ITSStatus
-from .capabilities import DeviceCapabilities, ProbeState
 from .protocols import OptionalProbe, ProbeOutcome, ProtocolAdapter
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@dataclass
+class ProbeState:
+    """Session-scoped state of an optional C3 subtype probe.
+
+    ``supported`` is ``None`` until probed, ``True`` once a valid response is
+    received, and ``False`` after the first ``ApiError`` (e.g. ``code=1214``),
+    preventing repeated cloud rejections on unsupported firmwares.
+    """
+
+    supported: bool | None = None
+    error: str | None = None
+
+    @property
+    def should_probe(self) -> bool:
+        """Return True unless this probe has already been disabled."""
+        return self.supported is not False
+
+    def mark_supported(self) -> None:
+        self.supported = True
+        self.error = None
+
+    def mark_unsupported(self, error: str) -> None:
+        self.supported = False
+        self.error = error
+
+    def reset(self) -> None:
+        self.supported = None
+        self.error = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"supported": self.supported, "error": self.error}
 
 
 @dataclass(frozen=True)
@@ -51,8 +83,16 @@ class ProbeRound:
 class OptionalProbeRunner:
     """Session probe state and the last valid reply of each optional subtype."""
 
-    def __init__(self, capabilities: DeviceCapabilities) -> None:
-        self._capabilities = capabilities
+    def __init__(self, specs: Iterable[OptionalProbe] | None = None) -> None:
+        if specs is None:
+            from .protocols import all_probe_specs
+
+            specs = all_probe_specs()
+        self._probes: dict[str, ProbeState] = {}
+        self._diagnostics_keys: dict[str, str] = {}
+        for spec in specs:
+            self._probes[spec.capability] = ProbeState()
+            self._diagnostics_keys[spec.capability] = spec.diagnostics_key
         # Last valid optional subtype bodies, retained as transient-error
         # fallback so a single cloud blip never drops telemetry to unknown or
         # resets TOTAL_INCREASING energy (#118).
@@ -61,15 +101,27 @@ class OptionalProbeRunner:
         # an undecided probe that is asked again differs from one not asked.
         self._requested: set[int] = set()
 
+    def probe(self, capability: str) -> ProbeState:
+        """Return the session ``ProbeState`` for ``capability`` (KeyError if unknown)."""
+        return self._probes[capability]
+
+    def probes_as_dict(self) -> dict[str, dict[str, Any]]:
+        """Return JSON-serializable probe diagnostics, keyed by ``diagnostics_key``."""
+        return {
+            self._diagnostics_keys[capability]: probe.as_dict()
+            for capability, probe in self._probes.items()
+        }
+
     def reset(self) -> None:
         """Forget every probe decision and reply (the dialect changed)."""
         self.last_frames.clear()
         self._requested.clear()
-        self._capabilities.reset_probes()
+        for probe in self._probes.values():
+            probe.reset()
 
     def probe_state(self, spec: OptionalProbe) -> ProbeState:
         """Return the session ``ProbeState`` that ``spec`` names."""
-        return self._capabilities.probe(spec.capability)
+        return self._probes[spec.capability]
 
     async def async_run(
         self,
