@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.58.0...v0.58.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* replace white brand icon background with transparent alpha ([#495](https://github.com/tgenov/ha-iletcomfort/issues/495)) ([82c48b0](https://github.com/tgenov/ha-iletcomfort/commit/82c48b0264b453b06b87c837280a33dcc39117d3))
+
 ## [0.58.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.57.0...v0.58.0) (2026-12-09)
 
 
