@@ -134,9 +134,10 @@ def test_energy_history_keys_have_text() -> None:
     """Repair issues, exception keys and services have matching translation text."""
     en = _load(EN)
     sync = (PACKAGE / "energy_sync.py").read_text(encoding="utf-8")
+    policy = (PACKAGE / "energy_policy.py").read_text(encoding="utf-8")
 
     for name in ("REPAIR_SIGNATURE", "REPAIR_REGION"):
-        match = re.search(rf'^{name}: Final = "(\w+)"', sync, flags=re.M)
+        match = re.search(rf'^{name}: Final = "(\w+)"', policy, flags=re.M)
         assert match, name
         assert match.group(1) in en["issues"], name
 

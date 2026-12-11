@@ -18,7 +18,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-from custom_components.iletcomfort import energy_sync
+from custom_components.iletcomfort import energy_store, energy_sync
 from custom_components.iletcomfort.const import (
     CONF_ENERGY_BACKFILL_DAY,
     CONF_ENERGY_BACKFILL_FAILURES,
@@ -294,7 +294,7 @@ async def test_progress_is_not_saved_when_the_rows_are_not_stored(hass: HomeAssi
         nonlocal failed
         if not failed:
             failed = True
-            raise energy_sync.StatisticsNotStoredError("rows not found after the commit")
+            raise energy_store.StatisticsNotStoredError("rows not found after the commit")
         await original(metadata, rows, adjust_from, delta)
 
     h.store.async_write = lossy_write  # type: ignore[method-assign]
@@ -851,8 +851,8 @@ async def test_a_login_that_times_out_is_tried_one_time_only(hass: HomeAssistant
 @pytest.mark.parametrize(
     "error",
     [
-        energy_sync.RecorderTimeoutError("the recorder did not commit in time"),
-        energy_sync.StatisticsNotStoredError("rows not found after the commit"),
+        energy_store.RecorderTimeoutError("the recorder did not commit in time"),
+        energy_store.StatisticsNotStoredError("rows not found after the commit"),
         ValueError("a stored statistics row has no state or sum"),
     ],
 )

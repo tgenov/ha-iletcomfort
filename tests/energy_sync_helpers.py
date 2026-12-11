@@ -29,7 +29,7 @@ from custom_components.iletcomfort.const import (
 from custom_components.iletcomfort.energy_cloud import EnergyAuthError
 from custom_components.iletcomfort.energy_history import TimeRule
 from custom_components.iletcomfort.energy_statistics import Baseline, RowPlan
-from custom_components.iletcomfort.energy_sync import StoredRange
+from custom_components.iletcomfort.energy_store import StoredRange
 from custom_components.iletcomfort.session import DollinSessionManager
 
 WARSAW = ZoneInfo("Europe/Warsaw")

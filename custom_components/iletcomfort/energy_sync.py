@@ -46,14 +46,10 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
-import re
 import time
-from collections import Counter
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
-from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Final, Protocol, TypeVar, cast
-from zoneinfo import ZoneInfo
 
 import aiohttp
 import voluptuous as vol
@@ -70,8 +66,6 @@ from .api import ApiError
 from .const import (
     CONF_APPLIANCE_CODE,
     CONF_ENERGY_BACKFILL_DAY,
-    CONF_ENERGY_BACKFILL_FAILURES,
-    CONF_ENERGY_BACKFILL_SKIPPED,
     CONF_ENERGY_HISTORY,
     CONF_REGION,
     DEFAULT_ENERGY_HISTORY,
@@ -80,15 +74,10 @@ from .const import (
 )
 from .energy_cloud import (
     ENERGY_HOSTS,
-    EnergyApiError,
-    EnergyAuthError,
     EnergyCloudClient,
     EnergyCloudError,
     EnergyRegionError,
-    EnergyResponseError,
     EnergySignatureError,
-    EnergyTokenMissingError,
-    EnergyTransportError,
 )
 from .energy_history import (
     Category,
@@ -100,19 +89,80 @@ from .energy_history import (
     merge_results,
     parse_hourly,
 )
+from .energy_policy import (
+    CANDIDATE_RULE_EUROPE_WARSAW as CANDIDATE_RULE_EUROPE_WARSAW,
+)
+from .energy_policy import (
+    CANDIDATE_RULE_FIXED_UTC1 as CANDIDATE_RULE_FIXED_UTC1,
+)
+from .energy_policy import (
+    IMPORTED_STATISTICS as IMPORTED_STATISTICS,
+)
+from .energy_policy import (
+    LOOKBACK_DAYS as LOOKBACK_DAYS,
+)
+from .energy_policy import (
+    MAX_BACKFILL_DAYS as MAX_BACKFILL_DAYS,
+)
+from .energy_policy import (
+    MAX_DAY_FAILURES as MAX_DAY_FAILURES,
+)
+from .energy_policy import (
+    MAX_IMPORT_DAYS as MAX_IMPORT_DAYS,
+)
+from .energy_policy import (
+    REPAIR_REGION as REPAIR_REGION,
+)
+from .energy_policy import (
+    REPAIR_SIGNATURE as REPAIR_SIGNATURE,
+)
+from .energy_policy import (
+    REPAIRS as _REPAIRS,
+)
+from .energy_policy import (
+    REQUEST_DELAY_SECONDS as REQUEST_DELAY_SECONDS,
+)
+from .energy_policy import (
+    RETRY_DELAYS_SECONDS as RETRY_DELAYS_SECONDS,
+)
+from .energy_policy import (
+    SYNC_INTERVAL as SYNC_INTERVAL,
+)
+from .energy_policy import (
+    SYNC_STATES as SYNC_STATES,
+)
+from .energy_policy import (
+    SyncStatus as SyncStatus,
+)
+from .energy_policy import (
+    advance_progress,
+    backfill_bounds,
+    build_diagnostics_block,
+    build_sensor_attributes,
+    classify_core_error,
+    clear_progress,
+    is_retryable_energy_error,
+    lookback_days,
+    next_day_failure,
+)
+from .energy_policy import (
+    parse_start_date as parse_start_date,
+)
+from .energy_policy import (
+    statistic_name as statistic_name,
+)
+from .energy_policy import (
+    sync_state as sync_state,
+)
 from .energy_statistics import (
     build_metadata,
     plan_reimport,
     statistic_id,
 )
 from .energy_store import (
-    RECORDER_TIMEOUT_SECONDS,
     RecorderStatisticsStore,
     RecorderTimeoutError,
-    StatisticsNotStoredError,
     StatisticsStore,
-    StoredRange,
-    _same_rows,
 )
 from .session import AuthError, DollinSessionManager
 
@@ -120,86 +170,11 @@ _LOGGER = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-# The vendor label time zone (#281 / #265): winter active-hour check (12:00
-# non-zero at 11:09 UTC), 24-hour 2026-10-25 day, and 7-day summer outdoor-temp
-# profile (2026-09-15..21, Poland) rule out DST (UTC+2) and confirm fixed UTC+1
-# start-of-hour.
-#: UTC+1 all year. POSIX sign inversion: ``Etc/GMT-1`` is UTC+1.
-CANDIDATE_RULE_FIXED_UTC1: Final[TimeRule] = TimeRule.local_start(ZoneInfo("Etc/GMT-1"))
-#: CET in winter and CEST in summer (historical candidate before #281).
-CANDIDATE_RULE_EUROPE_WARSAW: Final[TimeRule] = TimeRule.local_start(ZoneInfo("Europe/Warsaw"))
-
 LABEL_TIME_RULE: TimeRule | None = CANDIDATE_RULE_FIXED_UTC1
-
-#: Days that each run reads again: today and the days before it. The vendor's
-#: late-change behaviour is not known yet (#281), so the window is safe and wide.
-LOOKBACK_DAYS: Final = 3
-#: Delay between two energy requests of one run (rate limit).
-REQUEST_DELAY_SECONDS: Final = 2.0
-#: Interval of the incremental sync in HA primary mode.
-SYNC_INTERVAL: Final = timedelta(hours=1)
-#: The backfill never starts more than this many days before today. A start
-#: date that is older is a guard against a wrong value, not a known limit.
-MAX_BACKFILL_DAYS: Final = 3660
-#: Maximum number of days in one service call (about 12 minutes at 2 s each).
-MAX_IMPORT_DAYS: Final = 366
-#: A backfill day that fails in this many runs one after the other is skipped.
-MAX_DAY_FAILURES: Final = 3
-#: Waits before the retries of one request after a transport error, an HTTP
-#: 5xx or ``errorCode 500`` (#278 note 5). Other errors are not retried.
-RETRY_DELAYS_SECONDS: Final = (5.0, 15.0)
 
 _HOUR = timedelta(hours=1)
 _DAY = timedelta(days=1)
-
-#: The statistics that are imported (#275, #281). The two parts of the thermal
-#: total (``thermal_produce``, ``thermal_reproduce``) are provisional and are
-#: never written (#278 note 8).
-IMPORTED_STATISTICS: Final[tuple[tuple[Metric, Category], ...]] = (
-    *(
-        (Metric.ELECTRICITY, category)
-        for category in (
-            Category.ALL,
-            Category.HEAT,
-            Category.DHW,
-            Category.COOL,
-            Category.IBH,
-            Category.TBH,
-            Category.OTHERS,
-        )
-    ),
-    *(
-        (Metric.THERMAL_ALL_PRODUCE, category)
-        for category in (Category.ALL, Category.HEAT, Category.DHW, Category.COOL)
-    ),
-)
 _IMPORTED: Final = frozenset(IMPORTED_STATISTICS)
-
-# Display names only. The statistic IDs come from energy_statistics and do not
-# change when a name changes.
-_METRIC_NAMES: Final[Mapping[Metric, str]] = {
-    Metric.ELECTRICITY: "electricity",
-    Metric.THERMAL_ALL_PRODUCE: "thermal energy",
-}
-_CATEGORY_NAMES: Final[Mapping[Category, str]] = {
-    Category.ALL: "total",
-    Category.HEAT: "heating",
-    Category.DHW: "hot water",
-    Category.COOL: "cooling",
-    Category.IBH: "backup heater",
-    Category.TBH: "tank heater",
-    Category.OTHERS: "other",
-}
-
-_PROGRESS_KEYS: Final = (
-    CONF_ENERGY_BACKFILL_DAY,
-    CONF_ENERGY_BACKFILL_FAILURES,
-    CONF_ENERGY_BACKFILL_SKIPPED,
-)
-
-REPAIR_SIGNATURE: Final = "energy_signature_rejected"
-REPAIR_REGION: Final = "energy_region_rejected"
-_REPAIRS: Final = (REPAIR_SIGNATURE, REPAIR_REGION)
 
 SERVICE_IMPORT_ENERGY_HISTORY: Final = "import_energy_history"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
@@ -214,12 +189,6 @@ SERVICE_SCHEMA: Final = vol.Schema(
     }
 )
 
-_START_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:$|[ T])")
-
-
-# ---------------------------------------------------------------------------
-# Pure helpers
-# ---------------------------------------------------------------------------
 
 def energy_history_available(region: str) -> bool:
     """Return True when the import can be offered for an account in ``region``.
@@ -228,29 +197,6 @@ def energy_history_available(region: str) -> bool:
     (it is not decided yet, #281).
     """
     return LABEL_TIME_RULE is not None and region in ENERGY_HOSTS
-
-
-def parse_start_date(data: Any) -> date | None:
-    """Return the date of a ``getStartDateForSn`` ``data`` value, or None.
-
-    The #265 run shows that ``data`` is a string; its format is not known.
-    Only a leading ``YYYY-MM-DD`` (alone, or before a space or ``T``) is
-    accepted. Any other value gives None.
-    """
-    if not isinstance(data, str):
-        return None
-    match = _START_DATE.match(data.strip())
-    if match is None:
-        return None
-    try:
-        return date(int(match[1]), int(match[2]), int(match[3]))
-    except ValueError:
-        return None
-
-
-def statistic_name(title: str, metric: Metric, category: Category) -> str:
-    """Return the display name of a statistic, for example "Heat pump electricity heating"."""
-    return f"{title} {_METRIC_NAMES[metric]} {_CATEGORY_NAMES[category]}"
 
 
 # ---------------------------------------------------------------------------
@@ -289,53 +235,6 @@ class EnergyClient(Protocol):
     async def async_get_hour_info_list(self, sn: str, day: date) -> Any: ...
 
 
-@dataclass
-class SyncStatus:
-    """What diagnostics show about the sync. It holds no value and no serial."""
-
-    running: bool = False
-    #: True while the backfill imports old days (a part of ``running``).
-    backfilling: bool = False
-    stopped: bool = False
-    reason: str | None = None
-    last_sync: datetime | None = None
-    last_success: datetime | None = None
-    last_error: tuple[str, int | None] | None = None
-    requests: int = 0
-    days: int = 0
-    rows_written: int = 0
-    skipped_days: int = 0
-    statistics: set[str] = field(default_factory=set)
-    parse_issues: Counter[str] = field(default_factory=Counter)
-
-
-#: The states of the "Energy history status" sensor and of ``diagnostics_block``.
-#: Permanent: they are the ENUM options and have translations (strings.json).
-SYNC_STATES: Final = ("idle", "running", "backfilling", "error", "stopped", "not_running")
-
-#: Reasons for which the sync does not run (until a restart, a reload or a change).
-#: ``no_start_date`` and ``start_date_unparsable`` are not here: the lookback
-#: still runs with them.
-_NOT_RUNNING_REASONS: Final = frozenset(
-    {"time_rule_unknown", "disabled", "duplicate_appliance", "recorder_not_loaded", "no_serial"}
-)
-
-
-def sync_state(status: SyncStatus | None) -> str:
-    """Return the state of the sync (one of ``SYNC_STATES``). None: no sync."""
-    if status is None:
-        return "not_running"
-    if status.stopped:
-        return "stopped"
-    if status.running:
-        return "backfilling" if status.backfilling else "running"
-    if status.reason in _NOT_RUNNING_REASONS:
-        return "not_running"
-    if status.last_error is not None:
-        return "error"
-    return "idle"
-
-
 class _StopSync(Exception):
     """Internal: a permanent error. ``repair`` is the repair issue to create."""
 
@@ -363,33 +262,6 @@ _PASS_ERRORS: Final = (
     ValueError,
     HomeAssistantError,
 )
-# Only an energy-service error (an EnergyCloudError that is not auth and not
-# permanent) is a failure of one day: it counts toward MAX_DAY_FAILURES, and
-# the lookback still runs after it. A recorder error or a ValueError ends the
-# whole pass without a count: the stored rows can be partly written, so no
-# day is skipped and the lookback does not read them in the same pass.
-
-
-def _retryable(err: Exception) -> bool:
-    """Return True for a transport error, an HTTP 5xx or ``errorCode 500`` only.
-
-    Never for auth (14005/12001, no token), 3014, 3114016 or 3010.
-    """
-    if isinstance(
-        err,
-        EnergyAuthError | EnergySignatureError | EnergyRegionError | EnergyTokenMissingError,
-    ):
-        return False
-    # Not a raw requests error: the energy client wraps its own transport
-    # errors as EnergyTransportError. A raw one comes from the coordinator's
-    # re-auth login, and a retry would log in again.
-    if isinstance(err, EnergyTransportError):
-        return True
-    if isinstance(err, EnergyResponseError):
-        return err.http_status is None or err.http_status >= 500
-    if isinstance(err, EnergyApiError):
-        return err.code == 500
-    return False
 
 
 def is_import_owner(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -409,28 +281,12 @@ def is_import_owner(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 def _classify(err: Exception) -> tuple[str, int | None]:
-    """Return ``(kind, code)`` of an error that a later run can repair.
-
-    The subclasses of ``EnergyApiError`` come first (#278 note 3).
-    """
-    code = getattr(err, "code", None)
-    code = code if isinstance(code, int) and not isinstance(code, bool) else None
-    if isinstance(err, EnergyTokenMissingError):
-        return "token_missing", code
-    if isinstance(err, EnergyAuthError):
-        return "auth", code
-    if isinstance(err, EnergyApiError):
-        return "api", code
-    if isinstance(err, EnergyResponseError):
-        return "response", None
-    if isinstance(err, EnergyTransportError | aiohttp.ClientError | TimeoutError):
+    """Return ``(kind, code)`` of an error that a later run can repair."""
+    classified = classify_core_error(err)
+    if classified is not None:
+        return classified
+    if isinstance(err, aiohttp.ClientError):
         return "transport", None
-    if isinstance(err, AuthError):  # the re-auth login of the coordinator failed
-        return "auth", None
-    if isinstance(err, ApiError):
-        return "api", None
-    if isinstance(err, ValueError):
-        return "plan", None
     if isinstance(err, RecorderTimeoutError):
         return "recorder_timeout", None
     if isinstance(err, HomeAssistantError):
@@ -723,21 +579,17 @@ class EnergyHistorySync:
             # A bad day of the energy service must not stop the hourly sync:
             # run the lookback anyway. Recorder errors end the pass (above).
             backfill_error = err
-        first = today - (LOOKBACK_DAYS - 1) * _DAY
-        await self._async_import_days([first + i * _DAY for i in range(LOOKBACK_DAYS)], rule, serial)
+        await self._async_import_days(lookback_days(today), rule, serial)
         if backfill_error is not None:
             raise backfill_error
 
     async def _async_backfill(self, rule: TimeRule, serial: str, today: date) -> None:
-        end = today - LOOKBACK_DAYS * _DAY  # the lookback window covers the rest
         done = self.backfill_day
-        if done is None:
-            start = await self._async_start_day(serial)
-            if start is None:
-                return
-            first = max(start, today - MAX_BACKFILL_DAYS * _DAY)
-        else:
-            first = done + _DAY
+        start = await self._async_start_day(serial) if done is None else None
+        bounds = backfill_bounds(done, start, today)
+        if bounds is None:
+            return
+        first, end = bounds
         try:
             await self._async_backfill_days(rule, serial, first, end)
         finally:
@@ -771,27 +623,13 @@ class EnergyHistorySync:
             day += _DAY
 
     def _record_day_failure(self, day: date) -> int:
-        failures = self._entry.data.get(CONF_ENERGY_BACKFILL_FAILURES)
-        count = 1
-        if isinstance(failures, Mapping) and failures.get("day") == day.isoformat():
-            previous = failures.get("count")
-            count = (previous if isinstance(previous, int) else 0) + 1
-        self.hass.config_entries.async_update_entry(
-            self._entry,
-            data={
-                **self._entry.data,
-                CONF_ENERGY_BACKFILL_FAILURES: {"day": day.isoformat(), "count": count},
-            },
-        )
+        count, updated = next_day_failure(self._entry.data, day)
+        self.hass.config_entries.async_update_entry(self._entry, data=updated)
         return count
 
     def _save_progress(self, day: date, *, skipped: bool = False) -> None:
-        data = {k: v for k, v in self._entry.data.items() if k != CONF_ENERGY_BACKFILL_FAILURES}
-        data[CONF_ENERGY_BACKFILL_DAY] = day.isoformat()
-        if skipped:
-            previous = data.get(CONF_ENERGY_BACKFILL_SKIPPED)
-            data[CONF_ENERGY_BACKFILL_SKIPPED] = (previous if isinstance(previous, int) else 0) + 1
-        self.hass.config_entries.async_update_entry(self._entry, data=data)
+        updated = advance_progress(self._entry.data, day, skipped=skipped)
+        self.hass.config_entries.async_update_entry(self._entry, data=updated)
         self._notify()
 
     async def _async_import_each_day(
@@ -828,7 +666,7 @@ class EnergyHistorySync:
             try:
                 return await self._async_request_once(func, *args)
             except Exception as err:
-                if attempt >= len(RETRY_DELAYS_SECONDS) or not _retryable(err):
+                if attempt >= len(RETRY_DELAYS_SECONDS) or not is_retryable_energy_error(err):
                     raise
                 delay = RETRY_DELAYS_SECONDS[attempt]
                 attempt += 1
@@ -926,7 +764,7 @@ class EnergyHistorySync:
             range_start=range_start,
             range_end=range_end,
         )
-        if plan.adjust_from is None and _same_rows(plan.rows_in_range, stored.inside):
+        if plan.adjust_from is None and stored.matches(plan.rows_in_range):
             return
         # Write the range and move the later rows with one adjust call. Do not
         # also write plan.rows_after: that would add the delta two times.
@@ -998,10 +836,9 @@ def async_build_entry_sync(
     if not entry.options.get(CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY):
         # Option off: forget the progress, so that turning it on again (for
         # example after the statistics were deleted) imports everything.
-        if any(key in entry.data for key in _PROGRESS_KEYS):
-            hass.config_entries.async_update_entry(
-                entry, data={k: v for k, v in entry.data.items() if k not in _PROGRESS_KEYS},
-            )
+        cleared = clear_progress(entry.data)
+        if cleared is not None:
+            hass.config_entries.async_update_entry(entry, data=cleared)
         return None
     if not energy_history_available(entry.data.get(CONF_REGION, DEFAULT_REGION)):
         return None
@@ -1086,47 +923,20 @@ def async_setup_services(hass: HomeAssistant) -> None:
 # Diagnostics
 # ---------------------------------------------------------------------------
 
-def _iso(value: datetime | None) -> str | None:
-    return value.isoformat() if value is not None else None
-
-
 def diagnostics_block(sync: EnergyHistorySync | None, entry: ConfigEntry) -> dict[str, Any]:
     """Return the ``energy_history`` diagnostics block.
 
     It has counts, codes, dates and the host. It never has an energy value,
     the serial or the token.
     """
-    rule = LABEL_TIME_RULE
-    status = sync.status if sync is not None else SyncStatus()
-    state = sync_state(sync.status if sync is not None else None)
-    return {
-        "enabled": bool(entry.options.get(CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY)),
-        "available": energy_history_available(entry.data.get(CONF_REGION, DEFAULT_REGION)),
-        "time_rule": rule.name if rule is not None else None,
-        "time_zone": str(rule.tz) if rule is not None else None,
-        "lookback_days": LOOKBACK_DAYS,
-        "state": state,
-        "stopped": status.stopped,
-        "reason": status.reason,
-        "host": sync.active_host if sync is not None else None,
-        "last_sync": _iso(status.last_sync),
-        "last_success": _iso(status.last_success),
-        "last_backfill_day": entry.data.get(CONF_ENERGY_BACKFILL_DAY),
-        "failed_backfill_day": entry.data.get(CONF_ENERGY_BACKFILL_FAILURES),
-        "last_error": (
-            {"kind": status.last_error[0], "code": status.last_error[1]}
-            if status.last_error is not None
-            else None
-        ),
-        "counts": {
-            "requests": status.requests,
-            "days": status.days,
-            "rows_written": status.rows_written,
-            "skipped_days": entry.data.get(CONF_ENERGY_BACKFILL_SKIPPED, 0),
-            "statistics": len(status.statistics),
-            "parse_issues": dict(sorted(status.parse_issues.items())),
-        },
-    }
+    return build_diagnostics_block(
+        status=sync.status if sync is not None else None,
+        enabled=bool(entry.options.get(CONF_ENERGY_HISTORY, DEFAULT_ENERGY_HISTORY)),
+        available=energy_history_available(entry.data.get(CONF_REGION, DEFAULT_REGION)),
+        rule=LABEL_TIME_RULE,
+        active_host=sync.active_host if sync is not None else None,
+        entry_data=entry.data,
+    )
 
 
 def sensor_attributes(sync: EnergyHistorySync, entry: ConfigEntry) -> dict[str, Any]:
@@ -1135,19 +945,12 @@ def sensor_attributes(sync: EnergyHistorySync, entry: ConfigEntry) -> dict[str, 
     Only dates, counts, codes, the host and fixed words. Never an energy
     value, the serial or the token.
     """
-    status = sync.status
-    skipped = entry.data.get(CONF_ENERGY_BACKFILL_SKIPPED, 0)
-    backfill_day = entry.data.get(CONF_ENERGY_BACKFILL_DAY)
-    kind, code = status.last_error if status.last_error is not None else (None, None)
-    return {
-        "last_backfill_day": backfill_day if isinstance(backfill_day, str) else None,
-        "skipped_days": skipped if isinstance(skipped, int) else 0,
-        "last_error_kind": kind,
-        "last_error_code": code,
-        "reason": status.reason,
-        "host": sync.active_host,
-        "schedule": "hourly" if sync.scheduled else "setup_only",
-    }
+    return build_sensor_attributes(
+        status=sync.status,
+        active_host=sync.active_host,
+        scheduled=sync.scheduled,
+        entry_data=entry.data,
+    )
 
 
 __all__ = [
@@ -1157,7 +960,6 @@ __all__ = [
     "LABEL_TIME_RULE",
     "LOOKBACK_DAYS",
     "MAX_IMPORT_DAYS",
-    "RECORDER_TIMEOUT_SECONDS",
     "REPAIR_REGION",
     "REPAIR_SIGNATURE",
     "REQUEST_DELAY_SECONDS",
@@ -1166,12 +968,7 @@ __all__ = [
     "SYNC_STATES",
     "RETRY_DELAYS_SECONDS",
     "MAX_DAY_FAILURES",
-    "RecorderTimeoutError",
-    "StatisticsNotStoredError",
     "EnergyHistorySync",
-    "RecorderStatisticsStore",
-    "StatisticsStore",
-    "StoredRange",
     "SyncStatus",
     "async_delete_repairs",
     "async_build_entry_sync",
