@@ -6,6 +6,7 @@ import dataclasses
 from collections.abc import Mapping
 
 from ...api import ITSSensors, ITSStatus
+from ...c3_frame import DEVICE_TYPE_C3
 from ...commands import HeatPumpCommand
 from ..adapter import BaseProtocolAdapter
 from ..base import DialectStateView
@@ -25,6 +26,7 @@ from .control import (
 from .decode import (
     KJRH120L_DHW_TEMP_MAX,
     KJRH120L_DHW_TEMP_MIN,
+    KJRH120L_HEADER_MARKER,
     KJRH120L_HMI_PARAMS_MIN_LEN,
     KJRH120L_HMI_PARAMS_SUBTYPE,
     KJRH120L_RUN_MODE_AUTO,
@@ -32,6 +34,7 @@ from .decode import (
     KJRH120L_RUN_MODE_HEAT,
     KJRH120L_SILENT_MIN_LEN,
     KJRH120L_SILENT_SUBTYPE,
+    KJRH120L_UNIT_PARAMS_MASK_START,
     KJRH120L_UNIT_PARAMS_MIN_LEN,
     KJRH120L_UNIT_PARAMS_SUBTYPE,
     Kjrh120lStatus,
@@ -201,6 +204,17 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
 
     def has_extended_telemetry(self, raw_frames: Mapping[int, bytes]) -> bool:
         return KJRH120L_UNIT_PARAMS_SUBTYPE in raw_frames
+
+    def redact_frame(self, frame: bytes) -> bytes:
+        if len(frame) < 12 or frame[0] != 0xAA or frame[2] != DEVICE_TYPE_C3:
+            return frame
+        body = frame[10:-1]
+        if (
+            body[:2] == bytes([KJRH120L_UNIT_PARAMS_SUBTYPE, KJRH120L_HEADER_MARKER])
+            and len(body) > KJRH120L_UNIT_PARAMS_MASK_START
+        ):
+            return frame[:10] + mask_kjrh120l_unit_params_serial(body) + frame[-1:]
+        return frame
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return kjrh120l_climate_view(status, ctx)

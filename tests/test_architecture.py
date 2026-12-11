@@ -669,3 +669,14 @@ def test_protocols_base_does_not_import_dialect_modules() -> None:
         "(project via ProtocolAdapter.project_state -> DialectStateView):\n"
         + "\n".join(violations)
     )
+
+
+def test_protocols_redact_does_not_import_dialect_modules() -> None:
+    """protocols/redact.py must dispatch via ProtocolAdapter.redact_frame (#499)."""
+    tree = _parse(PROTOCOLS_DIR / "redact.py")
+    violations = sorted(_dialect_symbols(tree, DIALECT_MODULES))
+    assert not violations, (
+        "protocols/redact.py must not import concrete dialect modules "
+        "(implement ProtocolAdapter.redact_frame instead):\n"
+        + "\n".join(violations)
+    )

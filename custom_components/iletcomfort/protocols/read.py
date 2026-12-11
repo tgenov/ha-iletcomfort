@@ -25,6 +25,7 @@ from ..api import (
 )
 from ..c3_frame import extract_c3_body, parse_hex_response
 from ..cloud import ApiError
+from .redact import redact_frame_hex_for_log
 
 if TYPE_CHECKING:
     from .base import ProtocolAdapter
@@ -48,9 +49,6 @@ def _log_raw_response(label: str, response_hex: str) -> None:
     """Debug-log a reply with every unit serial area masked."""
     if not _LOGGER.isEnabledFor(logging.DEBUG):
         return
-    # Imported lazily: redact imports the dialects, which import this module.
-    from .redact import redact_frame_hex_for_log
-
     _LOGGER.debug("%s raw response: %s", label, redact_frame_hex_for_log(response_hex))
 
 

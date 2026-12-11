@@ -23,6 +23,7 @@ from .const import CONF_APPLIANCE_CODE, DOMAIN
 from .coordinator import ILetComfortCoordinator
 from .energy_sync import diagnostics_block as energy_history_diagnostics
 from .protocols import flatten_status, get_adapter
+from .protocols.redact import format_hex
 
 # Account credentials are the only secrets in the entry. Region is kept as-is.
 # appliance_code is a device-unique identifier, so it is suffix-masked (see
@@ -63,15 +64,6 @@ def _isoformat(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def _format_hex(raw: bytes) -> str:
-    """Render raw frame bytes as comma-separated hex, matching the debug log.
-
-    Mirrors the formatting in ``coordinator.py`` so a diagnostics dump and a
-    ``STATUS RAW:`` / ``SENSORS RAW:`` log line are byte-for-byte comparable.
-    """
-    return ",".join(f"{b:02x}" for b in raw)
-
-
 def _serialize_frame(obj: Any) -> Any:
     """Convert a decoded status/sensors dataclass into a JSON-safe dict.
 
@@ -83,7 +75,7 @@ def _serialize_frame(obj: Any) -> Any:
         return obj
     data = flatten_status(obj) if isinstance(obj, ITSStatus) else asdict(obj)
     raw = data.pop("raw_body", b"")
-    data["raw_body"] = _format_hex(raw)
+    data["raw_body"] = format_hex(raw)
     return data
 
 
@@ -122,6 +114,7 @@ async def async_get_config_entry_diagnostics(
             raw_frames[raw_sensors[0]] = raw_sensors
 
     adapter = get_adapter(coordinator.sn8)
+    state_adapter = get_adapter(state.profile) if state is not None else adapter
     energy_merged = getattr(coordinator, "atw_energy_notify", None)
     if not isinstance(energy_merged, bytes):
         energy_merged = None
@@ -136,8 +129,7 @@ async def async_get_config_entry_diagnostics(
         else (
             bytes(sensors_obj.raw_body)
             if sensors_obj is not None
-            and sensors_obj.raw_body
-            and sensors_obj.raw_body[:1] != b"\x10"
+            and state_adapter.is_scannable_sensors_frame(bytes(sensors_obj.raw_body))
             else b""
         )
     )
@@ -195,7 +187,7 @@ async def async_get_config_entry_diagnostics(
             "kjrh120l_zone1_capable": coordinator.kjrh120l_zone1_capable,
             "probes": coordinator.capabilities.probes_as_dict(),
             "raw_frames": {
-                f"0x{subtype:02x}": _format_hex(body)
+                f"0x{subtype:02x}": format_hex(body)
                 for subtype, body in sorted(raw_frames.items())
             },
             # The merged 0x04 energy state actually applied: the latest valid
@@ -204,7 +196,7 @@ async def async_get_config_entry_diagnostics(
             # earlier value (it then keeps the counter in use).
             # raw_frames["0x04"] is the literal last frame.
             "atw_energy_notify_merged": (
-                _format_hex(energy_merged) if energy_merged is not None else None
+                format_hex(energy_merged) if energy_merged is not None else None
             ),
         },
         "appliance": appliance,

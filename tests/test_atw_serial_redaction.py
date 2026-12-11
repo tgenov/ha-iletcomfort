@@ -286,3 +286,39 @@ def test_redact_frame_for_log_preserves_kjrh120l_0x10_telemetry_and_masks_serial
 
     short_kjrh = _frame(bytes([0x10, 0xFE] + [0x11] * 138))
     assert redact_frame_for_log(short_kjrh) is short_kjrh
+
+
+def test_per_adapter_redact_frame_has_no_dialect_overlap() -> None:
+    """Each dialect redactor ignores frames belonging to other dialects (#499)."""
+    from custom_components.iletcomfort.protocols import (
+        AtwAdapter,
+        Kjrh120lAdapter,
+        StandardAdapter,
+    )
+
+    atw_frame = _frame(NORDIS_UNIT_PARAMS_0X10_FULL)
+    kjrh_body = bytearray(200)
+    kjrh_body[0] = 0x10
+    kjrh_body[1] = 0xFE
+    kjrh_body[140:160] = b"0000C317100003TEST01"
+    kjrh_frame = _frame(bytes(kjrh_body))
+
+    assert AtwAdapter().redact_frame(kjrh_frame) is kjrh_frame
+    assert Kjrh120lAdapter().redact_frame(atw_frame) is atw_frame
+    assert StandardAdapter().redact_frame(atw_frame) is atw_frame
+    assert StandardAdapter().redact_frame(kjrh_frame) is kjrh_frame
+
+
+def test_is_scannable_sensors_frame_skips_atw_0x10() -> None:
+    """ATW rejects 0x10 bodies from -35 offset scanning; other dialects scan non-empty bodies."""
+    from custom_components.iletcomfort.protocols import AtwAdapter, StandardAdapter
+
+    atw = AtwAdapter()
+    std = StandardAdapter()
+
+    assert atw.is_scannable_sensors_frame(b"") is False
+    assert atw.is_scannable_sensors_frame(b"\x02\x00\x01") is True
+    assert atw.is_scannable_sensors_frame(NORDIS_UNIT_PARAMS_0X10) is False
+    assert std.is_scannable_sensors_frame(b"") is False
+    assert std.is_scannable_sensors_frame(b"\x02\x00\x01") is True
+    assert std.is_scannable_sensors_frame(NORDIS_UNIT_PARAMS_0X10) is True

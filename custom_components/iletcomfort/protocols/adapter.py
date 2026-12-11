@@ -90,6 +90,12 @@ class BaseProtocolAdapter:
     def has_energy_frame(self, raw_frames: Mapping[int, bytes]) -> bool:
         return self.has_extended_telemetry(raw_frames)
 
+    def redact_frame(self, frame: bytes) -> bytes:
+        return frame
+
+    def is_scannable_sensors_frame(self, body: bytes) -> bool:
+        return bool(body)
+
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         return sensors.twin_temp if sensors is not None else None
 

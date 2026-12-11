@@ -428,6 +428,9 @@ class Kjr86t3Adapter(BaseProtocolAdapter):
     def describe_variant(self, status: ITSStatus | None) -> str:
         return "kjr86t3"
 
+    def redact_frame(self, frame: bytes) -> bytes:
+        return redact_kjr86t3_frame(frame)
+
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         return sensors.th_temp if sensors is not None else None
 

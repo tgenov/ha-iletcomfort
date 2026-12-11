@@ -29,7 +29,12 @@ from .cloud import ApiError
 from .const import CONF_REGION, DEFAULT_REGION, DOMAIN
 from .energy_cloud import EnergyCloudClient, EnergyCloudError
 from .protocols import build_page_query, get_adapter, page_reply_matches
-from .protocols.redact import redact_frame_for_log
+from .protocols.redact import (
+    redact_probe_body as redact_probe_body,
+)
+from .protocols.redact import (
+    redact_probe_frame as redact_probe_frame,
+)
 
 if TYPE_CHECKING:
     from .coordinator import ILetComfortCoordinator
@@ -64,9 +69,6 @@ _KNOWN_ENERGY_DATA_KEYS = frozenset(
 )
 _TEMP_UNITS = frozenset({"°C", "℃", "°F", "℉"})
 _HOUR_FORMAT = "%Y-%m-%d %H:%M:%S"
-# Any contiguous run of >=16 uppercase alphanumeric ASCII bytes in an unknown
-# frame body looks like a Midea serial and is zeroed out for defense in depth.
-_ASCII_SERIAL_RE = re.compile(rb"[0-9A-Z]{16,}")
 _API_ERROR_CODE_RE = re.compile(r"\bcode=(\d+)\b")
 
 
@@ -90,41 +92,6 @@ SERVICE_SCHEMA = vol.Schema(
         ),
     }
 )
-
-
-def _format_hex(raw: bytes) -> str:
-    return ",".join(f"{b:02x}" for b in raw)
-
-
-def _scrub_ascii_serials(body: bytes) -> bytes:
-    """Zero out any >=16-byte uppercase alphanumeric ASCII run in ``body``."""
-    if not _ASCII_SERIAL_RE.search(body):
-        return body
-    buf = bytearray(body)
-    for match in _ASCII_SERIAL_RE.finditer(body):
-        start, end = match.span()
-        buf[start:end] = bytes(end - start)
-    return bytes(buf)
-
-
-def redact_probe_frame(raw_hex: str) -> str:
-    """Redact known serial areas and any ASCII serial runs from a C3 frame hex."""
-    try:
-        frame = bytes(parse_hex_response(raw_hex))
-    except (TypeError, ValueError):
-        return ""
-    redacted = redact_frame_for_log(frame)
-    if len(redacted) >= 12 and redacted[0] == 0xAA:
-        body = redacted[10:-1]
-        scrubbed = _scrub_ascii_serials(body)
-        if scrubbed != body:
-            redacted = redacted[:10] + scrubbed + redacted[-1:]
-    return _format_hex(redacted)
-
-
-def redact_probe_body(body: bytes) -> str:
-    """Redact ASCII serial runs from an already-extracted C3 body."""
-    return _format_hex(_scrub_ascii_serials(bytes(body)))
 
 
 def extract_hourly_temperatures(hourly: Any) -> dict[int, float]:
