@@ -135,6 +135,8 @@ class AcquisitionTransition:
     watchdog_action: WatchdogAction | None = None
     log_events: tuple[tuple[int, str], ...] = ()
     reset_capabilities: bool = False
+    persist_counter_source: bool = False
+    observed_status: ITSStatus | None = None
 
 
 _UNSET = object()
@@ -562,6 +564,9 @@ class AcquisitionHealthStateMachine:
             publish_state=True,
             repair_action=repair_action,
             log_events=source_logs + contradiction_logs,
+            persist_counter_source=(
+                combined and self._counter_source.latched is not None
+            ),
         )
 
     def _check_energy_flag_contradiction(
@@ -826,6 +831,7 @@ class AcquisitionHealthStateMachine:
                 state=state,
                 publish_state=True,
                 watchdog_action=watchdog,
+                observed_status=decoded_status,
             ),
             decoded_status,
         )
@@ -921,6 +927,9 @@ class AcquisitionHealthStateMachine:
             publish_state=True,
             watchdog_action=watchdog,
             log_events=log_events,
+            persist_counter_source=(
+                self._combined and self._counter_source.latched is not None
+            ),
         )
 
     def on_link_outage_exceeded(self) -> AcquisitionTransition:

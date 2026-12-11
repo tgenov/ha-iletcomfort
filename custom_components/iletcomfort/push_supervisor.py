@@ -9,15 +9,15 @@
 
 It owns the start, stop and sync of the client, the hourly retry after a
 failed HA-primary start (#313), the push Repair issue (#316), the grace
-timer of an HA-primary outage (#315), the link token that drops events and
-frames from a stopped client (#315, #346), the certificate renewal-failed
-hook and the push diagnostics. The frame handling (the health machine
-transitions of a 0x01 / 0x04 frame) stays in the coordinator.
+timer of an HA-primary outage (#315), the phone-app status freshness
+watchdog (#129), the link token that drops events and frames from a stopped
+client (#315, #346), the certificate renewal-failed hook, frame dispatch
+into the health machine, and the push diagnostics.
 
 The supervisor does not know the coordinator (#358). It reads and asks its
 owner only through the narrow :class:`PushSupervisorHost` protocol, and gets
-the Home Assistant objects, the health machine and the frame handlers at
-construction. ``tests/test_architecture.py`` keeps it from importing the
+the Home Assistant objects, the health machine and its two owner callbacks
+at construction. ``tests/test_architecture.py`` keeps it from importing the
 coordinator.
 """
 
@@ -39,8 +39,8 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from .api import AppCert, ILetComfortClient, ITSStatus, mask_identifier
-from .const import DOMAIN, PUSH_OUTAGE_GRACE_SECONDS
-from .health import AcquisitionHealthStateMachine, AcquisitionTransition
+from .const import DOMAIN, MQTT_STATUS_STALE_AFTER, PUSH_OUTAGE_GRACE_SECONDS
+from .health import AcquisitionHealthStateMachine, AcquisitionTransition, WatchdogAction
 from .mqtt import ILetComfortPushClient
 from .mqtt_credentials import CERT_RENEW_RETRY, error_summary
 from .protocols import HeatPumpState, ProtocolAdapter, get_adapter
@@ -62,17 +62,10 @@ class ApplyTransition(Protocol):
     ) -> None: ...
 
 
-# The owner's frame handlers. The supervisor calls them only for a frame it
-# accepts (``accept_frame``); they get no client token.
-StatusHandler = Callable[[ITSStatus], None]
-EnergyHandler = Callable[[bytes, bool], None]
-
-
 @dataclass(frozen=True)
 class PushSupervisorConfig:
     """Configuration for :class:`PrimaryPushSupervisor`."""
 
-    phone_app: bool
     primary_push_requested: bool
     region: str
 
@@ -82,8 +75,6 @@ class PushSupervisorCallbacks:
     """Owner callbacks invoked by :class:`PrimaryPushSupervisor`."""
 
     apply_transition: ApplyTransition
-    on_status: StatusHandler
-    on_energy: EnergyHandler
     get_certificate: Callable[[], Awaitable[AppCert]]
 
 
@@ -139,12 +130,9 @@ class PrimaryPushSupervisor:
         self._hass = hass
         self._entry = entry
         self._machine = health_machine
-        self._phone_app = config.phone_app
         self._primary_push_requested = config.primary_push_requested
         self._region = config.region
         self._apply_transition = callbacks.apply_transition
-        self._on_status = callbacks.on_status
-        self._on_energy = callbacks.on_energy
         self._get_certificate = callbacks.get_certificate
         self._client: ILetComfortPushClient | None = None
         # After a failed start in HA-primary mode, polling continues and push
@@ -165,18 +153,24 @@ class PrimaryPushSupervisor:
         # Set on unload (async_stop): no poll that ends later can start
         # push again.
         self._closed = False
-        # HA-primary push link (#315): the grace timer for an outage (the
-        # health machine owns the outage state, #347), and the token of the
-        # current client's callbacks (a late callback from an older client is
-        # dropped).
+        # MQTT link timers: HA-primary outage grace (#315) and phone-app
+        # status freshness watchdog (#129), plus the token of the current
+        # client's callbacks (a late callback from an older client is dropped).
         self._outage_timer: Callable[[], None] | None = None
+        self._status_watchdog: Callable[[], None] | None = None
         self._link_token: object | None = None
 
     # -- state ---------------------------------------------------------------
 
-    def set_phone_app(self, phone_app: bool) -> None:
-        """Keep phone-app mode consistent when the owner flips operation mode."""
-        self._phone_app = phone_app
+    @property
+    def _phone_app(self) -> bool:
+        """True in phone-app coexistence mode (derived from the health machine)."""
+        return not self._machine.policy.allows_background_polling
+
+    @property
+    def watchdog_pending(self) -> bool:
+        """The phone-app status freshness watchdog timer is armed."""
+        return self._status_watchdog is not None
 
     @property
     def requested(self) -> bool:
@@ -275,7 +269,14 @@ class PrimaryPushSupervisor:
         """
         if not self.accept_frame(token, "status", live=True):
             return
-        self._on_status(status)
+        transition, _decoded_status = self._machine.on_push_status(
+            status,
+            sn8=self._host.sn8,
+            now=time.monotonic(),
+            cached_state=self._host.data,
+            received_at=dt_util.utcnow(),
+        )
+        self._apply_transition(transition)
 
     def handle_energy(
         self, energy_body: bytes, retain: bool = False, token: object | None = None
@@ -287,7 +288,17 @@ class PrimaryPushSupervisor:
         """
         if not self.accept_frame(token, "energy", live=not retain):
             return
-        self._on_energy(energy_body, retain)
+        now_utc = dt_util.utcnow()
+        transition = self._machine.on_push_energy(
+            energy_body,
+            sn8=self._host.sn8,
+            now=time.monotonic(),
+            cached_state=self._host.data,
+            received_at=None if retain else now_utc,
+            retained=retain,
+            observed_at=now_utc,
+        )
+        self._apply_transition(transition)
 
     def on_link(self, connected: bool, token: object | None = None) -> None:
         """Expose transport and device-status freshness without account polling.
@@ -396,6 +407,57 @@ class PrimaryPushSupervisor:
             return
         self._apply_transition(self._machine.on_link_outage_exceeded())
         self._host.async_update_listeners()
+
+    # -- status freshness watchdog (phone-app mode) --------------------------
+
+    def apply_watchdog_action(self, action: WatchdogAction | None) -> None:
+        """Apply a state-machine watchdog directive onto the freshness timer."""
+        if action == "schedule":
+            self._schedule_status_watchdog()
+        elif action == "cancel":
+            self.cancel_status_watchdog()
+
+    def cancel_status_watchdog(self) -> None:
+        """Cancel any armed phone-app status freshness watchdog timer."""
+        if self._status_watchdog is not None:
+            self._status_watchdog()
+            self._status_watchdog = None
+
+    @callback
+    def _on_status_watchdog(self, _now: Any) -> None:
+        """Run the MQTT status freshness check on the Home Assistant event loop."""
+        self.check_status_freshness()
+
+    def _schedule_status_watchdog(self) -> None:
+        self.cancel_status_watchdog()
+        if self._closed or not self._adapter().periodic_status_push:
+            return
+        self._status_watchdog = async_call_later(
+            self._hass,
+            MQTT_STATUS_STALE_AFTER,
+            HassJob(
+                self._on_status_watchdog,
+                "iLetComfort MQTT status freshness",
+                cancel_on_shutdown=True,
+                job_type=HassJobType.Callback,
+            ),
+        )
+
+    def check_status_freshness(self) -> None:
+        """Mark push unavailable when the connected device stops publishing status."""
+        self._status_watchdog = None
+        transition = self._machine.on_freshness_check(
+            sn8=self._host.sn8,
+            now=time.monotonic(),
+            push_enabled=self.requested,
+        )
+        self._apply_transition(transition)
+
+    @callback
+    def on_poll_finished(self) -> None:
+        """Reconcile HA-primary push lifecycle and outage grace after a poll."""
+        self.schedule_sync()
+        self.track_link()
 
     # -- Repair and diagnostics ----------------------------------------------
 
@@ -618,6 +680,7 @@ class PrimaryPushSupervisor:
         """
         self._closed = True
         self._cancel_outage_timer()
+        self.cancel_status_watchdog()
         task = self._sync_task
         self._sync_task = None
         if task is not None and not task.done():

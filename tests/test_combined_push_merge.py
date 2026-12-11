@@ -416,7 +416,7 @@ async def test_coordinator_poll_keeps_a_push_that_arrives_mid_poll(
                 "custom_components.iletcomfort.coordinator.asyncio.sleep",
                 new=AsyncMock(side_effect=_push_during_gap),
             ),
-            patch.object(coordinator, "schedule_push_sync"),
+            patch.object(coordinator.push_supervisor, "schedule_sync"),
         ):
             state = await coordinator._async_update_data()
 
@@ -610,7 +610,7 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
             patch(
                 "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
             ),
-            patch.object(coordinator, "schedule_push_sync"),
+            patch.object(coordinator.push_supervisor, "schedule_sync"),
         ):
             first = await coordinator._async_update_data()
             coordinator.async_set_updated_data(first)
@@ -675,7 +675,7 @@ def _make_coordinator(hass: HomeAssistant, mode: str, uid: str, *, push: bool = 
 async def _refresh(coordinator: ILetComfortCoordinator) -> HeatPumpState:
     with (
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
-        patch.object(coordinator, "schedule_push_sync"),
+        patch.object(coordinator.push_supervisor, "schedule_sync"),
     ):
         state = await coordinator._async_update_data()
     coordinator.async_set_updated_data(state)
