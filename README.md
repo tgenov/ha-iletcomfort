@@ -1,6 +1,6 @@
 # iLetComfort Heat Pump Integration for Home Assistant
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
 [![Validate](https://github.com/tgenov/ha-iletcomfort/actions/workflows/validate.yml/badge.svg)](https://github.com/tgenov/ha-iletcomfort/actions/workflows/validate.yml)
 [![Tests](https://github.com/tgenov/ha-iletcomfort/actions/workflows/tests.yml/badge.svg)](https://github.com/tgenov/ha-iletcomfort/actions/workflows/tests.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/tgenov/ha-iletcomfort)](https://github.com/tgenov/ha-iletcomfort/releases)
@@ -32,8 +32,8 @@ The integration selects the right protocol dialect automatically from your unit'
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=tgenov&repository=ha-iletcomfort&category=integration)
 
-1. Click the button above, or open Home Assistant and go to **HACS** > **Integrations** > three-dot menu > **Custom repositories** and add `https://github.com/tgenov/ha-iletcomfort` with category **Integration**.
-2. Search for "iLetComfort Heat Pump" in HACS and install it.
+1. Click the button above, or open Home Assistant and go to **HACS** and search for **"iLetComfort Heat Pump"**.
+2. Click **Download** to install the integration.
 3. Restart Home Assistant.
 
 ### Manual
