@@ -296,7 +296,7 @@ class AquapuraAdapter(BaseProtocolAdapter):
             return sensors.twout_temp
         return sensors.twin_temp
 
-    def climate_temp_bounds(
+    def _climate_temp_bounds(
         self, status: ITSStatus | None, set_mode: int | None
     ) -> tuple[float, float]:
         if status is not None:
@@ -313,7 +313,7 @@ class AquapuraAdapter(BaseProtocolAdapter):
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return legacy_climate_view(
             status,
-            lambda set_mode: self.climate_temp_bounds(status, set_mode),
+            lambda set_mode: self._climate_temp_bounds(status, set_mode),
             status_modes=_AQUAPURA_STATUS_TO_HVAC,
         )
 

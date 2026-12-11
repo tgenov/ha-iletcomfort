@@ -709,9 +709,12 @@ def test_aquapura_51byte_write_preserves_dhw_mode_bounds_and_echo_bytes():
     body[24] = 0x90  # sterilizeEn (0x80) | openPTC (0x10)
     body[26:31] = bytes([0x34, 0x25, 0x34, 0x2a, 0x01])  # vacation start/end/mode
 
+    from custom_components.iletcomfort.protocols import ViewContext
+
     adapter = get_adapter(ModelProfile.AQUAPURA)
     status = adapter.decode_status(decode_its_status(bytes(body)))
-    assert adapter.climate_temp_bounds(status, None) == (20.0, 75.0)
+    view = adapter.climate_view(status, ViewContext())
+    assert (view.min_temp, view.max_temp) == (20.0, 75.0)
 
     plan = adapter.plan_write(
         SetTargetTemperatureCommand(50),

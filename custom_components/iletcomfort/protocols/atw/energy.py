@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ...api import ITSStatus
-from ...c3_basic import C3BasicStatus
 from ..probes import CounterSource, ProbeOutcome
+from .c3_basic import C3BasicStatus
 from .decode import (
     _ENERGY_VOLTAGE_INDEX,
     ATW_ENERGY_FLAG_HEATING,

@@ -596,6 +596,8 @@ class Kjrh120l2Adapter(BaseProtocolAdapter):
     accepts_status_push = False
     # Each poll reads page 0x2F10 (EXV, flow, DC bus) and 0x2F12 (thermal energy).
     polls_extended_telemetry = True
+    baseline_diagnostic_keys: tuple[str, ...] = ("kjrh120l2",)
+    baseline_diagnostic_order: int = 30
 
     def plan_status_read(self) -> ReadPlan[ITSStatus]:
         return ReadPlan(
@@ -648,11 +650,6 @@ class Kjrh120l2Adapter(BaseProtocolAdapter):
         if sensors is None:
             return None
         return sensors.twout_temp if sensors.twout_temp is not None else sensors.twin_temp
-
-    def climate_temp_bounds(
-        self, status: ITSStatus | None, set_mode: int | None
-    ) -> tuple[float, float]:
-        return kjrh120l2_temp_bounds(status, set_mode)
 
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext

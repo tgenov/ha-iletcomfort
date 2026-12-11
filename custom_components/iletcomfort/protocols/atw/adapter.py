@@ -6,7 +6,6 @@ import dataclasses
 from collections.abc import Mapping
 
 from ...api import ITSSensors, ITSStatus
-from ...c3_basic import C3BasicStatus
 from ...commands import HeatPumpCommand
 from ..adapter import BaseProtocolAdapter
 from ..base import DialectStateView
@@ -21,15 +20,16 @@ from ..views import (
     ViewContext,
 )
 from ..write import WriteContext, WritePlan
+from .c3_basic import C3BasicStatus
 from .control import (
     ATW_DHW_FALLBACK_RANGE,
-    atw_climate_temp_bounds,
     atw_climate_view,
     atw_dhw_target_range,
     atw_zone2_climate_view,
     plan_atw_write,
 )
 from .decode import (
+    AtwFeatureStatus,
     _atw_reports_no_dhw,
     _is_27_byte_atw_status,
     _is_rotenso_atw_status,
@@ -63,6 +63,11 @@ class AtwAdapter(BaseProtocolAdapter):
     # C3 basic writes are opt-in: validated on one 171H120F variant only.
     offers_c3_basic_control = True
     supports_primary_push = True
+    baseline_diagnostic_keys: tuple[str, ...] = (
+        *(f"atw_{f.name}" for f in dataclasses.fields(AtwFeatureStatus)),
+        "c3_basic",
+    )
+    baseline_diagnostic_order: int = 20
     probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
     dhw_default_target_range: tuple[float, float] | None = ATW_DHW_FALLBACK_RANGE
 
@@ -145,10 +150,11 @@ class AtwAdapter(BaseProtocolAdapter):
             return None
         return sensors.th_temp
 
-    def climate_temp_bounds(
-        self, status: ITSStatus | None, set_mode: int | None
-    ) -> tuple[float, float]:
-        return atw_climate_temp_bounds(status, set_mode)
+    def has_extended_telemetry(self, raw_frames: Mapping[int, bytes]) -> bool:
+        return 0x10 in raw_frames
+
+    def has_energy_frame(self, raw_frames: Mapping[int, bytes]) -> bool:
+        return 0x10 in raw_frames or 0x04 in raw_frames
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return atw_climate_view(status, ctx)
@@ -157,9 +163,6 @@ class AtwAdapter(BaseProtocolAdapter):
         self, status: ITSStatus | None, ctx: ViewContext
     ) -> ClimateView:
         return atw_zone2_climate_view(status, ctx)
-
-    def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
-        return atw_c3_basic(status)
 
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
         basic = atw_c3_basic(status)
@@ -199,6 +202,7 @@ class AtwAdapter(BaseProtocolAdapter):
                 float(basic.zone1_target) if basic.zone1_water_temp else basic.room_target
             )
         return DialectStateView(
+            climate_current_temperature=self.climate_current_temperature(sensors),
             dhw_active=features.dhw_active,
             heating_active=atw_heating_active(features),
             reported_silent_level=features.silent_level,
@@ -226,7 +230,7 @@ class AtwAdapter(BaseProtocolAdapter):
     def entity_capabilities(
         self, status: ITSStatus | None, ctx: ViewContext
     ) -> EntityCapabilities:
-        basic = self.c3_basic(status)
+        basic = atw_c3_basic(status)
         controllable = basic if ctx.c3_basic_control else None
         control = controllable is not None
         double_zone = basic is not None and basic.double_zone

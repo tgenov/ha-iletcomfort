@@ -17,7 +17,6 @@ PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "custom_components" / "i
 PROTOCOLS_DIR = PACKAGE_ROOT / "protocols"
 
 PURE_CORE_FILES: tuple[Path, ...] = (
-    PACKAGE_ROOT / "c3_basic.py",
     PACKAGE_ROOT / "c3_frame.py",
     PACKAGE_ROOT / "capabilities.py",
     PACKAGE_ROOT / "commands.py",
@@ -431,7 +430,6 @@ WIRE_BUILDER_SYMBOLS = {"build_c3_query", "build_c3_frame", "build_c3_set"}
 # ``ffff<ss><ss><ss>ff``) are never silently bypassed (#413).
 WIRE_BUILDER_ALLOWLIST: dict[str, set[str]] = {
     "c3_frame.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
-    "c3_basic.py": {"build_c3_frame"},
     "api.py": {"build_c3_query"},
 }
 

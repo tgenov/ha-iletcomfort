@@ -135,9 +135,9 @@ Model decoding is gated on the `sn8` model code (shared by all units of a model;
 
 | File | Responsibility |
 |------|----------------|
-| `cloud.py` / `api.py` | `DollinCloudClient` (v1/v2 signing, auth, `AppCert`, `call_with_stale_retry`); pure-transport `ILetComfortClient`, `ITSStatus`/`ITSSensors` (with polymorphic `DialectStatus`), legacy 0x01/0x02 decoders. |
-| `c3_frame.py` / `c3_basic.py` | Low-level C3 framing and standard Midea C3 basic decode/SET builders (`171H120F`). |
-| `protocols/` | Pure sans-I/O dialect adapters (`standard`, `aquapura`, `atw/`, `kjrh120l/`, `kjr86t3`, `kjrh120l2`), `HeatPumpState`, `DialectStateView` & `ProtocolAdapter` (`base.py`), `EntityCapabilities`/`ClimateView` (`views.py`), `ReadPlan`/`WritePlan`, `OptionalProbe`, `PushEnergyRules`/`EnergyLedger`, `build_snapshot` (`snapshot.py`), serial redaction (`redact.py`). |
+| `dollin_protocol.py` / `cloud.py` / `api.py` | Pure sans-I/O Dollin v1/v2 request/response core; sync/async `DollinCloudClient` (`call_with_stale_retry`); pure-transport `ILetComfortClient`, `ITSStatus`/`ITSSensors` (with polymorphic `DialectStatus`), legacy 0x01/0x02 decoders. |
+| `c3_frame.py` | Low-level C3 framing (ATW C3 basic decode/SET builders live in `protocols/atw/c3_basic.py`). |
+| `protocols/` | Pure sans-I/O dialect adapters (`standard`, `aquapura`, `atw/`, `kjrh120l/`, `kjr86t3`, `kjrh120l2`), `HeatPumpState`, `DialectStateView` & `ProtocolAdapter` (`base.py`), `EntityCapabilities`/`ClimateView` (`views.py`), `ReadPlan`/`WritePlan`, `OptionalProbe`, `PushEnergyRules`/`EnergyLedger`, `build_snapshot`/`flatten_status` (`__init__.py`), serial redaction (`redact.py`). |
 | `coordinator.py` | `ILetComfortCoordinator` (`DataUpdateCoordinator[HeatPumpState | None]`): polling, re-auth, cache fallback, offline Repair, write lock, `PushSupervisorHost`. |
 | `energy_latest.py` | `EnergyLatestPoller`: optional cloud `getEnergyLatest` live electrical/thermal kW poller, session-disable latching, and allowlisted DEBUG logging. |
 | `health.py` / `counter_source.py` | Pure acquisition & health state machine (poll streaks, push freshness, combined-mode poll/push merge, contradiction guard) and session counter-source policy (`Undecided`/`Latched`). |

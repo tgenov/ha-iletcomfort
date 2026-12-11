@@ -1152,7 +1152,7 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
     # Live 0x10 sensor fields from the setup poll go unknown on push (#372).
     for field in _OVERLAY_SENSOR_FIELDS:
         assert getattr(after.sensors, field) is None, field
-    assert after.has_atw_0x10 is True
+    assert after.has_extended_telemetry is True
 
     coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
@@ -1181,7 +1181,7 @@ async def test_atw_status_push_does_not_freeze_instant_0x10_values_issue225(hass
     assert coord.data.compressor_frequency is None
     # The 0x10 frame is still retained, but the EXV sensor goes unknown
     # rather than reporting the not-decoded 0 (#111).
-    assert coord.data.has_atw_0x10 is True
+    assert coord.data.has_extended_telemetry is True
     assert coord.data.exv_opening is None
     assert coord.data.high_pressure is None
 

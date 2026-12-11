@@ -34,8 +34,8 @@ from ...api import (
     ITSStatus,
     valid_u16_counter,
 )
-from ...c3_basic import C3BasicStatus, decode_c3_basic
 from ..codecs import decode_signed_i8, mask_tail_bytes
+from .c3_basic import C3BasicStatus, decode_c3_basic
 
 ATW_DHW_SETPOINT_INDEX = 8
 ATW_ZONE1_SETPOINT_X2_INDEX = 9

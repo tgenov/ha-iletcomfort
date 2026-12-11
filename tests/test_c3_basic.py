@@ -33,21 +33,10 @@ from custom_components.iletcomfort.api import (
     AuthError,
     ILetComfortClient,
     ITSSensors,
+    ITSStatus,
     build_c3_query,
     extract_c3_body,
     parse_hex_response,
-)
-from custom_components.iletcomfort.c3_basic import (
-    C3_MODE_COOL,
-    C3_MODE_HEAT,
-    FEATURE_ECO,
-    FEATURE_SILENT,
-    C3BasicStatus,
-    UnsupportedC3Write,
-    apply_basic_changes,
-    build_basic_set,
-    build_feature_set,
-    decode_c3_basic,
 )
 from custom_components.iletcomfort.c3_frame import build_c3_frame
 from custom_components.iletcomfort.climate import (
@@ -83,6 +72,18 @@ from custom_components.iletcomfort.protocols.atw import (
     atw_dialect_status,
     atw_features,
     decode_atw_status,
+)
+from custom_components.iletcomfort.protocols.atw.c3_basic import (
+    C3_MODE_COOL,
+    C3_MODE_HEAT,
+    FEATURE_ECO,
+    FEATURE_SILENT,
+    C3BasicStatus,
+    UnsupportedC3Write,
+    apply_basic_changes,
+    build_basic_set,
+    build_feature_set,
+    decode_c3_basic,
 )
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8
 from custom_components.iletcomfort.select import ILetComfortMuteSelect
@@ -318,10 +319,9 @@ def test_italtherm_room_mode_decodes_heat_power_cool_and_room_target():
 
 def test_atw_c3_basic_is_gated_on_sn8():
     status = decode_atw_status(_body(ROTENSO_BASELINE))
-    assert get_adapter(ATW_SN8).c3_basic(status) is not None
-    assert get_adapter(None).c3_basic(status) is None
-    assert get_adapter(AQUAPURA_SN8).c3_basic(status) is None
-    assert get_adapter(ATW_SN8).c3_basic(None) is None
+    assert atw_c3_basic(status) is not None
+    assert atw_c3_basic(ITSStatus()) is None
+    assert atw_c3_basic(None) is None
 
 
 # ---------------------------------------------------------------------------
@@ -1158,16 +1158,20 @@ async def test_switches(hass: HomeAssistant):
         lambda state: state.eco_enabled,
     )
     assert eco.is_on is False
+    eco_status = dataclasses.replace(
+        coordinator.data.status,
+        dialect_status=dataclasses.replace(
+            atw_dialect_status(coordinator.data.status),
+            features=dataclasses.replace(
+                atw_features(coordinator.data.status), eco_mode=True
+            ),
+        ),
+    )
     coordinator.data = dataclasses.replace(
         coordinator.data,
-        status=dataclasses.replace(
-            coordinator.data.status,
-            dialect_status=dataclasses.replace(
-                atw_dialect_status(coordinator.data.status),
-                features=dataclasses.replace(
-                    atw_features(coordinator.data.status), eco_mode=True
-                ),
-            ),
+        status=eco_status,
+        dialect_view=get_adapter(ATW_SN8).project_state(
+            eco_status, coordinator.data.sensors
         ),
     )
     assert eco.is_on is True

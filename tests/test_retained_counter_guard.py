@@ -27,8 +27,6 @@ from custom_components.iletcomfort.protocols import (
     HeatPumpState,
     ProbeOutcome,
     get_adapter,
-)
-from custom_components.iletcomfort.protocols.snapshot import (
     guard_retained_energy_counters,
 )
 
