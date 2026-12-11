@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.58.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.58.1...v0.58.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **atw:** accept 3+ distinct idle slot temperatures in 0x02 schedule templates ([#508](https://github.com/tgenov/ha-iletcomfort/issues/508)) ([#509](https://github.com/tgenov/ha-iletcomfort/issues/509)) ([6d40d0a](https://github.com/tgenov/ha-iletcomfort/commit/6d40d0a9dfca30a35d5b170b1743c4b30860d1db))
+
 ## [0.58.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.58.0...v0.58.1) (2026-12-11)
 
 
