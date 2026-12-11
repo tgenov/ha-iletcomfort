@@ -515,7 +515,8 @@ def test_invalid_limits_fall_back() -> None:
     config = bytearray(CONFIG)
     config[43:47] = b"\xff\xff\xff\xff"
     status = decode_kjrh120l2_status(bytes(config), ENERGY)
-    assert ADAPTER.climate_temp_bounds(status, None) == (35.0, 65.0)
+    view = ADAPTER.climate_view(status, ViewContext())
+    assert (view.min_temp, view.max_temp) == (35.0, 65.0)
 
 
 def test_no_optional_entities() -> None:

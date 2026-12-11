@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 
 from ...api import ITSSensors, ITSStatus
@@ -13,8 +14,6 @@ from ..profile import ModelProfile
 from ..views import ClimateView, EntityCapabilities, EntitySupport, ViewContext
 from ..write import WriteContext, WritePlan
 from .control import (
-    KJRH120L_TEMP_MAX,
-    KJRH120L_TEMP_MIN,
     build_kjrh120l_query,
     kjrh120l_climate_view,
     kjrh120l_dhw_range,
@@ -35,6 +34,7 @@ from .decode import (
     KJRH120L_SILENT_SUBTYPE,
     KJRH120L_UNIT_PARAMS_MIN_LEN,
     KJRH120L_UNIT_PARAMS_SUBTYPE,
+    Kjrh120lStatus,
     apply_kjrh120l_hmi_params,
     apply_kjrh120l_silent,
     apply_kjrh120l_unit_params,
@@ -106,6 +106,10 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
     # Silent is status body[21] only; the legacy ITS ctrl_flag is not decoded
     # for this controller, so a body without body[21] reads unknown.
     legacy_silent_flag = False
+    baseline_diagnostic_keys: tuple[str, ...] = tuple(
+        f"kjrh120l_{f.name}" for f in dataclasses.fields(Kjrh120lStatus)
+    )
+    baseline_diagnostic_order: int = 10
 
     def build_query(self, subtype: int) -> str:
         return build_kjrh120l_query(subtype)
@@ -195,15 +199,8 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
             return sensors.twout_temp
         return sensors.twin_temp
 
-    def climate_temp_bounds(
-        self, status: ITSStatus | None, set_mode: int | None
-    ) -> tuple[float, float]:
-        return float(KJRH120L_TEMP_MIN), float(KJRH120L_TEMP_MAX)
-
-    def has_dual_zone_dhw(
-        self, status: ITSStatus | None, zone1_latched: bool
-    ) -> bool:
-        return kjrh120l_is_dual(status, zone1_latched)
+    def has_extended_telemetry(self, raw_frames: Mapping[int, bytes]) -> bool:
+        return KJRH120L_UNIT_PARAMS_SUBTYPE in raw_frames
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return kjrh120l_climate_view(status, ctx)
@@ -240,6 +237,7 @@ class Kjrh120lAdapter(BaseProtocolAdapter):
         else:
             silent_level = 2 if sensors.mute_level == 1 else 1
         return DialectStateView(
+            climate_current_temperature=self.climate_current_temperature(sensors),
             outdoor_temp=kjrh.outdoor_temp,
             silent_level=silent_level,
             silent_enabled=kjrh.silent,

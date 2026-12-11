@@ -11,8 +11,6 @@ from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.iletcomfort.api import (
-    MODE_COOL,
-    MODE_HEAT,
     ApiError,
     AuthError,
     ITSSensors,
@@ -35,7 +33,6 @@ from custom_components.iletcomfort.protocols import (
     StandardAdapter,
     build_snapshot,
     get_adapter,
-    has_dual_zone_dhw_state,
     merge_atw_energy_notify,
 )
 from custom_components.iletcomfort.protocols.atw import (
@@ -51,7 +48,7 @@ from custom_components.iletcomfort.protocols.profile import (
     KJRH120L_SN8,
     ModelProfile,
 )
-from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B
+from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A
 from tests.push_helpers import push_status
 from tests.snapshot_helpers import make_state
 from tests.test_atw_unit_params import NORDIS_UNIT_PARAMS_0X10
@@ -212,101 +209,85 @@ def test_make_state_builds_typed_snapshot_via_build_snapshot() -> None:
     )
     assert state.profile is ModelProfile.ATW
     assert state.variant == "atw_27_byte"
-    assert state.has_atw_0x10 is False
-    assert state.atw_c3_basic is not None
+    assert state.has_extended_telemetry is False
     assert state.climate_current_temperature is None
 
 
-def test_heat_pump_state_has_atw_0x10_follows_raw_frames_only() -> None:
+def test_heat_pump_state_has_extended_telemetry_follows_raw_frames_only() -> None:
     sensors_with_0x10 = ITSSensors(twout_temp=24.0, raw_body=NORDIS_UNIT_PARAMS_0X10)
+    atw = get_adapter(ATW_SN8)
 
     # raw_frames is authoritative: a 0x10-prefixed sensors body alone does not count.
-    missing = HeatPumpState(
-        profile=ModelProfile.ATW,
-        variant="atw_unclassified",
-        status=ITSStatus(),
-        sensors=sensors_with_0x10,
-        raw_frames={0x02: ATW_PLACEHOLDER_SENSORS_BODY},
+    missing = build_snapshot(
+        atw,
+        ITSStatus(),
+        sensors_with_0x10,
+        {0x02: ATW_PLACEHOLDER_SENSORS_BODY},
     )
-    assert missing.has_atw_0x10 is False
+    assert missing.has_extended_telemetry is False
 
-    present = HeatPumpState(
-        profile=ModelProfile.ATW,
-        variant="atw_unclassified",
-        status=ITSStatus(),
-        sensors=sensors_with_0x10,
-        raw_frames={0x10: NORDIS_UNIT_PARAMS_0X10},
+    present = build_snapshot(
+        atw,
+        ITSStatus(),
+        sensors_with_0x10,
+        {0x10: NORDIS_UNIT_PARAMS_0X10},
     )
-    assert present.has_atw_0x10 is True
+    assert present.has_extended_telemetry is True
 
 
-def test_heat_pump_state_climate_helpers_and_kjrh120l_dual() -> None:
-    aqua = HeatPumpState(
-        profile=ModelProfile.AQUAPURA,
-        variant="aquapura",
-        status=ITSStatus(),
-        sensors=ITSSensors(th_temp=0.0, twout_temp=31.0, twin_temp=28.0),
-    )
-    assert aqua.climate_current_temperature == 31.0
-    assert aqua.climate_temp_bounds(MODE_HEAT) == (10.0, 40.0)
-    assert aqua.climate_temp_bounds(MODE_COOL) == (12.0, 40.0)
-    assert aqua.atw_c3_basic is None
+def test_heat_pump_state_preprojects_climate_current_temperature() -> None:
+    from custom_components.iletcomfort.protocols import _ADAPTERS
 
-    # KJRH-120L temp bounds & dual-variant check including None data.
-    kjrh_state = HeatPumpState(
-        profile=ModelProfile.KJRH120L, variant="kjrh120l_pure_dhw", status=ITSStatus()
-    )
-    assert kjrh_state.climate_temp_bounds(MODE_HEAT) == (20.0, 70.0)
-    assert has_dual_zone_dhw_state(KJRH120L_SN8, None, True) is True
-    assert has_dual_zone_dhw_state(KJRH120L_SN8, None, False) is False
-    assert has_dual_zone_dhw_state(ATW_SN8, None, True) is False
-    assert (
-        has_dual_zone_dhw_state(
-            KJRH120L_SN8,
-            HeatPumpState(
-                profile=ModelProfile.KJRH120L,
-                variant="kjrh120l_pure_dhw",
-                status=MagicMock(raw_body=KJRH120L_SNAPSHOT_B),
-            ),
-            False,
+    sensors = ITSSensors(th_temp=42.0, twout_temp=31.0, twin_temp=28.0)
+    for adapter in _ADAPTERS.values():
+        snap = build_snapshot(adapter, ITSStatus(), sensors, {})
+        assert snap.climate_current_temperature == adapter.climate_current_temperature(
+            snap.sensors
         )
-        is False
-    )
+
+
+def test_dialect_extended_telemetry_and_energy_frame_flags() -> None:
+    atw = get_adapter(ATW_SN8)
+    assert atw.has_extended_telemetry({}) is False
+    assert atw.has_energy_frame({}) is False
+    assert atw.has_extended_telemetry({0x04: b"\x04"}) is False
+    assert atw.has_energy_frame({0x04: b"\x04"}) is True
+    assert atw.has_extended_telemetry({0x10: b"\x10"}) is True
+    assert atw.has_energy_frame({0x10: b"\x10"}) is True
+
+    kjrh = get_adapter(KJRH120L_SN8)
+    assert kjrh.has_extended_telemetry({}) is False
+    assert kjrh.has_extended_telemetry({0x10: b"\x10"}) is True
+    assert kjrh.has_energy_frame({0x10: b"\x10"}) is True
+
+    kjrh2 = get_adapter(ModelProfile.KJRH120L2)
+    assert kjrh2.has_extended_telemetry({}) is True
+    assert kjrh2.has_energy_frame({}) is True
+
+    std = get_adapter(None)
+    assert std.has_extended_telemetry({0x10: b"\x10", 0x04: b"\x04"}) is False
+    assert std.has_energy_frame({0x10: b"\x10", 0x04: b"\x04"}) is False
 
 
 def test_all_dialect_adapters_implement_common_seam() -> None:
-    """Every dialect owns its temperature routing, bounds, and variant rules (#110)."""
+    """Every dialect owns its temperature routing and variant rules (#110)."""
     std = get_adapter(None)
     assert std.climate_current_temperature(ITSSensors(twin_temp=22.0, th_temp=45.0)) == 22.0
-    assert std.climate_temp_bounds(None, MODE_HEAT) == (10.0, 40.0)
-    assert std.has_dual_zone_dhw(None, True) is False
-    assert std.c3_basic(None) is None
 
     aqua = get_adapter(AQUAPURA_SN8)
     assert aqua.climate_current_temperature(ITSSensors(th_temp=42.0, twout_temp=30.0)) == 42.0
     assert aqua.climate_current_temperature(ITSSensors(th_temp=0.0, twout_temp=30.0)) == 30.0
-    assert aqua.climate_temp_bounds(None, MODE_COOL) == (12.0, 40.0)
-    assert aqua.has_dual_zone_dhw(None, True) is False
-    assert aqua.c3_basic(None) is None
 
     atw = get_adapter(ATW_SN8)
-    atw_status = decode_atw_status(NORDIS_ATW_STATUS_FRAMES["issue132"])
     assert atw.climate_current_temperature(
         ITSSensors(twout_temp=34.0, raw_body=NORDIS_UNIT_PARAMS_0X10)
     ) == 34.0
     assert atw.climate_current_temperature(
         ITSSensors(th_temp=46.0, raw_body=ATW_PLACEHOLDER_SENSORS_BODY)
     ) is None
-    assert atw.climate_temp_bounds(atw_status, MODE_HEAT) == (25.0, 55.0)
-    assert atw.has_dual_zone_dhw(atw_status, True) is False
-    assert atw.c3_basic(atw_status) is atw_c3_basic(atw_status)
 
     kjrh = get_adapter(KJRH120L_SN8)
     assert kjrh.climate_current_temperature(ITSSensors(twin_temp=19.0)) == 19.0
-    assert kjrh.climate_temp_bounds(None, MODE_HEAT) == (20.0, 70.0)
-    assert kjrh.has_dual_zone_dhw(None, True) is True
-    assert kjrh.has_dual_zone_dhw(None, False) is False
-    assert kjrh.c3_basic(atw_status) is None
 
 
 def test_every_registered_adapter_implements_the_full_protocol() -> None:
@@ -440,7 +421,7 @@ def test_build_snapshot_applies_atw_overlays_and_energy_last() -> None:
     assert state.status.total_kwh == 99999
     assert state.status.total_thermal_kwh == 88888
     assert state.sensors.t4_temp == -5.0
-    assert state.has_atw_0x10 is True
+    assert state.has_extended_telemetry is True
 
     # Re-building on the built snapshot is idempotent (status push path).
     again = build_snapshot(

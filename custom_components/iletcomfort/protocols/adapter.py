@@ -14,7 +14,6 @@ from .views import NO_ZONE2_VIEW, ClimateView, ViewContext
 
 if TYPE_CHECKING:
     from ..api import ITSSensors, ITSStatus
-    from ..c3_basic import C3BasicStatus
 
 
 class BaseProtocolAdapter:
@@ -35,6 +34,8 @@ class BaseProtocolAdapter:
     latches_zone1_capability: bool = False
     legacy_silent_flag: bool = True
     polls_extended_telemetry: bool = False
+    baseline_diagnostic_keys: tuple[str, ...] = ()
+    baseline_diagnostic_order: int = 100
 
     def build_query(self, subtype: int) -> str:
         return build_c3_query(subtype)
@@ -83,15 +84,14 @@ class BaseProtocolAdapter:
     def observed_zone1(self, status: ITSStatus) -> bool:
         return False
 
+    def has_extended_telemetry(self, raw_frames: Mapping[int, bytes]) -> bool:
+        return self.polls_extended_telemetry
+
+    def has_energy_frame(self, raw_frames: Mapping[int, bytes]) -> bool:
+        return self.has_extended_telemetry(raw_frames)
+
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         return sensors.twin_temp if sensors is not None else None
-
-    def climate_temp_bounds(
-        self, status: ITSStatus | None, set_mode: int | None
-    ) -> tuple[float, float]:
-        from .standard import default_climate_temp_bounds
-
-        return default_climate_temp_bounds(set_mode)
 
     def restore_set_mode(self, status: ITSStatus) -> int | None:
         if status.mode == 0:
@@ -99,14 +99,6 @@ class BaseProtocolAdapter:
         from ..api import QUERY_TO_SET_MODE
 
         return QUERY_TO_SET_MODE.get(status.mode)
-
-    def has_dual_zone_dhw(
-        self, status: ITSStatus | None, zone1_latched: bool
-    ) -> bool:
-        return False
-
-    def c3_basic(self, status: ITSStatus | None) -> C3BasicStatus | None:
-        return None
 
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
         return None
@@ -125,6 +117,7 @@ class BaseProtocolAdapter:
         else:
             silent_enabled = sensors.ctrl_flag == 1
         return DialectStateView(
+            climate_current_temperature=self.climate_current_temperature(sensors),
             silent_level=silent_level,
             silent_enabled=silent_enabled,
             dhw_target_temp=self.dhw_target_temp(status),

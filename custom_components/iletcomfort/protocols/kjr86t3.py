@@ -431,11 +431,6 @@ class Kjr86t3Adapter(BaseProtocolAdapter):
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         return sensors.th_temp if sensors is not None else None
 
-    def climate_temp_bounds(
-        self, status: ITSStatus | None, set_mode: int | None
-    ) -> tuple[float, float]:
-        return float(KJR86T3_TEMP_MIN), float(KJR86T3_TEMP_MAX)
-
     def dhw_target_temp(self, status: ITSStatus) -> float | None:
         return status.t5s_def
 

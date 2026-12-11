@@ -27,7 +27,6 @@ from custom_components.iletcomfort.api import (
     build_c3_query,
     decode_its_status,
 )
-from custom_components.iletcomfort.c3_basic import UnsupportedC3Write
 from custom_components.iletcomfort.c3_frame import build_c3_frame
 from custom_components.iletcomfort.commands import (
     HeatPumpCommand,
@@ -55,6 +54,7 @@ from custom_components.iletcomfort.protocols import (
     get_adapter,
 )
 from custom_components.iletcomfort.protocols.atw import decode_atw_status
+from custom_components.iletcomfort.protocols.atw.c3_basic import UnsupportedC3Write
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8
 from tests.kjrh120l_snapshots import KJRH120L_SNAPSHOT_A, KJRH120L_SNAPSHOT_B

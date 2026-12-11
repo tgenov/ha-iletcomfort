@@ -453,9 +453,9 @@ def test_galmet_issue118_0x10_decodes_total_thermal_energy_and_sensor():
     by_key = {desc.key: desc for desc in SENSOR_DESCRIPTIONS}
     thermal_desc = by_key["total_thermal_energy"]
     assert thermal_desc.entity_registry_enabled_default is False
-    data_with_0x10 = make_state(out_st, out_sens, {0x10: galmet_0x10})
+    data_with_0x10 = make_state(out_st, out_sens, {0x10: galmet_0x10}, sn8=ATW_SN8)
     assert thermal_desc.value_fn(data_with_0x10) == 7759
-    assert thermal_desc.value_fn(make_state(out_st, out_sens, {})) is None
+    assert thermal_desc.value_fn(make_state(out_st, out_sens, {}, sn8=ATW_SN8)) is None
 
 
 async def test_coordinator_transient_0x10_failure_uses_cached_body_without_zero_reset(

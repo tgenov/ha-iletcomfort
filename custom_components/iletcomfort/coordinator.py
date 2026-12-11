@@ -35,7 +35,6 @@ from .api import (
     ITSStatus,
     mask_identifier,
 )
-from .c3_basic import C3BasicStatus
 from .capabilities import DeviceCapabilities
 from .cloud import async_call_with_stale_retry
 from .commands import HeatPumpCommand
@@ -331,24 +330,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
     def c3_basic_control_enabled(self) -> bool:
         """Return whether the owner opted into C3 basic control for this unit."""
         return self._c3_basic_control
-
-    @property
-    def c3_basic(self) -> C3BasicStatus | None:
-        """Decoded C3 basic status for an ATW unit (sn8 171H120F), else None."""
-        if self.data is None:
-            return None
-        basic = self.data.atw_c3_basic
-        return basic if isinstance(basic, C3BasicStatus) else None
-
-    @property
-    def c3_basic_controllable(self) -> C3BasicStatus | None:
-        """The C3 basic status when the owner enabled C3 basic control.
-
-        Control is opt-in (options flow): it is hardware-validated on one
-        model variant only, so other 171H120F variants keep their existing
-        behaviour until an owner confirms it on their unit.
-        """
-        return self.c3_basic if self._c3_basic_control else None
 
     @property
     def kjrh120l_zone1_capable(self) -> bool:

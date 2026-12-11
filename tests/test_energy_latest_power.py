@@ -106,6 +106,8 @@ def test_heat_pump_state_device_0x10_takes_precedence_over_cloud_power() -> None
         variant="atw",
         status=device_status,
         raw_frames={0x10: b"\x10" + b"\x00" * 95},
+        has_extended_telemetry=True,
+        has_energy_frame=True,
         cloud_instant_power_kw=1.43,
         cloud_thermal_power_kw=6.10,
     )

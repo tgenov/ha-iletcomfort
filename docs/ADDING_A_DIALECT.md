@@ -145,7 +145,8 @@ class MyModelAdapter(BaseProtocolAdapter):
         self, status: ITSStatus, sensors: ITSSensors | None
     ) -> DialectStateView:
         dm = my_model_status(status)
-        return DialectStateView(
+        return dataclasses.replace(
+            super().project_state(status, sensors),
             zone1_power=dm.zone1_power,
         )
 
@@ -159,7 +160,7 @@ class MyModelAdapter(BaseProtocolAdapter):
     ) -> ClimateView:
         return legacy_climate_view(
             status,
-            lambda mode: self.climate_temp_bounds(status, mode),
+            default_climate_temp_bounds,
             read_only_reason="Write commands have not been validated for this model yet",
             controls_hidden=True,
         )
