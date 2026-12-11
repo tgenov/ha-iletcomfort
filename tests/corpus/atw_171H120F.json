@@ -536,5 +536,37 @@
       "twin_temp": null,
       "twout_temp": null
     }
+  },
+  {
+    "id": "atw_york_27byte_75byte_idle_three_temps_issue508",
+    "source_issue": "#508",
+    "hardware": "YORK ATW (27-byte Space+DHW status + 75-byte all-idle 0x02 schedule with 3 distinct slot temps 36/35/40 C)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_27_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,17,3d,90,03,03,23,28,2e,30,41,23,19,05,37,19,19,05,3c,22,3c,14,2f,00,60,03,03",
+      "0x02": "02,00,03,24,00,00,00,00,03,24,00,00,00,00,03,23,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00,03,28,00,00,00,00",
+      "0x05": "05,00,0c,00,0f,00,16,00,07,00",
+      "0x07": "07,00,08,00,13,00,06"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "pump_system": true,
+      "set_temperature": 46,
+      "t5s_def": 35.0,
+      "box_bottom_temp": 47.0,
+      "error_code": 0,
+      "comp_running": null,
+      "comp_frq": null
+    },
+    "expected_sensors": {
+      "th_temp": 47.0,
+      "t4_temp": null,
+      "twin_temp": null,
+      "twout_temp": null
+    }
   }
 ]
