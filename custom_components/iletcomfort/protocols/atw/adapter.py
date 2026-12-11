@@ -6,6 +6,7 @@ import dataclasses
 from collections.abc import Mapping
 
 from ...api import ITSSensors, ITSStatus
+from ...c3_frame import DEVICE_TYPE_C3
 from ...commands import HeatPumpCommand
 from ..adapter import BaseProtocolAdapter
 from ..base import DialectStateView
@@ -29,6 +30,8 @@ from .control import (
     plan_atw_write,
 )
 from .decode import (
+    ATW_UNIT_PARAMS_MASK_START,
+    ATW_UNIT_PARAMS_SUBTYPE,
     AtwFeatureStatus,
     _atw_reports_no_dhw,
     _is_27_byte_atw_status,
@@ -38,6 +41,7 @@ from .decode import (
     atw_heating_active,
     atw_sensors_are_placeholder,
     decode_atw_status,
+    mask_atw_unit_params_serial,
 )
 from .energy import (
     ATW_PUSH_ENERGY,
@@ -155,6 +159,23 @@ class AtwAdapter(BaseProtocolAdapter):
 
     def has_energy_frame(self, raw_frames: Mapping[int, bytes]) -> bool:
         return 0x10 in raw_frames or 0x04 in raw_frames
+
+    def redact_frame(self, frame: bytes) -> bytes:
+        if len(frame) < 12 or frame[0] != 0xAA or frame[2] != DEVICE_TYPE_C3:
+            return frame
+        body = frame[10:-1]
+        # KJRH-120L 0x10 replies start with 10 FE and are masked by Kjrh120lAdapter
+        # from body[140] so live power fields at body[102..137] stay intact (#413).
+        if (
+            body[:1] == bytes([ATW_UNIT_PARAMS_SUBTYPE])
+            and body[1:2] != b"\xfe"
+            and len(body) > ATW_UNIT_PARAMS_MASK_START
+        ):
+            return frame[:10] + mask_atw_unit_params_serial(body) + frame[-1:]
+        return frame
+
+    def is_scannable_sensors_frame(self, body: bytes) -> bool:
+        return bool(body) and body[:1] != bytes([ATW_UNIT_PARAMS_SUBTYPE])
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return atw_climate_view(status, ctx)

@@ -37,6 +37,7 @@ from .kjrh120l2 import Kjrh120l2Adapter
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile, appliance_sn8, resolve_profile, sn8_from_serial
 from .read import ReadPlan
+from .redact import register_frame_redactors
 from .standard import StandardAdapter
 from .views import (
     REMOVABLE_CAPABILITIES,
@@ -65,6 +66,8 @@ _ADAPTERS: dict[ModelProfile, ProtocolAdapter] = {
     ModelProfile.KJR86T3: Kjr86t3Adapter(),
     ModelProfile.KJRH120L2: Kjrh120l2Adapter(),
 }
+
+register_frame_redactors(adapter.redact_frame for adapter in _ADAPTERS.values())
 
 # Baseline diagnostics keys derived from registered adapters in stable order
 # so existing diagnostics dumps keep their historical schema (#236).

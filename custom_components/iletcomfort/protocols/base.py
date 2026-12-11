@@ -610,6 +610,16 @@ class ProtocolAdapter(Protocol):
     def has_energy_frame(self, raw_frames: Mapping[int, bytes]) -> bool:
         """Return True when a frame carrying thermal energy counters is present."""
 
+    def redact_frame(self, frame: bytes) -> bytes:
+        """Mask any serial bytes this dialect embeds in a raw C3 frame.
+
+        Must return ``frame`` unchanged (the same object) when ``frame`` does
+        not match a serial-bearing reply of this dialect.
+        """
+
+    def is_scannable_sensors_frame(self, body: bytes) -> bool:
+        """Return True when ``body`` may be offset-scanned as a 0x02 sensors frame."""
+
     def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         """Return the dialect-appropriate climate current temperature."""
 
