@@ -268,15 +268,20 @@ def test_unused_temperature_marker_stays_unknown() -> None:
 # -- client reads -------------------------------------------------------------------
 
 
-def test_client_queries_route_to_page_reads() -> None:
+async def test_client_queries_route_to_page_reads() -> None:
+    from unittest.mock import AsyncMock
+
     client = _client()
     replies = _replies()
     adapter = get_adapter(KJRH120L2_SN8)
     with patch.object(
-        client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
+        client,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        side_effect=lambda _code, cmd: replies[cmd],
     ) as send:
-        status = client.query_status("APPL1", adapter.plan_status_read())
-        sensors = client.query_sensors("APPL1", adapter.plan_sensors_read())
+        status = await client.async_query_status("APPL1", adapter.plan_status_read())
+        sensors = await client.async_query_sensors("APPL1", adapter.plan_sensors_read())
     assert status.raw_body == CONFIG
     assert status.total_kwh == 3342.0
     assert sensors.raw_body == TELEMETRY
@@ -291,17 +296,19 @@ def test_client_queries_route_to_page_reads() -> None:
 @pytest.mark.parametrize(
     ("method", "plan_method"),
     [
-        ("query_status", "plan_status_read"),
-        ("query_sensors", "plan_sensors_read"),
+        ("async_query_status", "plan_status_read"),
+        ("async_query_sensors", "plan_sensors_read"),
     ],
 )
-def test_echoed_page_query_raises(method: str, plan_method: str) -> None:
+async def test_echoed_page_query_raises(method: str, plan_method: str) -> None:
+    from unittest.mock import AsyncMock
+
     client = _client()
     plan = getattr(get_adapter(KJRH120L2_SN8), plan_method)()
-    with patch.object(client, "send_hex_command", return_value=ECHO), pytest.raises(
-        ApiError
-    ):
-        getattr(client, method)("APPL1", plan)
+    with patch.object(
+        client, "async_send_hex_command", new_callable=AsyncMock, return_value=ECHO
+    ), pytest.raises(ApiError):
+        await getattr(client, method)("APPL1", plan)
 
 
 def test_page_mismatch_error_does_not_contain_the_reply() -> None:
@@ -323,17 +330,24 @@ def test_page_echo_error_shows_the_short_body() -> None:
     assert "1 body bytes, starting 01" in message
 
 
-def test_echoed_energy_page_keeps_configuration() -> None:
+async def test_echoed_energy_page_keeps_configuration() -> None:
     """A 0x2F12 echo leaves energy unknown; the 0x2010 state is still read."""
+    from unittest.mock import AsyncMock
+
     client = _client()
     replies = {
         build_kjrh120l2_page_query(0x2010): PAGE_2010_HEATING,
         build_kjrh120l2_page_query(0x2F12): ECHO,
     }
     with patch.object(
-        client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
+        client,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        side_effect=lambda _code, cmd: replies[cmd],
     ):
-        status = client.query_status("APPL1", get_adapter(KJRH120L2_SN8).plan_status_read())
+        status = await client.async_query_status(
+            "APPL1", get_adapter(KJRH120L2_SN8).plan_status_read()
+        )
     assert status.mode_name == "Heat"
     assert status.dialect_status is not None
     assert kjrh120l2_status(status).zone1_target == 65.0
@@ -671,10 +685,11 @@ async def test_setup_exposes_read_only_page_entities(hass) -> None:
         ),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
-        client.list_appliances.return_value = [
-            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8}
-        ]
+        client.access_token = "tok"
+        client.async_login = AsyncMock(return_value={"accessToken": "tok"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[{"applianceCode": "APPL1", "sn8": KJRH120L2_SN8}]
+        )
         client.async_query_status = AsyncMock(
             return_value=decode_kjrh120l2_status(CONFIG, ENERGY)
         )
@@ -739,17 +754,18 @@ async def test_climate_service_sends_validated_target_write(hass) -> None:
         ),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
-        client.list_appliances.return_value = [
-            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8}
-        ]
+        client.access_token = "tok"
+        client.async_login = AsyncMock(return_value={"accessToken": "tok"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[{"applianceCode": "APPL1", "sn8": KJRH120L2_SN8}]
+        )
         client.async_query_status = AsyncMock(
             return_value=decode_kjrh120l2_status(CONFIG, ENERGY)
         )
         client.async_query_sensors = AsyncMock(
             return_value=decode_kjrh120l2_sensors(TELEMETRY)
         )
-        client.query_hex_command.return_value = PAGE_2010_HEATING
+        client.async_query_hex_command = AsyncMock(return_value=PAGE_2010_HEATING)
         client.async_send_hex_command = AsyncMock(return_value=WRITE_REPLY_TARGET_63)
         entry = MockConfigEntry(
             domain=DOMAIN,

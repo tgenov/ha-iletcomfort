@@ -51,8 +51,8 @@ from custom_components.iletcomfort.protocols import (
     WriteContext,
     WritePlan,
     WriteRefused,
+    async_run_write_plan,
     get_adapter,
-    run_write_plan,
 )
 from custom_components.iletcomfort.protocols.atw import decode_atw_status
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
@@ -746,29 +746,29 @@ class _Transport:
         self.replies = replies
         self.sent: list[str] = []
 
-    def __call__(self, command_hex: str) -> str:
+    async def __call__(self, command_hex: str) -> str:
         self.sent.append(command_hex)
         return self.replies.get(command_hex, ACK)
 
 
 @pytest.mark.parametrize("row", list(ROWS.values()), ids=list(ROWS))
-def test_dialect_write_table(row: Row) -> None:
+async def test_dialect_write_table(row: Row) -> None:
     adapter = get_adapter(row.sn8)
     transport = _Transport(row.replies)
 
-    def _plan_and_run() -> dict[str, Any]:
+    async def _plan_and_run() -> dict[str, Any]:
         plan = adapter.plan_write(row.command, row.ctx)
-        return run_write_plan(plan, transport)
+        return await async_run_write_plan(plan, transport)
 
     if row.error is None:
-        result = _plan_and_run()
+        result = await _plan_and_run()
         assert tuple(transport.sent) == row.sent
         assert result["sent"] == row.sent[-1]
         return
 
     error_type, match = row.error
     with pytest.raises(error_type, match=match):
-        _plan_and_run()
+        await _plan_and_run()
     # Refusals never reach a SET: at most the fresh read the plan asked for.
     assert tuple(transport.sent) == row.sent
 

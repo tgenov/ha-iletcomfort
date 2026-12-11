@@ -75,7 +75,6 @@ class EnergyLatestPoller:
             return None
         if self._client is None:
             self._client = EnergyCloudClient(
-                None,
                 region,
                 token_provider=self._token_provider,
                 websession=self._websession_provider(),
@@ -127,8 +126,5 @@ class EnergyLatestPoller:
         return None
 
     def close(self) -> None:
-        """Close the lazily created energy cloud client if open."""
-        if self._client is not None:
-            client = self._client
-            self._client = None
-            client.close()
+        """Release the lazily created energy cloud client reference."""
+        self._client = None

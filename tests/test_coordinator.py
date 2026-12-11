@@ -313,7 +313,7 @@ async def test_first_refresh_populates_appliance_meta_by_code(hass: HomeAssistan
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
-    client.load_token.return_value = True  # skip login path
+    client.access_token = "tok"
     matching = {
         "applianceCode": "APPL1",
         "applianceType": "0xC3",
@@ -325,7 +325,7 @@ async def test_first_refresh_populates_appliance_meta_by_code(hass: HomeAssistan
         "online": "1",
     }
     other = {"applianceCode": "OTHER", "applianceType": "0x00"}
-    client.list_appliances.return_value = [other, matching]
+    client.async_list_appliances.return_value = [other, matching]
 
     with patch.object(
         ILetComfortCoordinator, "async_config_entry_first_refresh", new=AsyncMock()
@@ -345,8 +345,8 @@ async def test_ensure_appliance_meta_failure_leaves_none_and_does_not_block(
         coord = ILetComfortCoordinator(hass, entry)
 
     client = mock_cls.return_value
-    client.load_token.return_value = True  # skip login path
-    client.list_appliances.side_effect = ApiError("boom")
+    client.access_token = "tok"
+    client.async_list_appliances.side_effect = ApiError("boom")
 
     first_refresh = AsyncMock()
     with patch.object(
@@ -628,7 +628,7 @@ async def test_poll_recovers_missing_model_metadata(hass: HomeAssistant):
         coord = ILetComfortCoordinator(hass, entry)
     client = cls.return_value
     matching = {"applianceCode": "APPL1", "sn8": "171H120F"}
-    client.list_appliances.side_effect = [ApiError("temporary failure"), [matching]]
+    client.async_list_appliances.side_effect = [ApiError("temporary failure"), [matching]]
     await coord._ensure_appliance_meta()
     assert coord.appliance_meta is None
     client.async_query_status.return_value = ITSStatus()
@@ -640,7 +640,7 @@ async def test_poll_recovers_missing_model_metadata(hass: HomeAssistant):
     assert coord.sn8 == "171H120F"
     assert client.async_query_status.call_args.args[0] == "APPL1"
     assert client.async_query_status.call_args.args[1].description == "c3_status_0x01"
-    assert client.list_appliances.call_count == 2
+    assert client.async_list_appliances.call_count == 2
 
 
 async def test_metadata_never_uses_a_different_appliance(hass: HomeAssistant):
@@ -648,7 +648,7 @@ async def test_metadata_never_uses_a_different_appliance(hass: HomeAssistant):
     entry.add_to_hass(hass)
     with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as cls:
         coord = ILetComfortCoordinator(hass, entry)
-    cls.return_value.list_appliances.return_value = [
+    cls.return_value.async_list_appliances.return_value = [
         {"applianceCode": "OTHER", "sn8": "17100003"}
     ]
     await coord._ensure_appliance_meta()
@@ -667,7 +667,7 @@ async def test_model_discovery_drops_incompatible_cache(hass: HomeAssistant):
     client = cls.return_value
     coord.data = make_state(ITSStatus(mode=19), ITSSensors(), sn8=coord.sn8)
     coord._last_on_state = (1, 30)
-    client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": "171H120F"}]
+    client.async_list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": "171H120F"}]
     client.async_query_status.side_effect = ApiError("offline")
     with pytest.raises(UpdateFailed):
         await coord._async_update_data()
@@ -681,7 +681,7 @@ async def test_metadata_retries_a_record_without_model_code(hass: HomeAssistant)
     with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True) as cls:
         coord = ILetComfortCoordinator(hass, entry)
     client = cls.return_value
-    client.list_appliances.side_effect = [
+    client.async_list_appliances.side_effect = [
         [{"applianceCode": "APPL1"}],
         [{"applianceCode": "APPL1", "sn8": "171H120F"}],
     ]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
@@ -45,17 +45,16 @@ def _patch_client(*, login_return=None, login_side_effect=None,
     mock_instance = MagicMock()
 
     if login_side_effect is not None:
-        mock_instance.login.side_effect = login_side_effect
+        mock_instance.async_login = AsyncMock(side_effect=login_side_effect)
     else:
-        mock_instance.login.return_value = login_return or {
-            "accessToken": "tok",
-            "uid": "1",
-        }
+        mock_instance.async_login = AsyncMock(
+            return_value=login_return or {"accessToken": "tok", "uid": "1"}
+        )
 
     if list_side_effect is not None:
-        mock_instance.list_appliances.side_effect = list_side_effect
+        mock_instance.async_list_appliances = AsyncMock(side_effect=list_side_effect)
     else:
-        mock_instance.list_appliances.return_value = appliances or []
+        mock_instance.async_list_appliances = AsyncMock(return_value=appliances or [])
 
     mock_cls = MagicMock(return_value=mock_instance)
     return patch(
@@ -98,7 +97,7 @@ async def test_user_step_us_region_advances_to_device_step(hass: HomeAssistant):
     mock_cls.assert_called_once()
     kwargs = mock_cls.call_args.kwargs
     assert kwargs["api_base"] == "https://us.dollin.net"
-    mock_instance.login.assert_called_once_with(EMAIL, PASSWORD)
+    mock_instance.async_login.assert_called_once_with(EMAIL, PASSWORD)
 
 
 async def test_user_step_eu_region_uses_eu_api_base(hass: HomeAssistant):
@@ -197,7 +196,7 @@ async def test_discovery_request_exception_maps_to_cannot_connect(
     """Login OK but list_appliances raises RequestException → cannot_connect."""
     patcher, _, mock_instance = _patch_client()
     # Override discovery to raise after login succeeds.
-    mock_instance.list_appliances.side_effect = (
+    mock_instance.async_list_appliances.side_effect = (
         aiohttp.ClientConnectionError("transient")
     )
     with patcher:
@@ -220,7 +219,7 @@ async def test_discovery_request_exception_maps_to_cannot_connect(
 async def test_discovery_api_error_maps_to_api_error(hass: HomeAssistant):
     """Login OK but list_appliances raises ApiError → api_error, not cannot_connect."""
     patcher, _, mock_instance = _patch_client()
-    mock_instance.list_appliances.side_effect = ApiError(
+    mock_instance.async_list_appliances.side_effect = ApiError(
         "code=1214, msg=Unsupported"
     )
     with patcher:

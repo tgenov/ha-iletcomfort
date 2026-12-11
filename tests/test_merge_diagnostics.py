@@ -257,11 +257,11 @@ async def test_a_confirmed_0x10_that_a_poll_skips_shows_the_reused_subtypes(
     coordinator, client, entry = _coordinator(hass, NORDIS)
     await _refresh(coordinator)
     client.async_query_sensors = AsyncMock(return_value=ITSSensors(raw_body=_TELEMETRY_0x02))
-    client.query_optional_probe.reset_mock()
+    client.async_query_optional_probe.reset_mock()
     await _refresh(coordinator)
     assert all(
         call.args[1].subtype != 0x10
-        for call in client.query_optional_probe.call_args_list
+        for call in client.async_query_optional_probe.call_args_list
     )  # the probe was skipped
 
     merge, dumped = await _merge(hass, entry)
@@ -357,7 +357,7 @@ async def test_a_push_candidate_latches_from_a_live_0x04_and_is_not_final(
     await _refresh(coordinator)
     assert all(
         call.args[1].subtype != 0x10
-        for call in client.query_optional_probe.call_args_list
+        for call in client.async_query_optional_probe.call_args_list
     )
 
     merge, dumped = await _merge(hass, entry)

@@ -330,7 +330,9 @@ async def test_refresh_that_settles_sn8_starts_push(hass: HomeAssistant) -> None
     with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
         coordinator = ILetComfortCoordinator(hass, entry)
     client = cls.return_value
-    client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": ATW_SN8}]
+    client.async_list_appliances = AsyncMock(
+        return_value=[{"applianceCode": "APPL1", "sn8": ATW_SN8}]
+    )
     client.async_query_status = AsyncMock(return_value=ITSStatus(mode=1))
     client.async_query_sensors = AsyncMock(return_value=ITSSensors())
 

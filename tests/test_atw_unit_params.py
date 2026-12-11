@@ -147,26 +147,34 @@ def test_apply_atw_unit_params_ignores_short_or_wrong_subtype():
         assert out_sensors is sensors
 
 
-def test_client_query_atw_unit_params_sends_0x10_and_validates():
+async def test_client_query_atw_unit_params_sends_0x10_and_validates():
     client = ILetComfortClient(api_base="https://eu.dollin.net")
     unit_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x10)
     with patch.object(
-        client, "send_hex_command", return_value=_c3_frame(NORDIS_UNIT_PARAMS_0X10)
+        client,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        return_value=_c3_frame(NORDIS_UNIT_PARAMS_0X10),
     ) as mock_send:
-        body = client.query_optional_probe("APPL1", unit_probe)
+        body = await client.async_query_optional_probe("APPL1", unit_probe)
 
     mock_send.assert_called_once_with("APPL1", build_c3_query(0x10))
     assert body == NORDIS_UNIT_PARAMS_0X10
 
 
-def test_client_query_atw_unit_params_rejects_short_reply():
+async def test_client_query_atw_unit_params_rejects_short_reply():
     client = ILetComfortClient(api_base="https://eu.dollin.net")
     unit_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x10)
     with (
-        patch.object(client, "send_hex_command", return_value=_c3_frame(b"\x10\x00")),
+        patch.object(
+            client,
+            "async_send_hex_command",
+            new_callable=AsyncMock,
+            return_value=_c3_frame(b"\x10\x00"),
+        ),
         pytest.raises(ApiError, match="0x10"),
     ):
-        client.query_optional_probe("APPL1", unit_probe)
+        await client.async_query_optional_probe("APPL1", unit_probe)
 
 
 def test_climate_uses_live_water_outlet_when_0x10_telemetry_present():
@@ -268,26 +276,34 @@ def test_apply_atw_hmi_params_ignores_short_or_wrong_subtype():
         assert apply_atw_hmi_params(bad, status) is status
 
 
-def test_client_query_atw_hmi_params_sends_0x0a_and_validates():
+async def test_client_query_atw_hmi_params_sends_0x0a_and_validates():
     client = ILetComfortClient(api_base="https://eu.dollin.net")
     hmi_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x0A)
     with patch.object(
-        client, "send_hex_command", return_value=_c3_frame(NORDIS_HMI_PARAMS_0X0A)
+        client,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        return_value=_c3_frame(NORDIS_HMI_PARAMS_0X0A),
     ) as mock_send:
-        body = client.query_optional_probe("APPL1", hmi_probe)
+        body = await client.async_query_optional_probe("APPL1", hmi_probe)
 
     mock_send.assert_called_once_with("APPL1", build_c3_query(0x0A))
     assert body == NORDIS_HMI_PARAMS_0X0A
 
 
-def test_client_query_atw_hmi_params_rejects_short_reply():
+async def test_client_query_atw_hmi_params_rejects_short_reply():
     client = ILetComfortClient(api_base="https://eu.dollin.net")
     hmi_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x0A)
     with (
-        patch.object(client, "send_hex_command", return_value=_c3_frame(b"\x0a\x00")),
+        patch.object(
+            client,
+            "async_send_hex_command",
+            new_callable=AsyncMock,
+            return_value=_c3_frame(b"\x0a\x00"),
+        ),
         pytest.raises(ApiError, match="0x0A"),
     ):
-        client.query_optional_probe("APPL1", hmi_probe)
+        await client.async_query_optional_probe("APPL1", hmi_probe)
 
 
 def test_extended_0x10_sensor_descriptions_disabled_by_default_and_scaled():

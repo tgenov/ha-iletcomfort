@@ -108,14 +108,14 @@ class FakeDollinClient:
         self.logins = 0
         self.login_error: Exception | None = None
 
-    def login(self, email: str, password: str) -> dict[str, Any]:
+    async def async_login(self, email: str, password: str) -> dict[str, Any]:
         self.logins += 1
         if self.login_error is not None:
             raise self.login_error
         self.access_token = f"token-{self.logins + 1}"
         return {}
 
-    def list_appliances(self) -> list[dict[str, Any]]:
+    async def async_list_appliances(self) -> list[dict[str, Any]]:
         return []
 
 

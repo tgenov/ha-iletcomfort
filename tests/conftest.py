@@ -21,3 +21,20 @@ def auto_enable_custom_integrations(request: pytest.FixtureRequest) -> None:
     """
     if "hass" in request.fixturenames:
         request.getfixturevalue("enable_custom_integrations")
+
+
+@pytest.fixture(autouse=True)
+def _isolate_coordinator_token_files(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Keep coordinator FileTokenStore writes out of ``.venv/.../testing_config/.storage``."""
+    if "hass" not in request.fixturenames:
+        return
+    from custom_components.iletcomfort import coordinator
+    from custom_components.iletcomfort.session import FileTokenStore
+
+    class _IsolatedFileTokenStore(FileTokenStore):
+        def __init__(self, filepath: Path) -> None:
+            super().__init__(tmp_path / filepath.name)
+
+    monkeypatch.setattr(coordinator, "FileTokenStore", _IsolatedFileTokenStore)

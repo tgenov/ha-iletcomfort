@@ -75,8 +75,8 @@ from custom_components.iletcomfort.const import (
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
 from custom_components.iletcomfort.protocols import (
     WriteContext,
+    async_run_write_plan,
     get_adapter,
-    run_write_plan,
 )
 from custom_components.iletcomfort.protocols.atw import (
     atw_c3_basic,
@@ -791,7 +791,11 @@ def _run(
     body = _body(ROTENSO_BASELINE) if status_body is None else status_body
     ctx = WriteContext(status=decode_atw_status(body), c3_basic_control=opt_in)
     plan = get_adapter(sn8).plan_write(command, ctx)
-    return run_write_plan(plan, lambda command_hex: client.send_hex_command("APPL1", command_hex))
+
+    async def _send(command_hex: str) -> str:
+        return client.send_hex_command("APPL1", command_hex)
+
+    return asyncio.run(async_run_write_plan(plan, _send))
 
 
 # --- coordinator -------------------------------------------------------------
@@ -1203,11 +1207,11 @@ async def test_mute_select_routes_to_c3_feature_when_opt_in(hass: HomeAssistant)
     # Without opt-in, legacy set_device refuses ATW without sending any command.
     read_only = _control_coordinator(hass, enabled=False)
     client = ILetComfortClient()
-    client.send_hex_command = MagicMock()  # type: ignore[method-assign]
+    client.async_send_hex_command = AsyncMock()  # type: ignore[method-assign]
     read_only.client = client
     with pytest.raises(HomeAssistantError, match="171H120F"):
         await ILetComfortMuteSelect(read_only).async_select_option("Level 1")
-    client.send_hex_command.assert_not_called()
+    client.async_send_hex_command.assert_not_called()
 
 
 async def test_c3_switches_added_only_with_opt_in(hass: HomeAssistant):

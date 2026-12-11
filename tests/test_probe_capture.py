@@ -138,11 +138,13 @@ async def test_capture_probe_snapshot_slots_and_diagnostics(hass) -> None:
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
         client.access_token = "tok-secret"
-        client.list_appliances.return_value = [
-            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
-        ]
+        client.async_login = AsyncMock(return_value={"accessToken": "tok-secret"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[
+                {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+            ]
+        )
         client.async_query_status = AsyncMock(
             return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
         )
@@ -195,11 +197,13 @@ async def test_capture_probe_pages_and_subtypes(hass) -> None:
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
         client.access_token = "tok-secret"
-        client.list_appliances.return_value = [
-            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
-        ]
+        client.async_login = AsyncMock(return_value={"accessToken": "tok-secret"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[
+                {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+            ]
+        )
         client.async_query_status = AsyncMock(
             return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
         )
@@ -263,11 +267,13 @@ async def test_capture_probe_energy_temp_profile(hass) -> None:
         patch("custom_components.iletcomfort.probe_capture.EnergyCloudClient") as e_cls,
     ):
         client = cls.return_value
-        client.load_token.return_value = True
         client.access_token = "tok-secret"
-        client.list_appliances.return_value = [
-            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
-        ]
+        client.async_login = AsyncMock(return_value={"accessToken": "tok-secret"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[
+                {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+            ]
+        )
         client.async_query_status = AsyncMock(
             return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
         )
@@ -313,7 +319,6 @@ async def test_capture_probe_energy_temp_profile(hass) -> None:
         assert resp["profile"]["mean"]["peak_hour"] == "15:00"
         assert "99.9" not in json.dumps(resp)
         assert PLANTED_SERIAL not in json.dumps(resp)
-        energy_client.close.assert_called_once()
 
 
 async def test_phone_app_mode_allows_snapshot_but_refuses_cloud_probes(hass) -> None:
@@ -330,11 +335,13 @@ async def test_phone_app_mode_allows_snapshot_but_refuses_cloud_probes(hass) -> 
         ),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
         client.access_token = "tok-secret"
-        client.list_appliances.return_value = [
-            {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
-        ]
+        client.async_login = AsyncMock(return_value={"accessToken": "tok-secret"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[
+                {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+            ]
+        )
         client.async_query_status = AsyncMock(
             return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
         )
@@ -412,11 +419,13 @@ async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
         client.access_token = "tok-secret"
-        client.list_appliances.return_value = [
-            {"applianceCode": "APPL1", "sn8": KJRH120L_SN8, "sn": PLANTED_SERIAL}
-        ]
+        client.async_login = AsyncMock(return_value={"accessToken": "tok-secret"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[
+                {"applianceCode": "APPL1", "sn8": KJRH120L_SN8, "sn": PLANTED_SERIAL}
+            ]
+        )
         client.async_query_status = AsyncMock(
             return_value=decode_kjrh120l_status(bytes(kjrh_status_body))
         )

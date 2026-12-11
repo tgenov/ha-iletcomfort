@@ -118,18 +118,21 @@ def test_redact_frame_for_log_masks_0x10_and_kjr_table_1000() -> None:
     assert redact_frame_hex_for_log("NOT-HEX") == "not-hex"
 
 
-def test_client_masks_the_0x10_reply_and_its_debug_log(caplog) -> None:
+async def test_client_masks_the_0x10_reply_and_its_debug_log(caplog) -> None:
+    from unittest.mock import AsyncMock
+
     client = ILetComfortClient(api_base="https://eu.dollin.net")
     unit_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x10)
     with (
         caplog.at_level(logging.DEBUG),
         patch.object(
             client,
-            "send_hex_command",
+            "async_send_hex_command",
+            new_callable=AsyncMock,
             return_value=_frame(NORDIS_UNIT_PARAMS_0X10_FULL).hex(),
         ),
     ):
-        body = client.query_optional_probe("APPL1", unit_probe)
+        body = await client.async_query_optional_probe("APPL1", unit_probe)
     assert "ATW unit_params (0x10) raw response" in caplog.text
     _assert_no_serial(caplog.text)
     assert len(body) == 200
@@ -137,16 +140,20 @@ def test_client_masks_the_0x10_reply_and_its_debug_log(caplog) -> None:
     assert body[:96] == NORDIS_UNIT_PARAMS_0X10
 
 
-def test_client_masks_a_comma_separated_0x10_reply(caplog) -> None:
+async def test_client_masks_a_comma_separated_0x10_reply(caplog) -> None:
     """The cloud sends comma-separated hex; the log and result stay masked."""
+    from unittest.mock import AsyncMock
+
     client = ILetComfortClient(api_base="https://eu.dollin.net")
     unit_probe = next(p for p in ATW_PROBE_CATALOGUE if p.subtype == 0x10)
     comma_hex = ",".join(f"{b:02x}" for b in _frame(NORDIS_UNIT_PARAMS_0X10_FULL))
     with (
         caplog.at_level(logging.DEBUG),
-        patch.object(client, "send_hex_command", return_value=comma_hex),
+        patch.object(
+            client, "async_send_hex_command", new_callable=AsyncMock, return_value=comma_hex
+        ),
     ):
-        body = client.query_optional_probe("APPL1", unit_probe)
+        body = await client.async_query_optional_probe("APPL1", unit_probe)
     _assert_no_serial(caplog.text)
     assert FAKE_ATW_SERIAL not in body
     assert body[:96] == NORDIS_UNIT_PARAMS_0X10

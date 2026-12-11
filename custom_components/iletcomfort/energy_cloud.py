@@ -5,18 +5,18 @@ The iLetComfort app reads its energy history from a separate vendor service
 Dollin v1 header set, signed with the **app** key, plus the account token in
 an ``accessToken`` header.
 
-This module does not import Home Assistant. It uses only the standard library,
-``requests`` and the HA-free sibling modules ``cloud``, ``session`` and
-``const``, so a development script can load it without Home Assistant.
+This module does not import Home Assistant or ``requests``. It uses only the
+standard library, ``aiohttp`` (imported lazily at request time), and the
+HA-free sibling modules ``dollin_protocol``, ``session``, and ``const``, so a
+development script can load its pure helpers without Home Assistant.
 
 Structure:
 
 * A pure (sans-I/O) core: :class:`EnergyQuery` and :func:`build_request` make
   the request, :func:`build_headers` signs it, and :func:`parse_envelope`
   examines the response.
-* A thin blocking transport, :class:`EnergyCloudClient`. It selects the host,
-  sends the request and returns the raw ``data`` value. Run it in an executor,
-  as the coordinator does with ``DollinCloudClient``.
+* A native async ``aiohttp`` transport, :class:`EnergyCloudClient`. It selects
+  the host, sends the request and returns the raw ``data`` value.
 
 The client returns ``data`` unchanged (a dict, a list or ``None``). Parsing it
 into energy points is a different module (#276).
@@ -30,15 +30,13 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, NoReturn
 
-import requests
-
-from . import cloud
+from . import dollin_protocol
 from .const import REGION_EU, REGION_US
 from .session import AuthError, is_token_rejected_code
 
@@ -268,12 +266,12 @@ def build_headers(
     at call time. ``now`` and ``rand`` set the clock and random value for
     tests.
     """
-    sign = signer if signer is not None else cloud.sign_v1
+    sign = signer if signer is not None else dollin_protocol.sign_v1
     signature, random_value = sign(body_text, use_iot_key=False)
-    headers = cloud.build_v1_headers(signature, random_value, now=now, rand=rand)
+    headers = dollin_protocol.build_v1_headers(signature, random_value, now=now, rand=rand)
     headers["accessToken"] = token
     headers["Content-Type"] = "application/json"
-    headers["User-Agent"] = cloud.APP_USER_AGENT
+    headers["User-Agent"] = dollin_protocol.APP_USER_AGENT
     return headers
 
 
@@ -376,15 +374,8 @@ def energy_hosts(region: str) -> tuple[str, ...]:
 #: Errors after which the client tries the next host. A read-only POST is
 #: safe to send again. The same errors can occur when the client reads the
 #: streamed body; a cut chunked body is a ``ChunkedEncodingError``.
-_FALLBACK_TRANSPORT_ERRORS = (
-    requests.ConnectionError,
-    requests.Timeout,
-    requests.exceptions.ChunkedEncodingError,
-)
-
-
 class EnergyCloudClient:
-    """Blocking client for the energy service. Run its calls in an executor.
+    """Native async ``aiohttp`` client for the energy-statistics service.
 
     ``token_provider`` returns the current account token. The client calls it
     for each request, so a token from a new login is used at once.
@@ -397,13 +388,12 @@ class EnergyCloudClient:
 
     def __init__(
         self,
-        session: requests.Session | None,
         region: str,
         token_provider: Callable[[], str | None],
         *,
+        websession: aiohttp.ClientSession,
         timeout: float = DEFAULT_TIMEOUT,
         max_response_bytes: int = MAX_RESPONSE_BYTES,
-        websession: aiohttp.ClientSession | None = None,
     ) -> None:
         self._hosts = energy_hosts(region)
         if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
@@ -411,27 +401,10 @@ class EnergyCloudClient:
         if max_response_bytes <= 0:
             raise ValueError("max_response_bytes must be positive")
         self._websession = websession
-        self._owns_session = session is None and websession is None
-        self._session: requests.Session | None = (
-            session
-            if session is not None
-            else (None if websession is not None else requests.Session())
-        )
         self._token_provider = token_provider
         self._timeout = float(timeout)
         self._max_bytes = max_response_bytes
         self._active_host: str | None = None
-
-    def _get_sync_session(self) -> requests.Session:
-        if self._session is None:
-            self._session = requests.Session()
-            self._owns_session = True
-        return self._session
-
-    @property
-    def uses_async_transport(self) -> bool:
-        """Return True when an injected ``aiohttp.ClientSession`` is active."""
-        return self._websession is not None
 
     @property
     def hosts(self) -> tuple[str, ...]:
@@ -443,124 +416,39 @@ class EnergyCloudClient:
         """Return the host of the last good response, or ``None``."""
         return self._active_host
 
-    def close(self) -> None:
-        """Close the HTTP session if the client made it."""
-        if self._owns_session and self._session is not None:
-            self._session.close()
-
-    # -- typed calls ---------------------------------------------------------
-
-    def get_energy_latest(self, sn: str) -> Any:
-        return self.fetch(EnergyQuery.energy_latest(sn)).data
-
-    def get_total_detail(self, sn: str) -> Any:
-        return self.fetch(EnergyQuery.total_detail(sn)).data
-
-    def get_summary_detail(self, sn: str) -> Any:
-        return self.fetch(EnergyQuery.summary_detail(sn)).data
-
-    def get_hour_info_list(self, sn: str, day: date) -> Any:
-        return self.fetch(EnergyQuery.hour_info(sn, day)).data
-
-    def get_all_info_list(
-        self, sn: str, period: EnergyPeriod, start: date, end: date,
-    ) -> Any:
-        return self.fetch(EnergyQuery.all_info(sn, period, start, end)).data
-
-    def get_start_date(self, sn: str) -> Any:
-        return self.fetch(EnergyQuery.start_date(sn)).data
-
-    # -- core ----------------------------------------------------------------
-
     def _host_order(self) -> list[str]:
         if self._active_host is None:
             return list(self._hosts)
         return [self._active_host, *(h for h in self._hosts if h != self._active_host)]
 
-    def fetch(self, query: EnergyQuery) -> EnergyResponse:
-        """Send ``query`` and return the good envelope.
-
-        Raises an :class:`EnergyCloudError` subclass. :class:`EnergyAuthError`
-        is also a :class:`session.AuthError`.
-        """
-        path, body_text = build_request(query)
-        name = query.endpoint.value
-        last_transport: EnergyTransportError | None = None
-        hosts = self._host_order()
-        for host in hosts:
-            try:
-                response = self._post_once(host, path, body_text, name)
-            except EnergyRegionError:
-                _LOGGER.debug(
-                    "Energy host %s does not accept this region's token for %s",
-                    host, name,
-                )
-                continue
-            except _RetryableTransportError as err:
-                last_transport = err.error
-                _LOGGER.debug("Energy host %s is not reachable for %s", host, name)
-                continue
-            if self._active_host != host:
-                _LOGGER.debug("Energy host %s selected", host)
-            self._active_host = host
-            return response
-        if last_transport is not None:
-            raise last_transport
-        raise EnergyRegionError(
-            "No energy host of this region accepts the token "
-            f"(code={CODE_WRONG_REGION})",
-            code=CODE_WRONG_REGION,
-        )
-
-    def _post_once(self, host: str, path: str, body_text: str, name: str) -> EnergyResponse:
-        token = self._token_provider()
-        if not token:
-            raise EnergyAuthError("No access token for the energy service")
-        headers = build_headers(body_text, token)
-        _LOGGER.debug("Energy request %s to %s", name, host)
-        try:
-            response = self._get_sync_session().post(
-                host + path,
-                data=body_text.encode("utf-8"),
-                headers=headers,
-                timeout=self._timeout,
-                # requests sends custom headers (the token) to a redirect target.
-                allow_redirects=False,
-                stream=True,
-            )
-        # The text of a requests exception can contain the URL or data from
-        # the server, so the chain is cut (``from None``) and only the class
-        # name is kept.
-        except _FALLBACK_TRANSPORT_ERRORS as err:
-            raise _RetryableTransportError(
-                EnergyTransportError(f"Energy request failed: {type(err).__name__}")
-            ) from None
-        except requests.RequestException as err:
-            raise EnergyTransportError(
-                f"Energy request failed: {type(err).__name__}"
-            ) from None
-        try:
-            status = int(response.status_code)
-            body = _read_capped(response, self._max_bytes, status)
-        finally:
-            response.close()
-        result = parse_envelope(status, body, max_bytes=self._max_bytes)
-        _LOGGER.debug("Energy response %s from %s: ok", name, host)
-        return result
-
-    # -- native async aiohttp transport (injected websession) ----------------
+    # -- typed async calls ---------------------------------------------------
 
     async def async_get_energy_latest(self, sn: str) -> Any:
         return (await self.async_fetch(EnergyQuery.energy_latest(sn))).data
 
+    async def async_get_total_detail(self, sn: str) -> Any:
+        return (await self.async_fetch(EnergyQuery.total_detail(sn))).data
+
+    async def async_get_summary_detail(self, sn: str) -> Any:
+        return (await self.async_fetch(EnergyQuery.summary_detail(sn))).data
+
     async def async_get_hour_info_list(self, sn: str, day: date) -> Any:
         return (await self.async_fetch(EnergyQuery.hour_info(sn, day))).data
+
+    async def async_get_all_info_list(
+        self, sn: str, period: EnergyPeriod, start: date, end: date,
+    ) -> Any:
+        return (await self.async_fetch(EnergyQuery.all_info(sn, period, start, end))).data
 
     async def async_get_start_date(self, sn: str) -> Any:
         return (await self.async_fetch(EnergyQuery.start_date(sn))).data
 
     async def async_fetch(self, query: EnergyQuery) -> EnergyResponse:
-        """Async counterpart to :meth:`fetch` over the injected ``aiohttp`` session."""
+        """Send ``query`` asynchronously and return the good envelope.
+
+        Raises an :class:`EnergyCloudError` subclass. :class:`EnergyAuthError`
+        is also a :class:`session.AuthError`.
+        """
         path, body_text = build_request(query)
         name = query.endpoint.value
         last_transport: EnergyTransportError | None = None
@@ -595,8 +483,6 @@ class EnergyCloudClient:
     ) -> EnergyResponse:
         import aiohttp
 
-        if self._websession is None:
-            raise RuntimeError("No aiohttp.ClientSession injected")
         token = self._token_provider()
         if not token:
             raise EnergyAuthError("No access token for the energy service")
@@ -657,33 +543,6 @@ class _RetryableTransportError(Exception):
     def __init__(self, error: EnergyTransportError) -> None:
         super().__init__(str(error))
         self.error = error
-
-
-def _read_capped(response: requests.Response, max_bytes: int, status: int) -> bytes:
-    """Read at most ``max_bytes`` of a streamed body, or raise."""
-    length = _content_length(response.headers.get("Content-Length"))
-    if length is not None and length > max_bytes:
-        raise EnergyResponseError("Energy service response is too large", http_status=status)
-    chunks: list[bytes] = []
-    total = 0
-    try:
-        iterator: Iterator[bytes] = response.iter_content(chunk_size=_READ_CHUNK_BYTES)
-        for chunk in iterator:
-            total += len(chunk)
-            if total > max_bytes:
-                raise EnergyResponseError(
-                    "Energy service response is too large", http_status=status,
-                )
-            chunks.append(chunk)
-    except _FALLBACK_TRANSPORT_ERRORS as err:
-        raise _RetryableTransportError(
-            EnergyTransportError(f"Energy response read failed: {type(err).__name__}")
-        ) from None
-    except requests.RequestException as err:
-        raise EnergyTransportError(
-            f"Energy response read failed: {type(err).__name__}"
-        ) from None
-    return b"".join(chunks)
 
 
 def _content_length(value: str | None) -> int | None:

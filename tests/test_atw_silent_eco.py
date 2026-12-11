@@ -120,7 +120,7 @@ def test_0x05_short_payload_length_discriminator_decodes_eco_fallback() -> None:
     assert apply_atw_eco(full_silent, status) is status
 
 
-def test_client_query_atw_silent_and_eco() -> None:
+async def test_client_query_atw_silent_and_eco() -> None:
     client = ILetComfortClient(api_base="https://eu.dollin.net")
     probes_by_subtype = {p.subtype: p for p in ATW_PROBE_CATALOGUE}
     silent_probe = probes_by_subtype[0x05]
@@ -129,27 +129,31 @@ def test_client_query_atw_silent_and_eco() -> None:
     eco_body = _bytes("07,03,10,00,16,1e,07")
 
     with patch.object(
-        client, "send_hex_command", return_value=_c3_frame(silent_body)
+        client, "async_send_hex_command", new_callable=AsyncMock, return_value=_c3_frame(silent_body)
     ) as mock_send:
-        assert client.query_optional_probe("APPL1", silent_probe) == silent_body
+        assert await client.async_query_optional_probe("APPL1", silent_probe) == silent_body
     mock_send.assert_called_once_with("APPL1", build_c3_query(0x05))
 
     with patch.object(
-        client, "send_hex_command", return_value=_c3_frame(eco_body)
+        client, "async_send_hex_command", new_callable=AsyncMock, return_value=_c3_frame(eco_body)
     ) as mock_send:
-        assert client.query_optional_probe("APPL1", eco_probe) == eco_body
+        assert await client.async_query_optional_probe("APPL1", eco_probe) == eco_body
     mock_send.assert_called_once_with("APPL1", build_c3_query(0x07))
 
     # Shared-0x05 ECO fallback reply accepted by the ECO probe.
     shared_eco = _bytes("05,01,00,00,00,00")
-    with patch.object(client, "send_hex_command", return_value=_c3_frame(shared_eco)):
-        assert client.query_optional_probe("APPL1", eco_probe) == shared_eco
+    with patch.object(
+        client, "async_send_hex_command", new_callable=AsyncMock, return_value=_c3_frame(shared_eco)
+    ):
+        assert await client.async_query_optional_probe("APPL1", eco_probe) == shared_eco
 
     with (
-        patch.object(client, "send_hex_command", return_value=_c3_frame(b"\x05")),
+        patch.object(
+            client, "async_send_hex_command", new_callable=AsyncMock, return_value=_c3_frame(b"\x05")
+        ),
         pytest.raises(ApiError, match="0x05"),
     ):
-        client.query_optional_probe("APPL1", silent_probe)
+        await client.async_query_optional_probe("APPL1", silent_probe)
 
 
 def _atw_coordinator(hass: HomeAssistant) -> tuple[ILetComfortCoordinator, MagicMock]:

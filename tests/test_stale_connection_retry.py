@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import requests
@@ -17,7 +17,7 @@ from custom_components.iletcomfort.cloud import (
 from custom_components.iletcomfort.protocols.write import (
     FreshRead,
     WritePlan,
-    run_write_plan,
+    async_run_write_plan,
 )
 from custom_components.iletcomfort.session import (
     AuthError,
@@ -94,27 +94,39 @@ def test_send_hex_command_never_retries():
     assert post.call_count == 1
 
 
-def test_status_and_sensor_queries_use_the_retrying_read():
+async def test_status_and_sensor_queries_use_the_retrying_read():
+    import aiohttp
+
     from custom_components.iletcomfort.protocols import ReadPlan
 
     client = _client()
     plan: ReadPlan[str] = ReadPlan(commands=("cmd",), decode=lambda replies: replies[0])
+    stale_async = aiohttp.ServerDisconnectedError("closed")
     with patch.object(
-        DollinCloudClient, "send_hex_command", side_effect=[STALE, "x", STALE, "y"]
+        DollinCloudClient,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        side_effect=[stale_async, "x", stale_async, "y"],
     ) as send:
-        assert client.query_status("APPL1", plan) == "x"  # type: ignore[arg-type]
-        assert client.query_sensors("APPL1", plan) == "y"  # type: ignore[arg-type]
+        assert await client.async_query_status("APPL1", plan) == "x"  # type: ignore[arg-type]
+        assert await client.async_query_sensors("APPL1", plan) == "y"  # type: ignore[arg-type]
     assert send.call_count == 4
 
 
-def test_extended_subtype_query_uses_the_retrying_read():
+async def test_extended_subtype_query_uses_the_retrying_read():
+    import aiohttp
+
     client = _client()
     body = bytes([0x0A]) + bytes(20)
     frame = "aa,1f,c3,00,00,00,00,00,00,03," + ",".join(f"{b:02x}" for b in body)
+    stale_async = aiohttp.ServerDisconnectedError("closed")
     with patch.object(
-        DollinCloudClient, "send_hex_command", side_effect=[STALE, frame]
+        DollinCloudClient,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        side_effect=[stale_async, frame],
     ) as send:
-        client._query_c3_subtype(
+        await client._async_query_c3_subtype(
             "APPL1", 0x0A, expected_types=(0x0A,), min_len=1, label="probe"
         )
     assert send.call_count == 2
@@ -127,19 +139,24 @@ def test_call_with_stale_retry_passes_other_errors_through():
     assert action.call_count == 1
 
 
-def test_write_plan_retries_the_fresh_read_but_not_the_set():
+async def test_write_plan_retries_the_fresh_read_but_not_the_set():
+    import aiohttp
+
+    from custom_components.iletcomfort.cloud import async_call_with_stale_retry
+
+    stale_async = aiohttp.ServerDisconnectedError("closed")
     sent: list[str] = []
 
-    def send(command: str) -> str:
+    async def send(command: str) -> str:
         sent.append(command)
-        raise STALE
+        raise stale_async
 
     reads: list[str] = []
 
-    def read(command: str) -> str:
+    async def read(command: str) -> str:
         reads.append(command)
         if len(reads) == 1:
-            raise STALE
+            raise stale_async
         return "aa,23,c3,00,00,00,00,00,00,03,01,01,75"
 
     plan = WritePlan.read_modify_write(
@@ -147,8 +164,10 @@ def test_write_plan_retries_the_fresh_read_but_not_the_set():
         encode=lambda body: "set",
         description="test",
     )
-    with pytest.raises(requests.ConnectionError):
-        run_write_plan(plan, send, read=lambda c: call_with_stale_retry(lambda: read(c)))
+    with pytest.raises(aiohttp.ServerDisconnectedError):
+        await async_run_write_plan(
+            plan, send, read=lambda c: async_call_with_stale_retry(lambda: read(c))
+        )
     assert reads == ["query", "query"]
     assert sent == ["set"]
 
@@ -157,24 +176,24 @@ async def test_reauth_log_names_the_vendor_code(caplog):
     client = MagicMock(spec=DollinCloudClient)
     client.access_token = "old"
 
-    def _login(email: str, password: str) -> dict[str, str]:
+    async def _login(email: str, password: str) -> dict[str, str]:
         client.access_token = "new"
         return {"accessToken": "new"}
 
-    client.login.side_effect = _login
+    client.async_login = AsyncMock(side_effect=_login)
     session = DollinSessionManager(
         client, email="u@example.com", password="pw", token_store=MemoryTokenStore("old")
     )
-    action = MagicMock(side_effect=[AuthError("rejected", code=14005), "ok"])
+    action = AsyncMock(side_effect=[AuthError("rejected", code=14005), "ok"])
     with caplog.at_level(logging.INFO, logger="custom_components.iletcomfort.session"):
-        await session.async_run_authenticated(action, reason="poll")
+        await session.async_run_authenticated_coro(action, reason="poll")
     assert "Auth error during poll (code=14005), re-authenticating" in caplog.text
     assert "old" not in caplog.text and "new" not in caplog.text
 
     caplog.clear()
-    action = MagicMock(side_effect=[AuthError("no code"), "ok"])
+    action = AsyncMock(side_effect=[AuthError("no code"), "ok"])
     with caplog.at_level(logging.INFO, logger="custom_components.iletcomfort.session"):
-        await session.async_run_authenticated(action, reason="poll")
+        await session.async_run_authenticated_coro(action, reason="poll")
     assert "Auth error during poll, re-authenticating" in caplog.text
 
 
@@ -189,8 +208,6 @@ def test_v2_token_rejection_carries_the_code():
 
 
 # --- Coordinator write transport (#306 review) -------------------------------
-
-from unittest.mock import AsyncMock  # noqa: E402
 
 import aiohttp  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402

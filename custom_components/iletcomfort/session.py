@@ -216,20 +216,11 @@ class DollinSessionManager:
     def token_store(self) -> TokenStore:
         return self._token_store
 
-    @property
-    def _uses_async_client(self) -> bool:
-        return getattr(self._client, "uses_async_transport", False) is True
-
     async def async_login(self) -> dict[str, Any]:
         """Authenticate with the Dollin cloud and persist the resulting token."""
-        if self._uses_async_client:
-            data: dict[str, Any] = await self._client.async_login(
-                self._email, self._password
-            )
-        else:
-            data = await self._run_blocking(
-                self._client.login, self._email, self._password,
-            )
+        data: dict[str, Any] = await self._client.async_login(
+            self._email, self._password
+        )
         await self._run_blocking(self._token_store.save, self._client.access_token)
         return data
 
@@ -248,36 +239,7 @@ class DollinSessionManager:
 
     async def async_discover_appliances(self) -> list[dict[str, Any]]:
         """List appliances linked to the authenticated account."""
-        if self._uses_async_client:
-            return await self._client.async_list_appliances()
-        appliances: list[dict[str, Any]] = await self._run_blocking(
-            self._client.list_appliances,
-        )
-        return appliances
-
-    async def async_run_authenticated(
-        self,
-        action: Callable[[], T],
-        *,
-        reason: str = "request",
-        on_reauth_attempt: Callable[[], None] | None = None,
-    ) -> T:
-        """Run a blocking authenticated call, re-authenticating once on AuthError."""
-        token_before = self._client.access_token
-        try:
-            result: T = await self._run_blocking(action)
-            return result
-        except AuthError as err:
-            _LOGGER.info(
-                "Auth error during %s%s, re-authenticating",
-                reason,
-                _auth_error_detail(err),
-            )
-            if on_reauth_attempt is not None:
-                on_reauth_attempt()
-            await self._async_reauth_once(token_before)
-            retry_result: T = await self._run_blocking(action)
-            return retry_result
+        return await self._client.async_list_appliances()
 
     async def async_run_authenticated_coro(
         self,
@@ -320,13 +282,8 @@ class DollinSessionManager:
         minted, the MQTT connection authenticates with the X.509 certificate
         independently of the account session.
         """
-        if self._uses_async_client:
-            return await self.async_run_authenticated_coro(
-                self._client.async_create_app_cert,
-                reason="MQTT certificate issuance or renewal",
-            )
-        return await self.async_run_authenticated(
-            self._client.create_app_cert,
+        return await self.async_run_authenticated_coro(
+            self._client.async_create_app_cert,
             reason="MQTT certificate issuance or renewal",
         )
 

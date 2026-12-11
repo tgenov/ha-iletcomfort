@@ -93,7 +93,6 @@ async def test_dollin_client_with_websession_creates_no_requests_session() -> No
         api_base="https://eu.dollin.net",
         websession=ws,  # type: ignore[arg-type]
     )
-    assert client.uses_async_transport is True
     assert client._session is None
 
     session = DollinSessionManager(
@@ -177,18 +176,14 @@ async def test_energy_cloud_async_fetch_uses_websession_and_host_fallback() -> N
         _FakeAiohttpResponse({"success": True, "errorCode": 200, "data": {"ok": True}}),
     ])
     client = EnergyCloudClient(
-        None,
         REGION_EU,
         token_provider=lambda: "tok",
         websession=ws,  # type: ignore[arg-type]
     )
-    assert client.uses_async_transport is True
-    assert client._session is None
 
     resp = await client.async_fetch(EnergyQuery.energy_latest("SN1234567890"))
     assert resp.data == {"ok": True}
     assert client.active_host == "https://hbtapp-prod.mideaibp.com"
-    assert client._session is None
     assert len(ws.calls) == 2
 
 

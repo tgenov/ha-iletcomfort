@@ -104,7 +104,9 @@ def _coordinator(
         coordinator = ILetComfortCoordinator(hass, entry)
     coordinator.appliance_meta = dict(meta) if sn8 is not None else None
     client = cls.return_value
-    client.list_appliances.return_value = [dict(meta)] if sn8 is not None else []
+    client.async_list_appliances = AsyncMock(
+        return_value=[dict(meta)] if sn8 is not None else []
+    )
     client.async_query_status = AsyncMock(
         return_value=get_adapter(ATW_SN8).decode_status(
             ITSStatus(raw_body=_frame(case_id, "0x01"))
@@ -344,7 +346,7 @@ async def test_a_stored_source_is_restored_when_the_model_code_arrives_late(
     client.async_query_sensors.return_value = ITSSensors(raw_body=_TELEMETRY_0x02)
     await _refresh(coordinator)
     meta = {"applianceCode": APPLIANCE_CODE, "sn8": ATW_SN8}
-    client.list_appliances.return_value = [meta]
+    client.async_list_appliances = AsyncMock(return_value=[meta])
     await _refresh(coordinator)
 
     # The stored "push" latches once the model code is known.

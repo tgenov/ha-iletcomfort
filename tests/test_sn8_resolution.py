@@ -71,7 +71,7 @@ async def test_coordinator_uses_serial_sn8_and_logs_selection_once(
         coordinator = hass.data["iletcomfort"][entry.entry_id]
         # Same unit, but the cloud now sends an empty sn8 field.
         meta = {"applianceCode": "APPL1", "sn8": "", "sn": SYNTHETIC_SERIAL}
-        mock_client.list_appliances.return_value = [meta]
+        mock_client.async_list_appliances = AsyncMock(return_value=[meta])
         coordinator.appliance_meta = dict(meta)
         assert coordinator.sn8 == "171H120F"
         await coordinator.async_refresh()
@@ -105,9 +105,9 @@ async def test_setup_with_empty_cloud_sn8_selects_dialect_from_serial(
 
     entry = _entry(hass)
     with caplog.at_level(logging.INFO):
-        mock_client.list_appliances.return_value = [
-            {"applianceCode": "APPL1", "sn8": "", "sn": SYNTHETIC_SERIAL}
-        ]
+        mock_client.async_list_appliances = AsyncMock(
+            return_value=[{"applianceCode": "APPL1", "sn8": "", "sn": SYNTHETIC_SERIAL}]
+        )
         from tests.test_entity_capabilities import _status_for
 
         mock_client.async_query_status = AsyncMock(
@@ -117,7 +117,7 @@ async def test_setup_with_empty_cloud_sn8_selects_dialect_from_serial(
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         coordinator = hass.data["iletcomfort"][entry.entry_id]
-        calls_after_setup = mock_client.list_appliances.call_count
+        calls_after_setup = mock_client.async_list_appliances.call_count
         await coordinator.async_refresh()
         await hass.async_block_till_done()
 
@@ -125,7 +125,7 @@ async def test_setup_with_empty_cloud_sn8_selects_dialect_from_serial(
     assert coordinator.sn8_source == "serial"
     # A derived code keeps the metadata lookup running, so a cloud value
     # that arrives later still wins.
-    assert mock_client.list_appliances.call_count > calls_after_setup
+    assert mock_client.async_list_appliances.call_count > calls_after_setup
     assert "sn8=171H120F (from serial); using the atw protocol dialect" in caplog.text
     assert SYNTHETIC_SERIAL not in caplog.text
 

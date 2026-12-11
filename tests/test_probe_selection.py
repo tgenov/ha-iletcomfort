@@ -522,7 +522,7 @@ def test_every_optional_probe_names_a_client_fetcher_and_a_probe_state() -> None
     )
     from custom_components.iletcomfort.protocols import _ADAPTERS
 
-    assert callable(ILetComfortClient.query_optional_probe)
+    assert callable(ILetComfortClient.async_query_optional_probe)
     capabilities = DeviceCapabilities()
     seen: set[int] = set()
     for adapter in _ADAPTERS.values():
