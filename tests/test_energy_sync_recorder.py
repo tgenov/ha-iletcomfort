@@ -13,10 +13,11 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.iletcomfort import energy_sync
+from custom_components.iletcomfort import energy_store, energy_sync
 from custom_components.iletcomfort.energy_history import Category, Metric
 from custom_components.iletcomfort.energy_statistics import statistic_id
-from custom_components.iletcomfort.energy_sync import EnergyHistorySync, RecorderStatisticsStore
+from custom_components.iletcomfort.energy_store import RecorderStatisticsStore
+from custom_components.iletcomfort.energy_sync import EnergyHistorySync
 from tests.energy_sync_helpers import (
     APPLIANCE_CODE,
     NOW,
@@ -262,7 +263,7 @@ async def test_the_store_refuses_rows_that_are_not_read_back(
     monkeypatch.setattr(store, "_stored_row", lambda sid, start: None)
     row = RowPlan(datetime(2026, 6, 15, tzinfo=WARSAW), Decimal("1"), Decimal("1"))
 
-    with pytest.raises(energy_sync.StatisticsNotStoredError):
+    with pytest.raises(energy_store.StatisticsNotStoredError):
         await store.async_write(build_metadata(SID_ALL, "x"), [row], None, Decimal(0))
 
 
@@ -283,5 +284,5 @@ async def test_the_store_gives_up_when_the_recorder_does_not_commit(
     store = RecorderStatisticsStore(hass, timeout=0.05)
     row = RowPlan(datetime(2026, 6, 15, tzinfo=WARSAW), Decimal("1"), Decimal("1"))
 
-    with pytest.raises(energy_sync.RecorderTimeoutError):
+    with pytest.raises(energy_store.RecorderTimeoutError):
         await store.async_write(build_metadata(SID_ALL, "x"), [row], None, Decimal(0))

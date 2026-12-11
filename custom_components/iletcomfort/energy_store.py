@@ -54,6 +54,10 @@ class StoredRange:
     inside: tuple[RowPlan, ...]
     first_after: RowPlan | None
 
+    def matches(self, rows: Sequence[RowPlan]) -> bool:
+        """Return True when ``rows`` are identical to the already-stored ``inside`` rows."""
+        return _same_rows(rows, self.inside)
+
 
 class StatisticsStore(Protocol):
     """Reads and writes the rows of one external statistic."""

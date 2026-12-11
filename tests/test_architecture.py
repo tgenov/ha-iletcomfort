@@ -24,6 +24,7 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "counter_source.py",
     PACKAGE_ROOT / "dollin_protocol.py",
     PACKAGE_ROOT / "energy_history.py",
+    PACKAGE_ROOT / "energy_policy.py",
     PACKAGE_ROOT / "error_codes.py",
     PACKAGE_ROOT / "health.py",
     PACKAGE_ROOT / "mqtt_credentials.py",
