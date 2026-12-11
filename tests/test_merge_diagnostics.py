@@ -138,7 +138,7 @@ def _coordinator(
 async def _refresh(coordinator: ILetComfortCoordinator) -> None:
     with (
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
-        patch.object(coordinator, "schedule_push_sync"),
+        patch.object(coordinator.push_supervisor, "schedule_sync"),
     ):
         state = await coordinator._async_update_data()
     coordinator.async_set_updated_data(state)

@@ -958,7 +958,7 @@ async def test_coordinator_push_energy_records_push_and_overlays_atw(
 
     assert coord._last_push_status_at is not None
     # ATW has no periodic status cadence, so no heartbeat watchdog is armed (#129).
-    assert coord._push_status_watchdog is None
+    assert not coord.push_supervisor.watchdog_pending
     assert coord.data.status.total_kwh == 14126
     assert coord.data.status.total_thermal_kwh == 32181
     assert coord.data.sensors.t4_temp == 0.0
@@ -993,7 +993,7 @@ async def test_coordinator_push_energy_records_push_and_overlays_atw(
     assert coord.data.status.total_thermal_kwh == 32181
     assert coord.data.sensors.t4_temp == -5.0
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1154,7 +1154,7 @@ async def test_atw_status_push_keeps_subtype_overlays_issue225(hass):
         assert getattr(after.sensors, field) is None, field
     assert after.has_atw_0x10 is True
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1185,7 +1185,7 @@ async def test_atw_status_push_does_not_freeze_instant_0x10_values_issue225(hass
     assert coord.data.exv_opening is None
     assert coord.data.high_pressure is None
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1212,7 +1212,7 @@ async def test_atw_status_push_updates_status_fields_and_keeps_overlays_issue225
     assert atw_features(after).silent_level == atw_features(before).silent_level
     assert atw_features(after).eco_mode == atw_features(before).eco_mode
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1238,7 +1238,7 @@ async def test_atw_status_push_silent_off_overrides_retained_0x05_issue225(hass)
     assert atw_features(coord.data.status).silent_mode is True
     assert atw_features(coord.data.status).silent_level == 1
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1260,7 +1260,7 @@ async def test_atw_status_push_silent_off_keeps_super_selected_issue225(hass):
     assert atw_features(status).silent_level == 0
     assert atw_features(status).silent_super_selected is True
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1292,7 +1292,7 @@ async def test_atw_status_push_silent_on_with_stale_off_0x05_falls_back_issue225
     select.coordinator = coord
     assert select.current_option == "Level 1"
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1332,7 +1332,7 @@ async def test_atw_energy_push_keeps_subtype_overlays_issue225(hass):
     assert after.comp_total_run_hours == before.comp_total_run_hours
     assert atw_features(after).eco_mode == atw_features(before).eco_mode
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1371,7 +1371,7 @@ async def test_atw_energy_push_keeps_literal_0x04_in_raw_frames_issue225(hass):
     assert protocol["raw_frames"]["0x04"] == bytes(sentinel).hex(",")
     assert protocol["atw_energy_notify_merged"] == bytes(energy_body).hex(",")
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1390,7 +1390,7 @@ async def test_atw_status_push_th_temp_follows_pushed_tank_temp_issue225(hass):
     push_status(coord, decode_atw_status(bytes(pushed)))
     assert coord.data.sensors.th_temp == 47.0
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1410,7 +1410,7 @@ async def test_aquapura_status_push_th_temp_follows_box_bottom_issue225(hass):
     assert coord.data.sensors.th_temp == 45.0
     assert coord.data.sensors.twin_temp == 0.0
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1442,7 +1442,7 @@ async def test_kjrh120l_status_push_t4_follows_pushed_outdoor_issue225(hass):
     push_status(coord, decode_its_status(bytes(pushed)))
     assert coord.data.sensors.t4_temp is None
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
 
 
@@ -1457,5 +1457,5 @@ async def test_standard_status_push_leaves_sensors_unchanged_issue225(hass):
     assert coord.data.sensors is sensors
     assert coord.data.status.mode == 1
 
-    coord._cancel_push_status_watchdog()
+    coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()

@@ -863,7 +863,7 @@ async def test_phone_app_mode_status_watchdog_marks_silent_device_unavailable(
 
     callbacks = await start_push_callbacks(coordinator)
     await callbacks.link(True)
-    coordinator._check_push_status_freshness()
+    coordinator.push_supervisor.check_status_freshness()
 
     assert coordinator.last_update_success is False
 
@@ -890,15 +890,15 @@ async def test_phone_app_mode_atw_connected_push_never_expires_on_silence(
 
     callbacks = await start_push_callbacks(coordinator)
     with patch(
-        "custom_components.iletcomfort.coordinator.async_call_later"
+        "custom_components.iletcomfort.push_supervisor.async_call_later"
     ) as call_later:
         await callbacks.link(True)
         await callbacks.status(ITSStatus(mode=1))
 
     call_later.assert_not_called()
-    assert coordinator._push_status_watchdog is None
+    assert not coordinator.push_supervisor.watchdog_pending
 
-    coordinator._check_push_status_freshness()
+    coordinator.push_supervisor.check_status_freshness()
     assert coordinator.last_update_success is True
 
     await callbacks.link(False)
@@ -919,19 +919,20 @@ async def test_phone_app_mode_watchdog_armed_before_sn8_skips_once_atw_resolves(
     )
 
     with patch(
-        "custom_components.iletcomfort.coordinator.async_call_later",
+        "custom_components.iletcomfort.push_supervisor.async_call_later",
         return_value=lambda: None,
     ) as call_later:
         push_link(coordinator, True)
         assert call_later.call_count == 1
+        assert coordinator.push_supervisor.watchdog_pending
 
         coordinator.appliance_meta = {"sn8": "171H120F"}
-        coordinator._check_push_status_freshness()
+        coordinator.push_supervisor.check_status_freshness()
 
         assert call_later.call_count == 1
 
     assert coordinator.last_update_success is True
-    assert coordinator._push_status_watchdog is None
+    assert not coordinator.push_supervisor.watchdog_pending
 
 
 async def test_phone_app_mode_status_watchdog_schedules_callback_job(
@@ -951,7 +952,7 @@ async def test_phone_app_mode_status_watchdog_schedules_callback_job(
 
     scheduled_jobs: list = []
     with patch(
-        "custom_components.iletcomfort.coordinator.async_call_later",
+        "custom_components.iletcomfort.push_supervisor.async_call_later",
         side_effect=lambda _hass, _delay, action: (
             scheduled_jobs.append(action) or (lambda: None)
         ),
@@ -981,11 +982,55 @@ async def test_phone_app_mode_status_push_recovers_from_status_watchdog(
     )
 
     push_link(coordinator, True)
-    coordinator._check_push_status_freshness()
+    coordinator.push_supervisor.check_status_freshness()
     push_status(coordinator, ITSStatus(mode=4))
 
     assert coordinator.last_update_success is True
     assert coordinator.data.status.mode == 4
+    await coordinator.async_shutdown()
+
+
+async def test_push_supervisor_stop_cancels_status_watchdog(
+    hass: HomeAssistant,
+):
+    """Unloading / stopping push cancels the phone-app freshness watchdog timer."""
+    from custom_components.iletcomfort.const import OPERATION_MODE_PHONE_APP
+
+    entry = _entry_operation_mode(OPERATION_MODE_PHONE_APP)
+    entry.add_to_hass(hass)
+    coordinator = ILetComfortCoordinator(hass, entry)
+    coordinator.async_set_updated_data(
+        make_state(ITSStatus(mode=1), ITSSensors(), sn8=coordinator.sn8)
+    )
+
+    push_link(coordinator, True)
+    assert coordinator.push_supervisor.watchdog_pending
+
+    await coordinator.async_stop_push()
+    assert not coordinator.push_supervisor.watchdog_pending
+
+    # Once stopped, a late schedule directive must not re-arm the watchdog.
+    coordinator.push_supervisor.apply_watchdog_action("schedule")
+    assert not coordinator.push_supervisor.watchdog_pending
+
+
+async def test_push_supervisor_on_poll_finished_syncs_and_tracks_link(
+    hass: HomeAssistant,
+):
+    """End-of-poll hook reconciles both HA-primary push sync and outage grace."""
+    entry = _entry(REGION_US)
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient", autospec=True):
+        coord = ILetComfortCoordinator(hass, entry)
+
+    with (
+        patch.object(coord.push_supervisor, "schedule_sync") as mock_sync,
+        patch.object(coord.push_supervisor, "track_link") as mock_track,
+    ):
+        coord.push_supervisor.on_poll_finished()
+
+    mock_sync.assert_called_once_with()
+    mock_track.assert_called_once_with()
 
 
 async def test_phone_app_mode_disconnect_is_unavailable_without_polling(
@@ -1142,9 +1187,17 @@ async def test_kjrh120l_push_status_latches_zone1_capability(hass: HomeAssistant
     coord.data = make_state(ITSStatus(), ITSSensors(), sn8=coord.sn8)
     assert CONF_KJRH120L_ZONE1_CAPABLE not in coord.entry.data
 
-    push_status(coord, decode_its_status(bytearray(KJRH120L_SNAPSHOT_A)))
-    coord._cancel_push_status_watchdog()
+    seen_capable_in_listener: list[bool] = []
+    unsub = coord.async_add_listener(
+        lambda: seen_capable_in_listener.append(coord.kjrh120l_zone1_capable)
+    )
+    try:
+        push_status(coord, decode_its_status(bytearray(KJRH120L_SNAPSHOT_A)))
+    finally:
+        unsub()
+    coord.push_supervisor.cancel_status_watchdog()
 
+    assert seen_capable_in_listener == [True]
     assert coord.entry.data[CONF_KJRH120L_ZONE1_CAPABLE] is True
 
 

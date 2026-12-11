@@ -367,3 +367,58 @@ def test_push_energy_with_another_subtype_is_not_applied_with_the_selected_rules
     assert t_atw.state.energy_received_at is None
     assert t_atw.log_events == ()
     assert sm.atw_energy_notify == energy_body
+
+
+def test_transition_emits_persist_counter_source_and_observed_status_intents() -> None:
+    """Transitions carry explicit persistence and status-observation intents."""
+    from datetime import datetime
+
+    from custom_components.iletcomfort.protocols import ProbeOutcome
+
+    # Combined mode: poll latching a counter source sets persist_counter_source=True.
+    sm = AcquisitionHealthStateMachine(
+        operation_mode=OPERATION_MODE_HA_PRIMARY,
+        initial_sn8="171H120F",
+        primary_push=True,
+    )
+    t_poll = sm.on_poll_complete(
+        sn8="171H120F",
+        status=_status(),
+        sensors=_sensors(),
+        raw_frames={},
+        probe_outcomes={0x10: ProbeOutcome(supported=True, requested=True)},
+    )
+    assert t_poll.persist_counter_source is True
+
+    # Live 0x04 energy push in combined mode also signals persistence.
+    energy_body = bytes([0x04] + [0] * 14)
+    t_energy = sm.on_push_energy(
+        energy_body,
+        sn8="171H120F",
+        now=100.0,
+        cached_state=t_poll.state,
+        received_at=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    assert t_energy.persist_counter_source is True
+
+    # Pushed 0x01 status publishes and carries observed_status for capability latching.
+    t_status, decoded = sm.on_push_status(
+        _status(mode=4),
+        sn8="171H120F",
+        now=110.0,
+        cached_state=t_poll.state,
+        received_at=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    assert t_status.publish_state is True
+    assert t_status.observed_status is decoded
+
+    # Without cached_state, no state is published and observed_status stays None.
+    t_noop, _ = sm.on_push_status(
+        _status(mode=4),
+        sn8="171H120F",
+        now=120.0,
+        cached_state=None,
+    )
+    assert t_noop.publish_state is False
+    assert t_noop.observed_status is None
+
