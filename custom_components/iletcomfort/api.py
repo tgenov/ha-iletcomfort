@@ -458,73 +458,6 @@ class ILetComfortClient(DollinCloudClient):
         )
         _LOGGER.debug("%s raw response: %s", label, formatted)
 
-    def query_status(
-        self, appliance_code: str, plan: ReadPlan[ITSStatus],
-    ) -> ITSStatus:
-        """Execute a dialect-planned status read over ``query_hex_command``."""
-        replies = tuple(
-            self.query_hex_command(appliance_code, command)
-            for command in plan.commands
-        )
-        return plan.decode(replies)
-
-    def query_sensors(
-        self, appliance_code: str, plan: ReadPlan[ITSSensors],
-    ) -> ITSSensors:
-        """Execute a dialect-planned sensors read over ``query_hex_command``."""
-        replies = tuple(
-            self.query_hex_command(appliance_code, command)
-            for command in plan.commands
-        )
-        return plan.decode(replies)
-
-    def _query_c3_subtype(
-        self,
-        appliance_code: str,
-        subtype: int,
-        *,
-        expected_types: tuple[int, ...],
-        min_len: int,
-        label: str,
-        command: str | None = None,
-    ) -> bytes:
-        """Query a C3 extended subtype and validate its response header and length.
-
-        ``command`` is the wire query; None sends the standard C3 query.
-        """
-        if command is None:
-            command = build_c3_query(subtype)
-        response_hex = self.query_hex_command(appliance_code, command)
-        self._debug_log_raw_response(label, response_hex)
-        raw = parse_hex_response(response_hex)
-        body_type, body = extract_c3_body(raw)
-        if body_type not in expected_types or len(body) < min_len:
-            raise ApiError(
-                f"{label} returned unexpected or truncated frame "
-                f"(type=0x{body_type:02x}, {len(body)} body bytes)"
-            )
-        return bytes(body)
-
-    def query_optional_probe(
-        self, appliance_code: str, spec: OptionalProbe
-    ) -> bytes:
-        """Query one dialect-specified optional C3 subtype (#430).
-
-        Applies any dialect-provided wire command, expected body types, reply
-        validator, and serial sanitizer without coupling ``api.py`` to dialect
-        modules.
-        """
-        label = spec.query_label or spec.label
-        body = self._query_c3_subtype(
-            appliance_code,
-            spec.subtype,
-            expected_types=spec.expected_types or (spec.subtype,),
-            min_len=spec.min_len,
-            label=label,
-            command=spec.command,
-        )
-        return self._finalize_optional_probe(body, spec, label)
-
     @staticmethod
     def _finalize_optional_probe(
         body: bytes, spec: OptionalProbe, label: str
@@ -544,7 +477,7 @@ class ILetComfortClient(DollinCloudClient):
     async def async_query_status(
         self, appliance_code: str, plan: ReadPlan[ITSStatus],
     ) -> ITSStatus:
-        """Async counterpart to :meth:`query_status` over the injected websession."""
+        """Execute a dialect-planned status read over ``async_query_hex_command``."""
         replies = tuple(
             [
                 await self.async_query_hex_command(appliance_code, command)
@@ -556,7 +489,7 @@ class ILetComfortClient(DollinCloudClient):
     async def async_query_sensors(
         self, appliance_code: str, plan: ReadPlan[ITSSensors],
     ) -> ITSSensors:
-        """Async counterpart to :meth:`query_sensors` over the injected websession."""
+        """Execute a dialect-planned sensors read over ``async_query_hex_command``."""
         replies = tuple(
             [
                 await self.async_query_hex_command(appliance_code, command)
@@ -575,7 +508,10 @@ class ILetComfortClient(DollinCloudClient):
         label: str,
         command: str | None = None,
     ) -> bytes:
-        """Async counterpart to :meth:`_query_c3_subtype`."""
+        """Query a C3 extended subtype and validate its response header and length.
+
+        ``command`` is the wire query; None sends the standard C3 query.
+        """
         if command is None:
             command = build_c3_query(subtype)
         response_hex = await self.async_query_hex_command(appliance_code, command)
@@ -592,7 +528,12 @@ class ILetComfortClient(DollinCloudClient):
     async def async_query_optional_probe(
         self, appliance_code: str, spec: OptionalProbe
     ) -> bytes:
-        """Async counterpart to :meth:`query_optional_probe` (#430)."""
+        """Query one dialect-specified optional C3 subtype (#430).
+
+        Applies any dialect-provided wire command, expected body types, reply
+        validator, and serial sanitizer without coupling ``api.py`` to dialect
+        modules.
+        """
         label = spec.query_label or spec.label
         body = await self._async_query_c3_subtype(
             appliance_code,

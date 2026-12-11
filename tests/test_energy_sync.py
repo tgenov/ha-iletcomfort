@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -505,35 +504,43 @@ async def test_poll_and_sync_share_the_single_flight_re_auth(hass: HomeAssistant
     the old token before any re-auth starts.
     """
     h = _harness(hass, start_date="2026-06-19")
-    barrier = threading.Barrier(2, timeout=5)
+    both_started = asyncio.Event()
+    arrived = 0
     poll_calls = 0
-    original_start = h.client.get_start_date
+    original_start = h.client.async_get_start_date
     first_start = True
 
-    def start_date(sn: str) -> Any:
+    async def _wait_both() -> None:
+        nonlocal arrived
+        arrived += 1
+        if arrived == 2:
+            both_started.set()
+        await both_started.wait()
+
+    async def start_date(sn: str) -> Any:
         nonlocal first_start
         if first_start:
             first_start = False
             token = h.host.client.access_token
-            barrier.wait()
+            await _wait_both()
             if token == "token-1":
                 h.client.calls.append(("start", None, token))
                 raise EnergyAuthError("Energy service rejected the access token (code=14005)", code=14005)
-        return original_start(sn)
+        return await original_start(sn)
 
-    def poll() -> str:
+    async def poll() -> str:
         nonlocal poll_calls
         poll_calls += 1
         token = h.host.client.access_token
         if poll_calls == 1:
-            barrier.wait()
+            await _wait_both()
         if token == "token-1":
             raise AuthError("14005")
         return "ok"
 
-    h.client.get_start_date = start_date  # type: ignore[method-assign]
+    h.client.async_get_start_date = start_date  # type: ignore[method-assign]
     await asyncio.gather(
-        h.host.session.async_run_authenticated(poll, reason="poll"),
+        h.host.session.async_run_authenticated_coro(poll, reason="poll"),
         h.sync.async_run(initial=True),
     )
 
@@ -588,7 +595,7 @@ async def test_ha_primary_schedules_the_hourly_sync(
 
     assert h.client.hour_days == [date(2026, 6, 18), date(2026, 6, 19), date(2026, 6, 20)]
     await h.sync.async_stop()
-    assert h.client.closed
+    assert h.sync._stopping
 
 
 async def test_a_tick_during_a_run_is_skipped(hass: HomeAssistant) -> None:
@@ -789,7 +796,7 @@ async def test_stop_cancels_a_running_backfill_before_it_closes_the_client(
     await h.sync.async_stop()
     await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert h.client.closed
+    assert h.sync._stopping
     assert h.host.entry.data.get(CONF_ENERGY_BACKFILL_DAY) == progress
     calls = len(h.client.calls)
     await h.sync.async_run()  # a stopped sync never runs again

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -90,11 +90,11 @@ async def test_session_manager_loads_persisted_token_or_logs_in_in_memory() -> N
     client = MagicMock(spec=DollinCloudClient)
     client.access_token = None
 
-    def _login(email: str, password: str) -> dict[str, str]:
+    async def _login(email: str, password: str) -> dict[str, str]:
         client.access_token = "fresh-token"
         return {"accessToken": "fresh-token"}
 
-    client.login.side_effect = _login
+    client.async_login.side_effect = _login
 
     # Empty store -> performs login and persists token in memory (no filesystem/HA).
     store = MemoryTokenStore()
@@ -102,7 +102,7 @@ async def test_session_manager_loads_persisted_token_or_logs_in_in_memory() -> N
         client, email="u@example.com", password="pw", token_store=store
     )
     assert await session.async_load_or_login() is False
-    client.login.assert_called_once_with("u@example.com", "pw")
+    client.async_login.assert_called_once_with("u@example.com", "pw")
     assert store.load() == "fresh-token"
 
     # Pre-populated store -> loads token without logging in.
@@ -112,29 +112,29 @@ async def test_session_manager_loads_persisted_token_or_logs_in_in_memory() -> N
         client2, email="u@example.com", password="pw", token_store=store
     )
     assert await session2.async_load_or_login() is True
-    client2.login.assert_not_called()
+    client2.async_login.assert_not_called()
     assert client2.access_token == "fresh-token"
 
 
-async def test_session_manager_retries_once_on_auth_error_for_sync_coro_and_cert() -> None:
+async def test_session_manager_retries_once_on_auth_error_for_coro_and_cert() -> None:
     client = MagicMock(spec=DollinCloudClient)
     client.access_token = "old"
 
-    def _login(email: str, password: str) -> dict[str, str]:
+    async def _login(email: str, password: str) -> dict[str, str]:
         client.access_token = "new"
         return {"accessToken": "new"}
 
-    client.login.side_effect = _login
+    client.async_login.side_effect = _login
     store = MemoryTokenStore("old")
     session = DollinSessionManager(
         client, email="u@example.com", password="pw", token_store=store
     )
 
-    # 1) Blocking action: AuthError -> re-auth once -> succeeds.
-    sync_action = MagicMock(side_effect=[AuthError("14005"), "ok"])
-    assert await session.async_run_authenticated(sync_action, reason="set") == "ok"
-    assert sync_action.call_count == 2
-    assert client.login.call_count == 1
+    # 1) Async coroutine: AuthError -> re-auth once -> succeeds.
+    async_action = AsyncMock(side_effect=[AuthError("14005"), "ok"])
+    assert await session.async_run_authenticated_coro(async_action, reason="set") == "ok"
+    assert async_action.call_count == 2
+    assert client.async_login.call_count == 1
     assert store.load() == "new"
 
     # 2) Async coroutine: AuthError -> re-auth once -> propagates if retry also fails.
@@ -148,35 +148,35 @@ async def test_session_manager_retries_once_on_auth_error_for_sync_coro_and_cert
     with pytest.raises(AuthError):
         await session.async_run_authenticated_coro(failing_coro, reason="poll")
     assert attempts == 2
-    assert client.login.call_count == 2
+    assert client.async_login.call_count == 2
 
     # 3) MQTT cert minting: re-auths only on AuthError, never on non-auth ApiError.
     cert = AppCert(private_key="k", certificate_pem="c", endpoint="e", port=8883)
-    client.create_app_cert.side_effect = [AuthError("14005"), cert]
+    client.async_create_app_cert.side_effect = [AuthError("14005"), cert]
     assert await session.async_mint_mqtt_certificate() is cert
-    assert client.login.call_count == 3
+    assert client.async_login.call_count == 3
 
-    client.create_app_cert.side_effect = ApiError("code=1214")
+    client.async_create_app_cert.side_effect = ApiError("code=1214")
     with pytest.raises(ApiError):
         await session.async_mint_mqtt_certificate()
-    assert client.login.call_count == 3
+    assert client.async_login.call_count == 3
 
 
 async def test_session_manager_empty_string_token_triggers_login() -> None:
     client = MagicMock(spec=DollinCloudClient)
     client.access_token = None
 
-    def _login(email: str, password: str) -> dict[str, str]:
+    async def _login(email: str, password: str) -> dict[str, str]:
         client.access_token = "fresh-token"
         return {"accessToken": "fresh-token"}
 
-    client.login.side_effect = _login
+    client.async_login.side_effect = _login
     store = MemoryTokenStore("")
     session = DollinSessionManager(
         client, email="u@example.com", password="pw", token_store=store
     )
     assert await session.async_load_or_login() is False
-    client.login.assert_called_once()
+    client.async_login.assert_called_once()
     assert client.access_token == "fresh-token"
 
 
@@ -234,8 +234,9 @@ async def test_session_manager_on_reauth_attempt_callback() -> None:
 
     # Success: callback not invoked.
     assert (
-        await session.async_run_authenticated(
-            lambda: "ok", on_reauth_attempt=lambda: events.append("callback")
+        await session.async_run_authenticated_coro(
+            AsyncMock(return_value="ok"),
+            on_reauth_attempt=lambda: events.append("callback"),
         )
         == "ok"
     )
@@ -243,16 +244,16 @@ async def test_session_manager_on_reauth_attempt_callback() -> None:
 
     # Non-auth error: callback not invoked.
     with pytest.raises(ApiError):
-        await session.async_run_authenticated(
-            MagicMock(side_effect=ApiError("500")),
+        await session.async_run_authenticated_coro(
+            AsyncMock(side_effect=ApiError("500")),
             on_reauth_attempt=lambda: events.append("callback"),
         )
     assert events == []
 
-    # Blocking AuthError: callback invoked before re-auth.
-    action = MagicMock(side_effect=[AuthError("14005"), "recovered"])
+    # Async AuthError: callback invoked before re-auth.
+    action = AsyncMock(side_effect=[AuthError("14005"), "recovered"])
     assert (
-        await session.async_run_authenticated(
+        await session.async_run_authenticated_coro(
             action, on_reauth_attempt=lambda: events.append("callback")
         )
         == "recovered"

@@ -50,7 +50,6 @@ from .write import (
     WritePlan,
     WriteRefused,
     async_run_write_plan,
-    run_write_plan,
 )
 
 _ADAPTERS: dict[ModelProfile, ProtocolAdapter] = {
@@ -212,5 +211,4 @@ __all__ = [
     "project_climate_view",
     "project_entity_capabilities",
     "project_zone2_climate_view",
-    "run_write_plan",
 ]

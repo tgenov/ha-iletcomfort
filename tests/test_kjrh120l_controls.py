@@ -194,10 +194,12 @@ def test_retained_0x05_keeps_level_only_while_enable_agrees_with_0x01():
     assert polled.super_silent_selected is True
 
 
-def test_real_0x05_reply_passes_the_client_extract_path():
+async def test_real_0x05_reply_passes_the_client_extract_path():
     client = ILetComfortClient()
-    with patch.object(client, "query_hex_command", return_value=SILENT_RAW) as query:
-        body = client.query_optional_probe("APPL1", KJRH120L_PROBE_CATALOGUE[0])
+    with patch.object(
+        client, "async_query_hex_command", new_callable=AsyncMock, return_value=SILENT_RAW
+    ) as query:
+        body = await client.async_query_optional_probe("APPL1", KJRH120L_PROBE_CATALOGUE[0])
 
     query.assert_called_once_with("APPL1", "ffff050505ff")
     assert body == SILENT_REAL_BODY
@@ -215,7 +217,7 @@ def test_0x05_reply_with_other_field_header_leaves_level_unknown():
 
 
 @pytest.mark.parametrize("index", range(8))
-def test_client_rejects_a_0x05_reply_without_the_full_header(index):
+async def test_client_rejects_a_0x05_reply_without_the_full_header(index):
     """Every byte of 05 fe 02 3a 02 45 00 0c is checked, not only body[3]/[5].
     The ApiError makes the probe runner disable 0x05 for the session."""
     raw = bytearray(int(x, 16) for x in SILENT_RAW.split(","))
@@ -223,10 +225,12 @@ def test_client_rejects_a_0x05_reply_without_the_full_header(index):
     client = ILetComfortClient()
 
     with (
-        patch.object(client, "query_hex_command", return_value=raw.hex(",")),
+        patch.object(
+            client, "async_query_hex_command", new_callable=AsyncMock, return_value=raw.hex(",")
+        ),
         pytest.raises(ApiError) as err,
     ):
-        client.query_optional_probe("APPL1", KJRH120L_PROBE_CATALOGUE[0])
+        await client.async_query_optional_probe("APPL1", KJRH120L_PROBE_CATALOGUE[0])
 
     assert "21 body bytes" in str(err.value) or "unexpected" in str(err.value)
     assert raw[10:-1].hex() not in str(err.value).replace(",", "")
@@ -651,7 +655,8 @@ def mock_client():
         ),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
+        client.access_token = "tok"
+        client.async_login = AsyncMock(return_value={"accessToken": "tok"})
         client.async_query_sensors = AsyncMock(return_value=ITSSensors())
         bind_optional_probes(client, {0x05: SILENT_REAL_BODY})
         yield client
@@ -668,7 +673,9 @@ async def _setup(hass: HomeAssistant, client: MagicMock, body: bytes, *, latched
         data[CONF_KJRH120L_ZONE1_CAPABLE] = True
     entry = MockConfigEntry(domain=DOMAIN, unique_id="user@example.com:APPL1", data=data, version=2)
     entry.add_to_hass(hass)
-    client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": KJRH120L_SN8}]
+    client.async_list_appliances = AsyncMock(
+        return_value=[{"applianceCode": "APPL1", "sn8": KJRH120L_SN8}]
+    )
     client.async_query_status = AsyncMock(
         return_value=get_adapter(KJRH120L_SN8).decode_status(
             decode_its_status(bytearray(body))

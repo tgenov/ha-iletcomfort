@@ -37,7 +37,7 @@ from custom_components.iletcomfort.const import (
     REGION_US,
 )
 from custom_components.iletcomfort.number import ILetComfortKjrh120lZone1Setpoint
-from custom_components.iletcomfort.protocols import WriteContext, get_adapter, run_write_plan
+from custom_components.iletcomfort.protocols import WriteContext, async_run_write_plan, get_adapter
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
 from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
 from custom_components.iletcomfort.select import ILetComfortKjrh120lModeSelect
@@ -295,13 +295,13 @@ def test_dhw_power_switch_unique_id_and_name():
     assert entity.translation_key == "kjrh120l_dhw_power"
 
 
-def test_client_kjrh120l_dhw_power_commands():
+async def test_client_kjrh120l_dhw_power_commands():
     client = ILetComfortClient(api_base="https://us.dollin.net")
     adapter = get_adapter(KJRH120L_SN8)
-    with patch.object(client, "send_hex_command", return_value="") as mock_send:
+    with patch.object(client, "async_send_hex_command", new_callable=AsyncMock, return_value="") as mock_send:
         for on in (True, False):
             plan = adapter.plan_write(SetDhwPowerCommand(on=on), WriteContext())
-            run_write_plan(plan, lambda hex_: client.send_hex_command("APPL1", hex_))
+            await async_run_write_plan(plan, lambda hex_: client.async_send_hex_command("APPL1", hex_))
 
     assert mock_send.call_args_list[0].args == ("APPL1", "00020101ff")
     assert mock_send.call_args_list[1].args == ("APPL1", "00020100ff")
@@ -332,7 +332,8 @@ def mock_client():
         ),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
+        client.access_token = "tok"
+        client.async_login = AsyncMock(return_value={"accessToken": "tok"})
         client.async_query_sensors = AsyncMock(return_value=ITSSensors())
         yield client
 
@@ -357,7 +358,9 @@ async def _setup(
         domain=DOMAIN, unique_id="user@example.com:APPL1", data=data, version=2
     )
     entry.add_to_hass(hass)
-    client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": sn8}]
+    client.async_list_appliances = AsyncMock(
+        return_value=[{"applianceCode": "APPL1", "sn8": sn8}]
+    )
     client.async_query_status = AsyncMock(return_value=_status_for(sn8, body))
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

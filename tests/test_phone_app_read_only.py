@@ -213,7 +213,7 @@ async def test_phone_app_climate_entity_shows_state_and_refuses_before_sending(h
     ):
         with pytest.raises(HomeAssistantError, match="phone app coexistence mode"):
             await call
-    client.send_hex_command.assert_not_called()
+    client.async_send_hex_command.assert_not_called()
 
 
 async def test_phone_app_water_heater_has_no_controls(hass):

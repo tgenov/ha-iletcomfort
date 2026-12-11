@@ -29,9 +29,9 @@ from custom_components.iletcomfort.protocols import (
     ViewContext,
     WriteContext,
     WriteRefused,
+    async_run_write_plan,
     build_snapshot,
     get_adapter,
-    run_write_plan,
 )
 from custom_components.iletcomfort.protocols.kjr86t3 import (
     KJR86T3_FIRMWARE_END,
@@ -259,15 +259,20 @@ def test_table_mismatch_error_does_not_contain_the_reply() -> None:
     assert "225 body bytes, starting 00,03,e8" in message
 
 
-def test_client_queries_route_to_table_reads() -> None:
+async def test_client_queries_route_to_table_reads() -> None:
+    from unittest.mock import AsyncMock
+
     client = _client()
     replies = _replies()
     adapter = get_adapter(KJR86T3_SN8)
     with patch.object(
-        client, "send_hex_command", side_effect=lambda _code, cmd: replies[cmd]
+        client,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        side_effect=lambda _code, cmd: replies[cmd],
     ) as send:
-        status = client.query_status("APPL1", adapter.plan_status_read())
-        sensors = client.query_sensors("APPL1", adapter.plan_sensors_read())
+        status = await client.async_query_status("APPL1", adapter.plan_status_read())
+        sensors = await client.async_query_sensors("APPL1", adapter.plan_sensors_read())
     assert status.t5s_def == 55.0
     assert sensors.th_temp == 57.5
     sent = [call.args[1] for call in send.call_args_list]
@@ -279,12 +284,17 @@ def test_client_queries_route_to_table_reads() -> None:
     ]
 
 
-def test_echoed_table_query_raises() -> None:
+async def test_echoed_table_query_raises() -> None:
+    from unittest.mock import AsyncMock
+
     client = _client()
     with patch.object(
-        client, "send_hex_command", side_effect=lambda _code, cmd: cmd
+        client,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        side_effect=lambda _code, cmd: cmd,
     ), pytest.raises(ApiError):
-        client.query_status("APPL1", get_adapter(KJR86T3_SN8).plan_status_read())
+        await client.async_query_status("APPL1", get_adapter(KJR86T3_SN8).plan_status_read())
 
 
 # -- projections ------------------------------------------------------------------
@@ -412,31 +422,40 @@ def test_unvalidated_writes_are_refused(command) -> None:
         ADAPTER.plan_write(command, WriteContext(status=_state().status))
 
 
-def test_write_accepts_table_reply_and_rejects_echo() -> None:
+async def test_write_accepts_table_reply_and_rejects_echo() -> None:
+    async def _return_table_500(_cmd: str) -> str:
+        return _frame(TABLE_500)
+
+    async def _echo(cmd: str) -> str:
+        return cmd
+
+    async def _comma_echo(cmd: str) -> str:
+        return ",".join(f"{b:02x}" for b in bytes.fromhex(cmd))
+
+    async def _return_table_900(_cmd: str) -> str:
+        return _frame(TABLE_900)
+
     plan = ADAPTER.plan_write(SetTargetTemperatureCommand(54), WriteContext())
-    result = run_write_plan(plan, lambda _cmd: _frame(TABLE_500))
+    result = await async_run_write_plan(plan, _return_table_500)
     assert result["sent"] == build_kjr86t3_settings_write(setpoint=54)
 
     with pytest.raises(ApiError, match="echoed"):
-        run_write_plan(plan, lambda cmd: cmd)
+        await async_run_write_plan(plan, _echo)
 
     # Comma-separated echo from the Dollin cloud must also be rejected.
     with pytest.raises(ApiError, match="echoed"):
-        run_write_plan(
-            plan,
-            lambda cmd: ",".join(f"{b:02x}" for b in bytes.fromhex(cmd)),
-        )
+        await async_run_write_plan(plan, _comma_echo)
 
     # Non-table-500 reply is also rejected.
     with pytest.raises(ApiError, match="table 500"):
-        run_write_plan(plan, lambda _cmd: _frame(TABLE_900))
+        await async_run_write_plan(plan, _return_table_900)
 
     # TLV writes (power / boost) accept updated table-500 replies and reject echoes.
     tlv_plan = ADAPTER.plan_write(SetPowerCommand(True), WriteContext())
-    tlv_result = run_write_plan(tlv_plan, lambda _cmd: _frame(TABLE_500))
+    tlv_result = await async_run_write_plan(tlv_plan, _return_table_500)
     assert tlv_result["sent"] == build_kjr86t3_power_write(True)
     with pytest.raises(ApiError, match="echoed"):
-        run_write_plan(tlv_plan, lambda cmd: cmd)
+        await async_run_write_plan(tlv_plan, _echo)
 
 
 # -- push ------------------------------------------------------------------------

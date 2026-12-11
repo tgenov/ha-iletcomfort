@@ -288,8 +288,6 @@ class EnergyClient(Protocol):
 
     async def async_get_hour_info_list(self, sn: str, day: date) -> Any: ...
 
-    def close(self) -> None: ...
-
 
 @dataclass
 class SyncStatus:
@@ -462,7 +460,6 @@ class EnergyHistorySync:
         if client is None:
             region = entry.data.get(CONF_REGION, DEFAULT_REGION)
             client = EnergyCloudClient(
-                None,
                 region,
                 token_provider=lambda: host.client.access_token,
                 websession=async_get_clientsession(hass),
@@ -602,7 +599,6 @@ class EnergyHistorySync:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        self._client.close()
 
     def _spawn(self, coro: Coroutine[Any, Any, None], name: str) -> None:
         if self._stopping:

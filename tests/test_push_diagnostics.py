@@ -310,12 +310,12 @@ async def test_rotation_and_poll_reauth_share_one_login() -> None:
         await asyncio.sleep(0.01)
         client.access_token = f"fresh-{logins}"
 
-    def _create_app_cert() -> AppCert:
+    async def _create_app_cert() -> AppCert:
         if client.access_token == "stale-token":
             raise AuthError("rejected", code=14005)
         return AppCert(private_key="k", certificate_pem="pem", endpoint="e", port=8883)
 
-    client.create_app_cert.side_effect = _create_app_cert
+    client.async_create_app_cert = AsyncMock(side_effect=_create_app_cert)
     session = DollinSessionManager(
         client,
         email="u@example.com",

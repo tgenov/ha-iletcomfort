@@ -82,13 +82,13 @@ def mock_dollin_client() -> Iterator[MagicMock]:
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
         client.access_token = "token-1"
+        client.async_login = AsyncMock(return_value={"accessToken": "token-1"})
         client.async_query_sensors = AsyncMock(return_value=ITSSensors())
         client.async_query_status = AsyncMock(return_value=ITSStatus())
-        client.list_appliances.return_value = [
-            {"applianceCode": APPLIANCE_CODE, "sn": SERIAL, "sn8": "UNKNOWN8"}
-        ]
+        client.async_list_appliances = AsyncMock(
+            return_value=[{"applianceCode": APPLIANCE_CODE, "sn": SERIAL, "sn8": "UNKNOWN8"}]
+        )
         yield client
 
 
@@ -289,7 +289,7 @@ async def test_a_failed_platform_setup_closes_the_energy_client(
         assert not await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
 
-    assert energy_patches.clients[0].closed
+    assert energy_patches.syncs[0]._stopping
     assert energy_patches.clients[0].calls == []  # the sync never started
 
 
@@ -592,7 +592,7 @@ async def test_a_cancelled_platform_setup_closes_the_energy_client(
         await async_setup_entry(hass, entry)
     current_entry.reset(token)
 
-    assert energy_patches.clients[0].closed
+    assert energy_patches.syncs[0]._stopping
     assert energy_patches.clients[0].calls == []
     assert not energy_patches.syncs[0].started
     # The failed setup removed its coordinator and stopped push (#315).

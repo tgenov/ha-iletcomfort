@@ -381,43 +381,39 @@ async def _run_energy_temp_profile_probe(
         else DEFAULT_REGION
     )
     energy_client = EnergyCloudClient(
-        None,
         region,
         lambda: coordinator.client.access_token,
         websession=async_get_clientsession(coordinator.hass),
     )
     day_entries: list[tuple[date, Any]] = []
     errors: list[dict[str, Any]] = []
-    try:
-        for offset in range(days):
-            target_day = start_day + timedelta(days=offset)
-            try:
-                data = await coordinator.session.async_run_authenticated_coro(
-                    partial(energy_client.async_get_hour_info_list, sn, target_day),
-                    reason="diagnostic energy temperature profile",
-                )
-            except EnergyCloudError as err:
-                errors.append(
-                    {
-                        "date": target_day.isoformat(),
-                        "error_type": type(err).__name__,
-                        "error_code": err.code,
-                    }
-                )
-                day_entries.append((target_day, None))
-            except Exception as err:
-                errors.append(
-                    {
-                        "date": target_day.isoformat(),
-                        "error_type": type(err).__name__,
-                        "error_code": None,
-                    }
-                )
-                day_entries.append((target_day, None))
-            else:
-                day_entries.append((target_day, data))
-    finally:
-        energy_client.close()
+    for offset in range(days):
+        target_day = start_day + timedelta(days=offset)
+        try:
+            data = await coordinator.session.async_run_authenticated_coro(
+                partial(energy_client.async_get_hour_info_list, sn, target_day),
+                reason="diagnostic energy temperature profile",
+            )
+        except EnergyCloudError as err:
+            errors.append(
+                {
+                    "date": target_day.isoformat(),
+                    "error_type": type(err).__name__,
+                    "error_code": err.code,
+                }
+            )
+            day_entries.append((target_day, None))
+        except Exception as err:
+            errors.append(
+                {
+                    "date": target_day.isoformat(),
+                    "error_type": type(err).__name__,
+                    "error_code": None,
+                }
+            )
+            day_entries.append((target_day, None))
+        else:
+            day_entries.append((target_day, data))
 
     return {
         "mode": PROBE_MODE_ENERGY_TEMP_PROFILE,

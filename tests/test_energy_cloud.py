@@ -18,10 +18,10 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 import pytest
-import requests
 
-from custom_components.iletcomfort import cloud, energy_cloud
+from custom_components.iletcomfort import cloud, dollin_protocol, energy_cloud
 from custom_components.iletcomfort.const import REGION_EU, REGION_US
 from custom_components.iletcomfort.energy_cloud import (
     EnergyApiError,
@@ -76,8 +76,17 @@ def _envelope(code: int = 200, *, success: bool | None = None, data: Any = None)
     }
 
 
+class _FakeContent:
+    def __init__(self, response: FakeResponse) -> None:
+        self._response = response
+
+    async def iter_chunked(self, n: int):
+        async for chunk in self._response._iter_chunks(n):
+            yield chunk
+
+
 class FakeResponse:
-    """A streamed response: ``iter_content``, ``headers`` and ``close``."""
+    """A streamed aiohttp-like response: async context manager + ``content.iter_chunked``."""
 
     def __init__(
         self,
@@ -91,24 +100,21 @@ class FakeResponse:
         if content is None:
             content = json.dumps(payload).encode("utf-8")
         self.content_bytes = content
-        self.status_code = status
+        self.status = status
         self.headers = headers or {}
         self.closed = False
         self._chunk = chunk_size
+        self.content = _FakeContent(self)
 
-    def iter_content(self, chunk_size: int = 1, decode_unicode: bool = False):
+    async def _iter_chunks(self, _chunk_size: int = 1):
         for i in range(0, len(self.content_bytes), self._chunk):
             yield self.content_bytes[i:i + self._chunk]
 
-    def close(self) -> None:
+    async def __aenter__(self) -> FakeResponse:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
         self.closed = True
-
-    # For DollinCloudClient._v1_request in the drift test.
-    def json(self) -> Any:
-        return json.loads(self.content_bytes)
-
-    def raise_for_status(self) -> None:
-        return None
 
 
 class FakeSession:
@@ -118,7 +124,6 @@ class FakeSession:
         self.routes: dict[str, list[Any]] = routes or {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.responses: list[FakeResponse] = []
-        self.headers: dict[str, str] = {}
 
     def post(self, url: str, **kwargs: Any) -> FakeResponse:
         self.calls.append((url, kwargs))
@@ -138,19 +143,11 @@ class FakeSession:
         return [next(h for h in self.routes if url.startswith(h)) for url, _ in self.calls]
 
 
-@pytest.fixture(autouse=True)
-def _no_real_network(monkeypatch):
-    """Hard guard: a request that bypasses the fakes must fail, not go out."""
-
-    def refuse(*_args, **_kwargs):
-        raise AssertionError("real network access attempted")
-
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", refuse)
-
-
 def _client(session: FakeSession, region: str = REGION_EU, token: Any = TOKEN, **kwargs):
     provider = token if callable(token) else (lambda: token)
-    return EnergyCloudClient(session, region, provider, **kwargs)  # type: ignore[arg-type]
+    return EnergyCloudClient(
+        region, provider, websession=session, **kwargs  # type: ignore[arg-type]
+    )
 
 
 def _v1_sign(prefix: str, body: str, random_value: str) -> str:
@@ -278,7 +275,7 @@ def test_headers_use_the_shared_sign_v1_at_call_time(monkeypatch) -> None:
         seen.append((json_body, use_iot_key))
         return "SIG", "RND"
 
-    monkeypatch.setattr(cloud, "sign_v1", spy)
+    monkeypatch.setattr(dollin_protocol, "sign_v1", spy)
     headers = build_headers("{}", TOKEN)
 
     assert seen == [("{}", False)]
@@ -300,25 +297,16 @@ def test_headers_clock_and_random_are_injectable() -> None:
     }
 
 
-def test_headers_match_the_integration_v1_request(monkeypatch) -> None:
-    """Drift guard against DollinCloudClient._v1_request (what goes on the wire)."""
-    sent: list[dict[str, str]] = []
+async def test_headers_match_the_integration_v1_request() -> None:
+    """Drift guard against dollin_protocol.build_v1_request (what goes on the wire)."""
+    theirs_req = dollin_protocol.build_v1_request(
+        "https://x.invalid", "/p", {}, include_access_token=True, access_token=TOKEN
+    )
+    session = FakeSession({US_HOST: [_envelope(data={})]})
+    await _client(session, REGION_US).async_fetch(EnergyQuery.energy_latest(SERIAL))
 
-    def fake_post(self, url, **kwargs):
-        merged = {k.lower(): v for k, v in self.headers.items()}
-        merged.update({k.lower(): v for k, v in kwargs["headers"].items()})
-        sent.append(merged)
-        return FakeResponse(_envelope(data={}) | {"code": 0})
-
-    monkeypatch.setattr(requests.Session, "post", fake_post)
-    theirs_client = cloud.DollinCloudClient(api_base="https://x.invalid", access_token=TOKEN)
-    theirs_client._v1_request("/p", {}, include_access_token=True)
-    with requests.Session() as http:
-        EnergyCloudClient(http, REGION_US, lambda: TOKEN).fetch(
-            EnergyQuery.energy_latest(SERIAL)
-        )
-
-    theirs, ours = sent
+    theirs = {k.lower(): v for k, v in theirs_req.headers.items()}
+    ours = {k.lower(): v for k, v in session.calls[0][1]["headers"].items()}
     assert set(ours) == set(theirs)
     dynamic = {"random", "stamp", "deviceid", "sign", "reqid"}
     for name in set(ours) - dynamic:
@@ -326,12 +314,12 @@ def test_headers_match_the_integration_v1_request(monkeypatch) -> None:
     assert ours["user-agent"] == cloud.APP_USER_AGENT
 
 
-def test_sent_bytes_are_the_signed_text() -> None:
+async def test_sent_bytes_are_the_signed_text() -> None:
     session = FakeSession({US_HOST: [_envelope(data={"ok": 1})]})
     client = _client(session, REGION_US)
 
     for query, path, _body in ENDPOINT_CASES:
-        client.fetch(query)
+        await client.async_fetch(query)
         url, kwargs = session.calls[-1]
         data = kwargs["data"]
         assert url == US_HOST + path
@@ -342,8 +330,7 @@ def test_sent_bytes_are_the_signed_text() -> None:
         assert set(headers) == ENERGY_HEADER_NAMES
         assert headers["sign"] == _v1_sign(cloud.APP_KEY, text, headers["random"])
         assert kwargs["allow_redirects"] is False
-        assert kwargs["stream"] is True
-        assert 0 < kwargs["timeout"] <= 60
+        assert 0 < kwargs["timeout"].total <= 60
 
 
 # ---------------------------------------------------------------------------
@@ -454,107 +441,111 @@ def test_parse_envelope_caps_the_body_size() -> None:
 # Client: host fallback
 # ---------------------------------------------------------------------------
 
-def test_us_uses_the_single_us_host() -> None:
+async def test_us_uses_the_single_us_host() -> None:
     session = FakeSession({US_HOST: [_envelope(data={"a": 1})]})
     client = _client(session, REGION_US)
 
-    assert client.get_energy_latest(SERIAL) == {"a": 1}
+    assert await client.async_get_energy_latest(SERIAL) == {"a": 1}
     assert session.hosts_called() == [US_HOST]
     assert client.active_host == US_HOST
     assert client.hosts == (US_HOST,)
 
 
-def test_us_wrong_region_is_a_region_error_without_retry() -> None:
+async def test_us_wrong_region_is_a_region_error_without_retry() -> None:
     session = FakeSession({US_HOST: [_envelope(3114016)]})
     client = _client(session, REGION_US)
 
     with pytest.raises(EnergyRegionError):
-        client.get_energy_latest(SERIAL)
+        await client.async_get_energy_latest(SERIAL)
     assert session.hosts_called() == [US_HOST]
     assert client.active_host is None
 
 
-def test_eu_tries_hosts_in_order_and_remembers_the_working_host() -> None:
+async def test_eu_tries_hosts_in_order_and_remembers_the_working_host() -> None:
     session = FakeSession({
         EU_HOST_1: [_envelope(3114016)],
         EU_HOST_2: [_envelope(data={"b": 2})],
     })
     client = _client(session, REGION_EU)
 
-    assert client.get_total_detail(SERIAL) == {"b": 2}
+    assert await client.async_get_total_detail(SERIAL) == {"b": 2}
     assert session.hosts_called() == [EU_HOST_1, EU_HOST_2]
     assert client.active_host == EU_HOST_2
 
-    assert client.get_summary_detail(SERIAL) == {"b": 2}
+    assert await client.async_get_summary_detail(SERIAL) == {"b": 2}
     assert session.hosts_called() == [EU_HOST_1, EU_HOST_2, EU_HOST_2]
 
 
-def test_eu_first_host_success_stays_on_the_first_host() -> None:
+async def test_eu_first_host_success_stays_on_the_first_host() -> None:
     session = FakeSession({EU_HOST_1: [_envelope(data=None)], EU_HOST_2: [_envelope(data={})]})
     client = _client(session, REGION_EU)
 
-    assert client.get_start_date(SERIAL) is None
-    assert client.get_start_date(SERIAL) is None
+    assert await client.async_get_start_date(SERIAL) is None
+    assert await client.async_get_start_date(SERIAL) is None
     assert session.hosts_called() == [EU_HOST_1, EU_HOST_1]
     assert client.active_host == EU_HOST_1
 
 
 @pytest.mark.parametrize(
     "error",
-    [requests.ConnectionError("down"), requests.ConnectTimeout("t"), requests.ReadTimeout("t")],
+    [
+        aiohttp.ClientConnectionError("down"),
+        aiohttp.ServerDisconnectedError("closed"),
+        TimeoutError("t"),
+    ],
 )
-def test_connection_errors_move_to_the_next_host(error) -> None:
+async def test_connection_errors_move_to_the_next_host(error) -> None:
     session = FakeSession({EU_HOST_1: [error], EU_HOST_2: [_envelope(data={"c": 3})]})
     client = _client(session, REGION_EU)
 
-    assert client.get_hour_info_list(SERIAL, DAY) == {"c": 3}
+    assert await client.async_get_hour_info_list(SERIAL, DAY) == {"c": 3}
     assert session.hosts_called() == [EU_HOST_1, EU_HOST_2]
     assert client.active_host == EU_HOST_2
 
 
-def test_remembered_host_failure_falls_back_in_one_pass() -> None:
+async def test_remembered_host_failure_falls_back_in_one_pass() -> None:
     session = FakeSession({
         EU_HOST_1: [_envelope(3114016), _envelope(data={"d": 4})],
-        EU_HOST_2: [_envelope(data={"c": 3}), requests.ConnectionError("down")],
+        EU_HOST_2: [_envelope(data={"c": 3}), aiohttp.ClientConnectionError("down")],
     })
     client = _client(session, REGION_EU)
-    client.get_energy_latest(SERIAL)  # EU_HOST_2 is remembered
+    await client.async_get_energy_latest(SERIAL)  # EU_HOST_2 is remembered
 
-    assert client.get_energy_latest(SERIAL) == {"d": 4}
+    assert await client.async_get_energy_latest(SERIAL) == {"d": 4}
     assert session.hosts_called() == [EU_HOST_1, EU_HOST_2, EU_HOST_2, EU_HOST_1]
     assert client.active_host == EU_HOST_1
 
 
-def test_all_hosts_wrong_region_is_a_region_error_with_no_loop() -> None:
+async def test_all_hosts_wrong_region_is_a_region_error_with_no_loop() -> None:
     session = FakeSession({EU_HOST_1: [_envelope(3114016)], EU_HOST_2: [_envelope(3114016)]})
     client = _client(session, REGION_EU)
 
     with pytest.raises(EnergyRegionError) as err:
-        client.get_energy_latest(SERIAL)
+        await client.async_get_energy_latest(SERIAL)
     assert err.value.code == 3114016
     assert session.hosts_called() == [EU_HOST_1, EU_HOST_2]
     assert client.active_host is None
 
 
-def test_all_hosts_unreachable_is_a_transport_error_with_no_loop() -> None:
+async def test_all_hosts_unreachable_is_a_transport_error_with_no_loop() -> None:
     session = FakeSession({
-        EU_HOST_1: [requests.ConnectionError("a")],
-        EU_HOST_2: [requests.ReadTimeout("b")],
+        EU_HOST_1: [aiohttp.ClientConnectionError("a")],
+        EU_HOST_2: [TimeoutError("b")],
     })
     client = _client(session, REGION_EU)
 
     with pytest.raises(EnergyTransportError):
-        client.get_energy_latest(SERIAL)
+        await client.async_get_energy_latest(SERIAL)
     assert session.hosts_called() == [EU_HOST_1, EU_HOST_2]
 
 
-def test_mixed_region_and_transport_failure_is_a_transport_error() -> None:
+async def test_mixed_region_and_transport_failure_is_a_transport_error() -> None:
     session = FakeSession({
         EU_HOST_1: [_envelope(3114016)],
-        EU_HOST_2: [requests.ConnectionError("b")],
+        EU_HOST_2: [aiohttp.ClientConnectionError("b")],
     })
     with pytest.raises(EnergyTransportError):
-        _client(session, REGION_EU).get_energy_latest(SERIAL)
+        await _client(session, REGION_EU).async_get_energy_latest(SERIAL)
 
 
 @pytest.mark.parametrize(
@@ -567,15 +558,15 @@ def test_mixed_region_and_transport_failure_is_a_transport_error() -> None:
         (FakeResponse(content=b"not json"), EnergyResponseError),
         (FakeResponse(_envelope(data={}), status=502), EnergyResponseError),
         (FakeResponse(_envelope(data={}), status=302), EnergyResponseError),
-        (requests.TooManyRedirects("r"), EnergyTransportError),
+        (aiohttp.ClientError("r"), EnergyTransportError),
     ],
 )
-def test_other_failures_do_not_fall_back(first, exc_type) -> None:
+async def test_other_failures_do_not_fall_back(first, exc_type) -> None:
     session = FakeSession({EU_HOST_1: [first], EU_HOST_2: [_envelope(data={})]})
     client = _client(session, REGION_EU)
 
     with pytest.raises(exc_type):
-        client.get_energy_latest(SERIAL)
+        await client.async_get_energy_latest(SERIAL)
     assert session.hosts_called() == [EU_HOST_1]
     assert client.active_host is None
 
@@ -589,24 +580,24 @@ def test_unknown_region_is_rejected() -> None:
 # Client: token handling and auth
 # ---------------------------------------------------------------------------
 
-def test_token_rejected_raises_the_integration_auth_error() -> None:
+async def test_token_rejected_raises_the_integration_auth_error() -> None:
     session = FakeSession({US_HOST: [_envelope(12001)]})
 
     with pytest.raises(AuthError) as err:
-        _client(session, REGION_US).get_energy_latest(SERIAL)
+        await _client(session, REGION_US).async_get_energy_latest(SERIAL)
     assert isinstance(err.value, EnergyAuthError)
 
 
 @pytest.mark.parametrize("token", [None, ""])
-def test_empty_token_raises_auth_error_before_any_request(token) -> None:
+async def test_empty_token_raises_auth_error_before_any_request(token) -> None:
     session = FakeSession({US_HOST: [_envelope(data={})]})
 
     with pytest.raises(EnergyAuthError):
-        _client(session, REGION_US, token=lambda: token).get_energy_latest(SERIAL)
+        await _client(session, REGION_US, token=lambda: token).async_get_energy_latest(SERIAL)
     assert session.calls == []
 
 
-def test_token_provider_is_called_for_every_attempt() -> None:
+async def test_token_provider_is_called_for_every_attempt() -> None:
     tokens = iter(["TOKEN-A", "TOKEN-B", "TOKEN-C"])
     session = FakeSession({
         EU_HOST_1: [_envelope(3114016)],
@@ -614,8 +605,8 @@ def test_token_provider_is_called_for_every_attempt() -> None:
     })
     client = _client(session, REGION_EU, token=lambda: next(tokens))
 
-    client.get_energy_latest(SERIAL)
-    client.get_energy_latest(SERIAL)
+    await client.async_get_energy_latest(SERIAL)
+    await client.async_get_energy_latest(SERIAL)
 
     sent = [kwargs["headers"]["accessToken"] for _url, kwargs in session.calls]
     assert sent == ["TOKEN-A", "TOKEN-B", "TOKEN-C"]
@@ -625,11 +616,11 @@ def test_token_provider_is_called_for_every_attempt() -> None:
 # Client: transport limits
 # ---------------------------------------------------------------------------
 
-def test_custom_timeout_is_used() -> None:
+async def test_custom_timeout_is_used() -> None:
     session = FakeSession({US_HOST: [_envelope(data={})]})
-    _client(session, REGION_US, timeout=7.5).get_energy_latest(SERIAL)
+    await _client(session, REGION_US, timeout=7.5).async_get_energy_latest(SERIAL)
 
-    assert session.calls[0][1]["timeout"] == 7.5
+    assert session.calls[0][1]["timeout"].total == 7.5
 
 
 @pytest.mark.parametrize("timeout", [0, -1, float("inf"), float("nan")])
@@ -638,22 +629,22 @@ def test_invalid_timeout_is_rejected(timeout) -> None:
         _client(FakeSession(), REGION_US, timeout=timeout)
 
 
-def test_oversized_streamed_body_is_rejected_and_closed() -> None:
+async def test_oversized_streamed_body_is_rejected_and_closed() -> None:
     big = FakeResponse(content=b" " * 5000 + _raw(_envelope(data={})), chunk_size=512)
     session = FakeSession({US_HOST: [big]})
 
     with pytest.raises(EnergyResponseError):
-        _client(session, REGION_US, max_response_bytes=4096).get_energy_latest(SERIAL)
+        await _client(session, REGION_US, max_response_bytes=4096).async_get_energy_latest(SERIAL)
     assert big.closed
 
 
-def test_oversized_content_length_is_rejected_before_reading() -> None:
+async def test_oversized_content_length_is_rejected_before_reading() -> None:
     response = FakeResponse(_envelope(data={}), headers={"Content-Length": str(10**9)})
-    response.iter_content = None  # type: ignore[assignment]  # must not be read
+    response._iter_chunks = None  # type: ignore[assignment]  # must not be read
     session = FakeSession({US_HOST: [response]})
 
     with pytest.raises(EnergyResponseError):
-        _client(session, REGION_US).get_energy_latest(SERIAL)
+        await _client(session, REGION_US).async_get_energy_latest(SERIAL)
     assert response.closed
 
 
@@ -663,7 +654,7 @@ def test_default_size_cap_is_five_mebibytes() -> None:
 
 def _broken_response(error: Exception) -> FakeResponse:
     class Broken(FakeResponse):
-        def iter_content(self, chunk_size: int = 1, decode_unicode: bool = False):
+        async def _iter_chunks(self, _chunk_size: int = 1):
             yield b'{"success":'
             raise error
 
@@ -671,61 +662,61 @@ def _broken_response(error: Exception) -> FakeResponse:
 
 
 READ_FAILURES = [
-    requests.exceptions.ChunkedEncodingError("cut"),
-    requests.ConnectionError("reset"),
-    requests.ReadTimeout("slow"),
+    aiohttp.ClientPayloadError("cut"),
+    aiohttp.ClientConnectionError("reset"),
+    TimeoutError("slow"),
 ]
 
 
 @pytest.mark.parametrize("error", READ_FAILURES)
-def test_read_failure_moves_to_the_next_host(error) -> None:
+async def test_read_failure_moves_to_the_next_host(error) -> None:
     response = _broken_response(error)
     session = FakeSession({EU_HOST_1: [response], EU_HOST_2: [_envelope(data={"e": 5})]})
     client = _client(session, REGION_EU)
 
-    assert client.get_energy_latest(SERIAL) == {"e": 5}
+    assert await client.async_get_energy_latest(SERIAL) == {"e": 5}
     assert session.hosts_called() == [EU_HOST_1, EU_HOST_2]
     assert client.active_host == EU_HOST_2
     assert response.closed
 
 
 @pytest.mark.parametrize("error", READ_FAILURES)
-def test_read_failure_on_the_last_host_is_a_transport_error(error) -> None:
+async def test_read_failure_on_the_last_host_is_a_transport_error(error) -> None:
     response = _broken_response(error)
     session = FakeSession({US_HOST: [response]})
 
     with pytest.raises(EnergyTransportError):
-        _client(session, REGION_US).get_energy_latest(SERIAL)
+        await _client(session, REGION_US).async_get_energy_latest(SERIAL)
     assert session.hosts_called() == [US_HOST]
     assert response.closed
 
 
-def test_content_decoding_error_does_not_fall_back() -> None:
-    response = _broken_response(requests.exceptions.ContentDecodingError("gzip"))
+async def test_non_retryable_client_error_during_read_does_not_fall_back() -> None:
+    response = _broken_response(aiohttp.ClientError("decode"))
     session = FakeSession({EU_HOST_1: [response], EU_HOST_2: [_envelope(data={})]})
 
     with pytest.raises(EnergyTransportError):
-        _client(session, REGION_EU).get_energy_latest(SERIAL)
+        await _client(session, REGION_EU).async_get_energy_latest(SERIAL)
     assert session.hosts_called() == [EU_HOST_1]
 
 
-def test_successful_response_is_closed() -> None:
+async def test_successful_response_is_closed() -> None:
     session = FakeSession({US_HOST: [_envelope(data={})]})
-    _client(session, REGION_US).get_energy_latest(SERIAL)
+    await _client(session, REGION_US).async_get_energy_latest(SERIAL)
 
     assert all(r.closed for r in session.responses)
 
 
-def test_typed_methods_send_the_expected_queries() -> None:
+async def test_typed_methods_send_the_expected_queries() -> None:
     session = FakeSession({US_HOST: [_envelope(data={})]})
     client = _client(session, REGION_US)
 
-    client.get_energy_latest(SERIAL)
-    client.get_total_detail(SERIAL)
-    client.get_summary_detail(SERIAL)
-    client.get_hour_info_list(SERIAL, DAY)
-    client.get_all_info_list(SERIAL, EnergyPeriod.DAY, START, DAY)
-    client.get_start_date(SERIAL)
+    await client.async_get_energy_latest(SERIAL)
+    await client.async_get_total_detail(SERIAL)
+    await client.async_get_summary_detail(SERIAL)
+    await client.async_get_hour_info_list(SERIAL, DAY)
+    await client.async_get_all_info_list(SERIAL, EnergyPeriod.DAY, START, DAY)
+    await client.async_get_start_date(SERIAL)
 
     sent = [(url, kwargs["data"]) for url, kwargs in session.calls]
     expected = [
@@ -735,38 +726,32 @@ def test_typed_methods_send_the_expected_queries() -> None:
     assert sent == expected
 
 
-def test_client_creates_and_closes_its_own_session() -> None:
-    client = EnergyCloudClient(None, REGION_US, lambda: TOKEN)
-    client.close()  # must not raise
-
-
 # ---------------------------------------------------------------------------
 # Secrets
 # ---------------------------------------------------------------------------
 
-def test_logs_and_errors_never_contain_secrets(caplog) -> None:
+async def test_logs_and_errors_never_contain_secrets(caplog) -> None:
     caplog.set_level(logging.DEBUG)
     cases: list[dict[str, list[Any]]] = [
         {EU_HOST_1: [_envelope(3114016)], EU_HOST_2: [_envelope(data={"v": ENERGY_VALUE})]},
         {EU_HOST_1: [_envelope(3014)], EU_HOST_2: [_envelope(data={})]},
         {EU_HOST_1: [_envelope(14005)], EU_HOST_2: [_envelope(data={})]},
         {EU_HOST_1: [_envelope(3114016)], EU_HOST_2: [_envelope(3114016)]},
-        {EU_HOST_1: [requests.ConnectionError(f"{SERIAL} {TOKEN}")],
+        {EU_HOST_1: [aiohttp.ClientConnectionError(f"{SERIAL} {TOKEN}")],
          EU_HOST_2: [FakeResponse(content=f"bad {SERIAL}".encode())]},
-        {EU_HOST_1: [requests.ConnectionError(f"{SERIAL} {TOKEN}")],
-         EU_HOST_2: [requests.ReadTimeout(f"{SERIAL} {TOKEN}")]},
-        {EU_HOST_1: [requests.TooManyRedirects(f"{SERIAL} {TOKEN}")],
+        {EU_HOST_1: [aiohttp.ClientConnectionError(f"{SERIAL} {TOKEN}")],
+         EU_HOST_2: [TimeoutError(f"{SERIAL} {TOKEN}")]},
+        {EU_HOST_1: [aiohttp.ClientError(f"{SERIAL} {TOKEN}")],
          EU_HOST_2: [_envelope(data={})]},
-        {EU_HOST_1: [_broken_response(requests.ConnectionError(f"{SERIAL} {TOKEN}"))],
-         EU_HOST_2: [_broken_response(requests.exceptions.ContentDecodingError(
-             f"{SERIAL} {TOKEN}"))]},
+        {EU_HOST_1: [_broken_response(aiohttp.ClientConnectionError(f"{SERIAL} {TOKEN}"))],
+         EU_HOST_2: [_broken_response(aiohttp.ClientError(f"{SERIAL} {TOKEN}"))]},
     ]
     texts: list[str] = []
     signatures: list[str] = []
     for routes in cases:
         session = FakeSession(routes)
         try:
-            _client(session, REGION_EU).fetch(EnergyQuery.hour_info(SERIAL, DAY))
+            await _client(session, REGION_EU).async_fetch(EnergyQuery.hour_info(SERIAL, DAY))
         except EnergyCloudError as err:
             texts.extend([str(err), repr(err), "".join(traceback.format_exception(err))])
         signatures.extend(kwargs["headers"]["sign"] for _u, kwargs in session.calls)

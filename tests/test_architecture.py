@@ -23,6 +23,7 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "commands.py",
     PACKAGE_ROOT / "const.py",
     PACKAGE_ROOT / "counter_source.py",
+    PACKAGE_ROOT / "dollin_protocol.py",
     PACKAGE_ROOT / "energy_history.py",
     PACKAGE_ROOT / "error_codes.py",
     PACKAGE_ROOT / "health.py",
@@ -405,7 +406,7 @@ def test_energy_cloud_client_has_no_home_assistant_imports() -> None:
     It may use ``requests``, so it is not in PURE_CORE_FILES. Its sibling
     imports must also stay HA-free.
     """
-    allowed_siblings = {"cloud", "const", "session"}
+    allowed_siblings = {"const", "dollin_protocol", "session"}
     tree = _parse(PACKAGE_ROOT / "energy_cloud.py")
     modules, _ = _imported_roots_and_names(tree)
     assert "homeassistant" not in modules
@@ -560,12 +561,13 @@ def test_protocols_have_no_ha_or_io_imports() -> None:
 
 
 def test_ha_runtime_modules_do_not_import_requests() -> None:
-    """Only low-level client modules (cloud.py, energy_cloud.py) may import requests.
+    """Only the standalone-script transport module (cloud.py) may import requests.
 
-    The Home Assistant runtime (coordinator, config_flow, energy_sync, mqtt,
-    probe_capture, probe_runner, entity platforms) must stay native async aiohttp.
+    The Home Assistant runtime (coordinator, config_flow, energy_cloud,
+    energy_sync, mqtt, probe_capture, probe_runner, entity platforms) must stay
+    native async aiohttp.
     """
-    allowed = {"cloud.py", "energy_cloud.py"}
+    allowed = {"cloud.py"}
     violations: list[str] = []
     for path in sorted(PACKAGE_ROOT.rglob("*.py")):
         if path.name in allowed:

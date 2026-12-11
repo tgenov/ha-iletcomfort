@@ -622,13 +622,13 @@ async def test_coordinator_readds_the_confirmed_0x10_frame_on_a_skipped_probe(
             client.async_query_sensors.return_value = ITSSensors(
                 raw_body=telemetry_0x02, twin_temp=30.0
             )
-            client.query_optional_probe.reset_mock()
+            client.async_query_optional_probe.reset_mock()
             second = await coordinator._async_update_data()
 
     assert first.status.total_kwh == NORDIS_0x10_TOTAL_KWH
     assert all(
         call.args[1].subtype != 0x10
-        for call in client.query_optional_probe.call_args_list
+        for call in client.async_query_optional_probe.call_args_list
     )  # the probe was skipped
     assert second.status.total_kwh == NORDIS_0x10_TOTAL_KWH
     assert second.status.comp_total_run_hours == first.status.comp_total_run_hours
@@ -692,11 +692,11 @@ async def test_an_invalid_first_0x10_reply_disables_the_probe(hass: HomeAssistan
     await _refresh(coordinator)
     assert coordinator.capabilities.probe("atw_unit_params").supported is False
 
-    client.query_optional_probe.reset_mock()
+    client.async_query_optional_probe.reset_mock()
     await _refresh(coordinator)
     assert all(
         call.args[1].subtype != 0x10
-        for call in client.query_optional_probe.call_args_list
+        for call in client.async_query_optional_probe.call_args_list
     )
 
 
@@ -1214,12 +1214,12 @@ async def test_plain_ha_primary_keeps_the_0x10_counters_on_a_skipped_probe(
     client.async_query_sensors = AsyncMock(
         return_value=ITSSensors(raw_body=_REAL_0x02, twin_temp=30.0)
     )
-    client.query_optional_probe.reset_mock()
+    client.async_query_optional_probe.reset_mock()
     second = await _refresh(coordinator)
 
     assert all(
         call.args[1].subtype != 0x10
-        for call in client.query_optional_probe.call_args_list
+        for call in client.async_query_optional_probe.call_args_list
     )  # the probe was skipped
     assert first.status.total_kwh == NORDIS_0x10_TOTAL_KWH
     assert _counters(second) == _counters(first)

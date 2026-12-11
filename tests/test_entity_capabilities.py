@@ -190,7 +190,9 @@ def mock_client():
         ),
     ):
         client = cls.return_value
-        client.load_token.return_value = True
+        client.access_token = "tok"
+        client.async_login = AsyncMock(return_value={"accessToken": "tok"})
+        client.async_list_appliances = AsyncMock(return_value=[])
         client.async_query_sensors = AsyncMock(return_value=ITSSensors())
         yield client
 
@@ -227,7 +229,9 @@ def _registered(hass: HomeAssistant, platform: str, unique_id: str) -> str | Non
 
 
 async def _setup(hass, client: MagicMock, entry, sn8, body) -> None:
-    client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": sn8}]
+    client.async_list_appliances = AsyncMock(
+        return_value=[{"applianceCode": "APPL1", "sn8": sn8}]
+    )
     client.async_query_status = AsyncMock(return_value=_status_for(sn8, body))
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -290,7 +294,9 @@ async def test_sn8_resolving_to_kjrh120l_after_setup_removes_live_entities(
     assert boost_id is not None and hass.states.get(boost_id) is not None
     assert mute_id is not None and hass.states.get(mute_id) is not None
 
-    mock_client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": KJRH_SN8}]
+    mock_client.async_list_appliances = AsyncMock(
+        return_value=[{"applianceCode": "APPL1", "sn8": KJRH_SN8}]
+    )
     mock_client.async_query_status = AsyncMock(
         return_value=_status_for(KJRH_SN8, KJRH120L_SNAPSHOT_B)
     )
@@ -315,7 +321,9 @@ async def test_sn8_resolving_to_other_model_after_setup_keeps_entities(
     # While sn8 is unknown, the add-when-capable and cleanup helpers listen.
     listeners_before = len(coordinator._listeners)
 
-    mock_client.list_appliances.return_value = [{"applianceCode": "APPL1", "sn8": AQUAPURA_SN8}]
+    mock_client.async_list_appliances = AsyncMock(
+        return_value=[{"applianceCode": "APPL1", "sn8": AQUAPURA_SN8}]
+    )
     await coordinator.async_refresh()
     await hass.async_block_till_done()
 
@@ -326,7 +334,13 @@ async def test_sn8_resolving_to_other_model_after_setup_keeps_entities(
 
 
 async def test_cleanup_ignores_entries_of_another_config_entry(hass, mock_client):
-    other = MockConfigEntry(domain=DOMAIN, unique_id="other@example.com:APPL1")
+    from homeassistant.config_entries import ConfigEntryDisabler
+
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="other@example.com:APPL1",
+        disabled_by=ConfigEntryDisabler.USER,
+    )
     other.add_to_hass(hass)
     registry = er.async_get(hass)
     foreign = registry.async_get_or_create(

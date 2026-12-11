@@ -158,11 +158,11 @@ def read_fresh_body(fresh_read: FreshRead, response_hex: str) -> bytes:
     return bytes(body)
 
 
-def run_write_plan(
+async def async_run_write_plan(
     plan: WritePlan,
-    send: Callable[[str], str],
+    send: Callable[[str], Awaitable[str]],
     *,
-    read: Callable[[str], str] | None = None,
+    read: Callable[[str], Awaitable[str]] | None = None,
 ) -> dict[str, Any]:
     """Execute ``plan`` over ``send`` (hex in → response hex out): read → encode → send.
 
@@ -174,24 +174,6 @@ def run_write_plan(
     a read that is repeated once after a stale connection (#306); ``send``,
     which carries the SET, is never repeated.
     """
-    fresh_body: bytes | None = None
-    if plan.fresh_read is not None:
-        query = read if read is not None else send
-        fresh_body = read_fresh_body(plan.fresh_read, query(plan.fresh_read.command))
-    command = plan.resolve(fresh_body)
-    response_hex = send(command)
-    if plan.verify is not None:
-        plan.verify(command, response_hex)
-    return {"sent": command, "response": response_hex}
-
-
-async def async_run_write_plan(
-    plan: WritePlan,
-    send: Callable[[str], Awaitable[str]],
-    *,
-    read: Callable[[str], Awaitable[str]] | None = None,
-) -> dict[str, Any]:
-    """Async counterpart to :func:`run_write_plan` for native ``aiohttp`` transport."""
     fresh_body: bytes | None = None
     if plan.fresh_read is not None:
         query = read if read is not None else send
@@ -215,5 +197,4 @@ __all__ = [
     "WriteRefused",
     "async_run_write_plan",
     "read_fresh_body",
-    "run_write_plan",
 ]

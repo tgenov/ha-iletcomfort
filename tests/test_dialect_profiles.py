@@ -970,23 +970,41 @@ def test_standard_profile_sensors_apply_51byte_lua_layout_for_unknown_sn8(sn8):
     assert out.suction_temp == 18.0
 
 
-def test_query_status_standard_path_unchanged_with_unknown_sn8():
-    """query_status with an unknown sn8 returns the identical legacy decode."""
+async def test_query_status_standard_path_unchanged_with_unknown_sn8():
+    """async_query_status with an unknown sn8 returns the identical legacy decode."""
+    from unittest.mock import AsyncMock, patch
+
     client = _make_client()
-    with patch_send(client, _c3_frame(ISSUE_11_STATUS_BODY)):
-        std = client.query_status("APPL1", get_adapter(None).plan_status_read())
-        with_sn8 = client.query_status("APPL1", get_adapter("UNKNOWN8").plan_status_read())
+    with patch.object(
+        client,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        return_value=_c3_frame(ISSUE_11_STATUS_BODY),
+    ):
+        std = await client.async_query_status("APPL1", get_adapter(None).plan_status_read())
+        with_sn8 = await client.async_query_status(
+            "APPL1", get_adapter("UNKNOWN8").plan_status_read()
+        )
 
     assert with_sn8.set_temperature == std.set_temperature
     assert with_sn8.error_code == std.error_code
     assert with_sn8.comp_running == std.comp_running
 
 
-def test_query_status_atw_routes_through_atw_layout():
-    """query_status with the ATW sn8 applies the ATW status layout."""
+async def test_query_status_atw_routes_through_atw_layout():
+    """async_query_status with the ATW sn8 applies the ATW status layout."""
+    from unittest.mock import AsyncMock, patch
+
     client = _make_client()
-    with patch_send(client, _c3_frame(ATW_FRAMES["state1"])):
-        status = client.query_status("APPL1", get_adapter(ATW_SN8).plan_status_read())
+    with patch.object(
+        client,
+        "async_send_hex_command",
+        new_callable=AsyncMock,
+        return_value=_c3_frame(ATW_FRAMES["state1"]),
+    ):
+        status = await client.async_query_status(
+            "APPL1", get_adapter(ATW_SN8).plan_status_read()
+        )
 
     assert status.set_temperature == 50
     assert status.t5s_def == 21.0

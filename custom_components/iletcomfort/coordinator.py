@@ -106,6 +106,7 @@ from .push_supervisor import (
 )
 from .session import (
     DollinSessionManager,
+    FileTokenStore,
     ReauthError,
     SessionPolicyError,
     is_login_auth_error_code,
@@ -118,27 +119,6 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 OFFLINE_REPAIR_ID = "device_offline_{entry_id}"
-
-
-class _ClientFileTokenStore:
-    """TokenStore adapter delegating to client.load_token/save_token (#109)."""
-
-    def __init__(self, client: ILetComfortClient, filepath: Path) -> None:
-        self._client = client
-        self._filepath = filepath
-
-    def load(self) -> str | None:
-        if self._client.load_token(self._filepath):
-            token = self._client.access_token
-            if isinstance(token, str) and token:
-                return token
-            return "__loaded__"
-        return None
-
-    def save(self, token: str | None) -> None:
-        if token is not None:
-            self._client.access_token = token
-        self._client.save_token(self._filepath)
 
 
 def _try_get_clientsession(hass: HomeAssistant) -> aiohttp.ClientSession | None:
@@ -208,7 +188,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             self.client,
             email=entry.data.get(CONF_EMAIL, ""),
             password=entry.data.get(CONF_PASSWORD, ""),
-            token_store=_ClientFileTokenStore(self.client, self._token_file),
+            token_store=FileTokenStore(self._token_file),
             operation_mode=operation_mode,
             run_blocking=hass.async_add_executor_job,
             reauth_hook=lambda: self._async_login(),
