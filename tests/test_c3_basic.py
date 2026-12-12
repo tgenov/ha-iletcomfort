@@ -38,7 +38,6 @@ from custom_components.iletcomfort.api import (
     extract_c3_body,
     parse_hex_response,
 )
-from custom_components.iletcomfort.c3_frame import build_c3_frame
 from custom_components.iletcomfort.climate import (
     ILetComfortC3Zone2Climate,
     ILetComfortClimate,
@@ -85,6 +84,7 @@ from custom_components.iletcomfort.protocols.atw.c3_basic import (
     build_feature_set,
     decode_c3_basic,
 )
+from custom_components.iletcomfort.protocols.codecs import build_c3_frame
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8
 from custom_components.iletcomfort.select import ILetComfortMuteSelect
 from custom_components.iletcomfort.switch import (

@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...api import ITSStatus
-from ...c3_frame import build_c3_query
-from ...cloud import ApiError
 from ...commands import (
     HeatPumpCommand,
     SetBoostCommand,
@@ -23,6 +20,9 @@ from ...commands import (
     SetZoneRunModeCommand,
     SetZoneTargetCommand,
 )
+from ...dollin_protocol import ApiError
+from ..codecs import build_c3_query
+from ..its import ITSStatus
 from ..kjrh120l import zone1_run_mode_setpoint
 from ..standard import default_climate_temp_bounds
 from ..views import (

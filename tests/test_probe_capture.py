@@ -11,7 +11,6 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.iletcomfort.c3_frame import build_c3_frame
 from custom_components.iletcomfort.cloud import ApiError
 from custom_components.iletcomfort.const import (
     CONF_APPLIANCE_CODE,
@@ -35,6 +34,7 @@ from custom_components.iletcomfort.probe_capture import (
     redact_probe_frame,
     summarize_temp_profile,
 )
+from custom_components.iletcomfort.protocols.codecs import build_c3_frame
 from custom_components.iletcomfort.protocols.kjrh120l2 import (
     KJRH120L2_PAGE_CONFIG,
     build_kjrh120l2_page_query,
@@ -389,7 +389,10 @@ async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_
 ) -> None:
     """KJRH-120L subtypes probe sends ffff<ss><ss><ss>ff and keeps 0x10 bytes < 140 (#413)."""
     from custom_components.iletcomfort.api import ITSSensors
-    from custom_components.iletcomfort.c3_frame import extract_c3_body, parse_hex_response
+    from custom_components.iletcomfort.protocols.codecs import (
+        extract_c3_body,
+        parse_hex_response,
+    )
     from custom_components.iletcomfort.protocols.kjrh120l import (
         decode_kjrh120l_status,
     )

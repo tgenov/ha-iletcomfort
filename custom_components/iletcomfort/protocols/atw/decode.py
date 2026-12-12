@@ -23,7 +23,8 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from ...api import (
+from ..codecs import decode_signed_i8, mask_tail_bytes
+from ..its import (
     MODE_HEAT,
     MODE_OFF,
     STATUS_MODE_COOL,
@@ -34,7 +35,6 @@ from ...api import (
     ITSStatus,
     valid_u16_counter,
 )
-from ..codecs import decode_signed_i8, mask_tail_bytes
 from .c3_basic import C3BasicStatus, decode_c3_basic
 
 ATW_DHW_SETPOINT_INDEX = 8

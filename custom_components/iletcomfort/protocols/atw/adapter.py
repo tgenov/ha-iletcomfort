@@ -5,11 +5,11 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping
 
-from ...api import ITSSensors, ITSStatus
-from ...c3_frame import DEVICE_TYPE_C3
 from ...commands import HeatPumpCommand
 from ..adapter import BaseProtocolAdapter
 from ..base import DialectStateView
+from ..codecs import DEVICE_TYPE_C3
+from ..its import ITSSensors, ITSStatus
 from ..probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from ..profile import ModelProfile
 from ..push_energy import PushEnergyRules

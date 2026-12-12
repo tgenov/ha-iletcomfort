@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable
 
-from ..c3_frame import parse_hex_response
+from .codecs import parse_hex_response
 
 _C3_HEADER_LEN = 10
 # Any contiguous run of >=16 uppercase alphanumeric ASCII bytes in an unknown

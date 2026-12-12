@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from ...c3_frame import build_c3_frame
+from ..codecs import build_c3_frame
 
 MSG_SET = 0x02
 

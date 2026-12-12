@@ -43,9 +43,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..api import MODE_COOL, DialectStatus, ITSSensors, ITSStatus
-from ..c3_frame import build_c3_frame
-from ..cloud import ApiError
 from ..commands import (
     HeatPumpCommand,
     SetHvacModeCommand,
@@ -54,13 +51,16 @@ from ..commands import (
     SetZonePowerCommand,
     SetZoneTargetCommand,
 )
+from ..dollin_protocol import ApiError
 from .adapter import BaseProtocolAdapter
 from .codecs import (
+    build_c3_frame,
     build_page_query,
     page_reply_matches,
     parse_addressed_reply,
     verify_addressed_write,
 )
+from .its import MODE_COOL, DialectStatus, ITSSensors, ITSStatus
 from .probes import OverlayContext
 from .profile import ModelProfile
 from .read import ReadPlan

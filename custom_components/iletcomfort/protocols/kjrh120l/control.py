@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 
-from ...api import ITSStatus
 from ...commands import (
     HeatPumpCommand,
     SetBoostCommand,
@@ -25,6 +24,7 @@ from ...commands import (
     SetZoneTargetCommand,
     ZoneRunModeIntent,
 )
+from ..its import ITSStatus
 from ..views import (
     KJRH120L_ZONE1_READ_ONLY,
     ClimateView,

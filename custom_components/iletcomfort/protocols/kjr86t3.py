@@ -34,11 +34,6 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping
 
-from ..api import ITSSensors, ITSStatus
-from ..c3_frame import (
-    DEVICE_TYPE_C3,
-    build_c3_frame,
-)
 from ..commands import (
     HeatPumpCommand,
     SetBoostCommand,
@@ -50,7 +45,13 @@ from ..commands import (
 )
 from .adapter import BaseProtocolAdapter
 from .base import DialectStateView
-from .codecs import parse_addressed_reply, verify_addressed_write
+from .codecs import (
+    DEVICE_TYPE_C3,
+    build_c3_frame,
+    parse_addressed_reply,
+    verify_addressed_write,
+)
+from .its import ITSSensors, ITSStatus
 from .profile import ModelProfile
 from .read import ReadPlan
 from .views import (

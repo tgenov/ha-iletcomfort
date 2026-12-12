@@ -15,7 +15,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ..api import (
+from ..dollin_protocol import ApiError
+from .codecs import extract_c3_body, parse_hex_response
+from .its import (
     SENSORS_MIN_BODY_LEN,
     STATUS_MIN_BODY_LEN,
     ITSSensors,
@@ -23,8 +25,6 @@ from ..api import (
     decode_its_sensors,
     decode_its_status,
 )
-from ..c3_frame import extract_c3_body, parse_hex_response
-from ..cloud import ApiError
 from .redact import redact_frame_hex_for_log
 
 if TYPE_CHECKING:

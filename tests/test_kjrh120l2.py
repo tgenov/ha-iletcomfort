@@ -21,7 +21,6 @@ from custom_components.iletcomfort.api import (
     decode_its_sensors,
     decode_its_status,
 )
-from custom_components.iletcomfort.c3_frame import extract_c3_body, parse_hex_response
 from custom_components.iletcomfort.cloud import ApiError
 from custom_components.iletcomfort.commands import (
     SetBoostCommand,
@@ -49,6 +48,7 @@ from custom_components.iletcomfort.protocols import (
     flatten_status,
     get_adapter,
 )
+from custom_components.iletcomfort.protocols.codecs import extract_c3_body, parse_hex_response
 from custom_components.iletcomfort.protocols.kjrh120l2 import (
     KJRH120L2_PAGE_CONFIG,
     KJRH120L2_PAGE_ENERGY,

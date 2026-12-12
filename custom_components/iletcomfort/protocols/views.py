@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from typing import Any
 
-from ..api import MODE_COOL, MODE_HEAT, MODE_OFF, MODE_WATERPUMP, ITSStatus
+from .its import MODE_COOL, MODE_HEAT, MODE_OFF, MODE_WATERPUMP, ITSStatus
 
 
 @dataclass(frozen=True)
