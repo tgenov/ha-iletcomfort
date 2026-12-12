@@ -98,8 +98,6 @@ from .push_supervisor import (
 )
 from .push_supervisor import (
     PrimaryPushSupervisor,
-    PushSupervisorCallbacks,
-    PushSupervisorConfig,
 )
 from .session import (
     DollinSessionManager,
@@ -167,7 +165,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         # ``PrimaryPushSupervisor.wanted``); phone app mode always listens.
         # ``const.PRIMARY_PUSH_AVAILABLE`` is a kill switch: when False, a
         # stored True counts as off.
-        self._primary_push_requested = (
+        primary_push_requested = (
             const.PRIMARY_PUSH_AVAILABLE
             and not phone_app
             and bool(entry.options.get(CONF_HA_PRIMARY_PUSH, DEFAULT_HA_PRIMARY_PUSH))
@@ -192,10 +190,12 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             reauth_hook=lambda: self._async_login(),
         )
         # Framework-independent acquisition & health state machine (#112).
-        # The 0x04 merge rules run only with push requested (#347).
+        # Shares SessionPolicy from DollinSessionManager (#514); 0x04 merge
+        # rules run only with push requested (#347).
         self.health_machine = AcquisitionHealthStateMachine(
             operation_mode=operation_mode,
-            primary_push=self._primary_push_requested,
+            primary_push=primary_push_requested,
+            policy_provider=lambda: self.session.policy,
         )
         # Serialises writes for this appliance: a C3 basic SET is built from a
         # fresh status read, so overlapping read/modify/write transactions
@@ -212,14 +212,9 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             hass=hass,
             entry=entry,
             health_machine=self.health_machine,
-            config=PushSupervisorConfig(
-                primary_push_requested=self._primary_push_requested,
-                region=region,
-            ),
-            callbacks=PushSupervisorCallbacks(
-                apply_transition=self._apply_transition,
-                get_certificate=self._async_get_push_certificate,
-            ),
+            region=region,
+            apply_transition=self._apply_transition,
+            get_certificate=self._async_get_push_certificate,
         )
         # entity_capabilities cache: (data, sn8, view context, result).
         self._caps_cache: tuple[Any, str | None, ViewContext, EntityCapabilities] | None = None
@@ -285,8 +280,8 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
 
     @property
     def _phone_app(self) -> bool:
-        """True in phone-app coexistence mode (derived from the health machine)."""
-        return not self.health_machine.policy.allows_background_polling
+        """True in phone-app coexistence mode (derived from the shared session policy)."""
+        return not self.session.policy.allows_background_polling
 
     @property
     def _operation_mode(self) -> str:
@@ -295,7 +290,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
     @_operation_mode.setter
     def _operation_mode(self, value: str) -> None:
         self.session.set_operation_mode(value)
-        self.health_machine.set_operation_mode(value)
 
     @property
     def last_on_state(self) -> tuple[int, int] | None:
@@ -418,7 +412,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         Only in HA-primary mode with push requested (combined mode, #314):
         phone app mode and plain HA-primary mode never store it.
         """
-        return not self._phone_app and self._primary_push_requested
+        return self.health_machine.combined_mode
 
     def _clear_stored_counter_source(self) -> None:
         data = {**self.entry.data}
@@ -533,8 +527,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
                 DOMAIN,
                 OFFLINE_REPAIR_ID.format(entry_id=self.entry.entry_id),
             )
-
-        self.push_supervisor.apply_watchdog_action(transition.watchdog_action)
 
         if transition.observed_status is not None:
             self._observe_kjrh120l_zone1(transition.observed_status)

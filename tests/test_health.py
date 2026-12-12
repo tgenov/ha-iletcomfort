@@ -422,3 +422,24 @@ def test_transition_emits_persist_counter_source_and_observed_status_intents() -
     assert t_noop.publish_state is False
     assert t_noop.observed_status is None
 
+
+def test_policy_provider_keeps_transition_health_and_combined_mode_in_sync() -> None:
+    """Shared SessionPolicy via policy_provider updates transition.health immediately (#514)."""
+    from custom_components.iletcomfort.session import SessionPolicy
+
+    current = [SessionPolicy(operation_mode=OPERATION_MODE_HA_PRIMARY)]
+    sm = AcquisitionHealthStateMachine(
+        primary_push=True,
+        policy_provider=lambda: current[0],
+    )
+    assert sm.combined_mode is True
+    assert sm.health.operation_mode == OPERATION_MODE_HA_PRIMARY
+
+    # Flip the external policy without reading sm.health first: the next
+    # transition must still carry the updated operation_mode.
+    current[0] = SessionPolicy(operation_mode=OPERATION_MODE_PHONE_APP)
+    assert sm.combined_mode is False
+    transition = sm.on_link_outage_cleared()
+    assert transition.health.operation_mode == OPERATION_MODE_PHONE_APP
+    assert sm.health.operation_mode == OPERATION_MODE_PHONE_APP
+

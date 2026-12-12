@@ -17,7 +17,7 @@ Home Assistant coordinator publishes.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
@@ -111,13 +111,15 @@ class AcquisitionHealthStateMachine:
         operation_mode: str = DEFAULT_OPERATION_MODE,
         initial_sn8: str | None = None,
         primary_push: bool = False,
+        policy_provider: Callable[[], SessionPolicy] | None = None,
     ) -> None:
-        self._policy = SessionPolicy(operation_mode=operation_mode)
+        self._local_policy = SessionPolicy(operation_mode=operation_mode)
+        self._policy_provider = policy_provider
         # The owner asked for MQTT push in HA-primary mode ("Also receive MQTT
         # push", #312). Requested, not running: the merge rules must not
         # change during an outage or the hourly retry after a failed start.
         self._primary_push = primary_push
-        self._health = HealthSnapshot(operation_mode=operation_mode)
+        self._health = HealthSnapshot(operation_mode=self.policy.operation_mode)
         self._last_adapter: ProtocolAdapter = get_adapter(initial_sn8)
         self._last_on_state: tuple[int, int] | None = None
         # Combined-mode multi-source telemetry merger (#513).
@@ -127,26 +129,43 @@ class AcquisitionHealthStateMachine:
         self._push_down_since: float | None = None
 
     @property
-    def _regular_polling(self) -> bool:
-        """True in HA-primary mode, where the poll runs every interval."""
-        return self._policy.allows_background_polling
+    def primary_push_requested(self) -> bool:
+        """True when the owner opted into HA-primary MQTT push (#312, #514)."""
+        return self._primary_push
 
     @property
-    def _combined(self) -> bool:
+    def _regular_polling(self) -> bool:
+        """True in HA-primary mode, where the poll runs every interval."""
+        return self.policy.allows_background_polling
+
+    @property
+    def combined_mode(self) -> bool:
         """True in HA-primary mode with MQTT push requested (combined mode)."""
         return self._regular_polling and self._primary_push
 
     @property
+    def _combined(self) -> bool:
+        return self.combined_mode
+
+    @property
     def policy(self) -> SessionPolicy:
-        return self._policy
+        return (
+            self._policy_provider()
+            if self._policy_provider is not None
+            else self._local_policy
+        )
 
     def set_operation_mode(self, operation_mode: str) -> None:
-        self._policy = SessionPolicy(operation_mode=operation_mode)
-        self._health = replace(self._health, operation_mode=operation_mode)
+        if self._policy_provider is None:
+            self._local_policy = SessionPolicy(operation_mode=operation_mode)
+            self._health = replace(self._health, operation_mode=operation_mode)
 
     @property
     def health(self) -> HealthSnapshot:
         """Current immutable health projection."""
+        mode = self.policy.operation_mode
+        if self._health.operation_mode != mode:
+            self._health = replace(self._health, operation_mode=mode)
         return self._health
 
     def on_counter_source_restored(
@@ -156,7 +175,7 @@ class AcquisitionHealthStateMachine:
         self._merger.restore_counter_source(
             source, final=final, combined=self._combined
         )
-        return AcquisitionTransition(health=self._health)
+        return AcquisitionTransition(health=self.health)
 
     @property
     def counter_source_state(self) -> CounterSourceState:
@@ -212,7 +231,7 @@ class AcquisitionHealthStateMachine:
         adapter = get_adapter(current_sn8)
         self._last_adapter = adapter
         if adapter is previous_adapter:
-            return AcquisitionTransition(health=self._health)
+            return AcquisitionTransition(health=self.health)
         self._last_on_state = None
         self._merger.reset()
         if (
@@ -220,7 +239,7 @@ class AcquisitionHealthStateMachine:
             and self._health.mqtt_status_fresh is not None
         ):
             self._health = replace(self._health, mqtt_status_fresh=None)
-        return AcquisitionTransition(health=self._health, reset_capabilities=True)
+        return AcquisitionTransition(health=self.health, reset_capabilities=True)
 
     def record_query_result(
         self,
@@ -270,7 +289,7 @@ class AcquisitionHealthStateMachine:
                 sensors_degraded=degraded,
                 sensors_fail_streak=new_streak,
             )
-        return AcquisitionTransition(health=self._health, log_events=tuple(logs))
+        return AcquisitionTransition(health=self.health, log_events=tuple(logs))
 
     def on_poll_complete(
         self,
@@ -312,7 +331,7 @@ class AcquisitionHealthStateMachine:
         repair_action = self._advance_offline_repair()
         self._last_adapter = adapter
         return AcquisitionTransition(
-            health=self._health,
+            health=self.health,
             state=merged.state,
             publish_state=True,
             repair_action=repair_action,
@@ -351,7 +370,7 @@ class AcquisitionHealthStateMachine:
 
     def _tracks_status_freshness(self, adapter: ProtocolAdapter) -> bool:
         """Whether this mode and dialect track periodic status-heartbeat freshness (#385)."""
-        return not self._policy.allows_background_polling and adapter.periodic_status_push
+        return not self.policy.allows_background_polling and adapter.periodic_status_push
 
     def _watchdog_action(self, adapter: ProtocolAdapter) -> WatchdogAction:
         """Schedule freshness watchdog only in phone-app mode for heartbeat dialects."""
@@ -363,7 +382,7 @@ class AcquisitionHealthStateMachine:
         self, *, sn8: str | None | object = _UNSET
     ) -> AcquisitionTransition:
         """Record MQTT push startup failure without re-enabling account polling."""
-        phone_app = not self._policy.allows_background_polling
+        phone_app = not self.policy.allows_background_polling
         adapter = (
             self._last_adapter
             if sn8 is _UNSET
@@ -376,7 +395,7 @@ class AcquisitionHealthStateMachine:
             last_push_status_at=None,
         )
         return AcquisitionTransition(
-            health=self._health,
+            health=self.health,
             disable_polling=phone_app,
             watchdog_action="cancel",
             update_error=(
@@ -395,7 +414,7 @@ class AcquisitionHealthStateMachine:
             last_push_status_at=None,
         )
         return AcquisitionTransition(
-            health=self._health,
+            health=self.health,
             watchdog_action="cancel",
         )
 
@@ -409,9 +428,9 @@ class AcquisitionHealthStateMachine:
         now: float | None = None,
     ) -> AcquisitionTransition:
         """Handle MQTT broker connect/disconnect transitions."""
-        if self._policy.allows_background_polling:
+        if self.policy.allows_background_polling:
             self._health = replace(self._health, mqtt_transport_connected=connected)
-            return AcquisitionTransition(health=self._health)
+            return AcquisitionTransition(health=self.health)
 
         adapter = get_adapter(sn8)
         if connected:
@@ -432,7 +451,7 @@ class AcquisitionHealthStateMachine:
                 )
                 if state is not None:
                     return AcquisitionTransition(
-                        health=self._health,
+                        health=self.health,
                         state=state,
                         publish_state=True,
                         disable_polling=True,
@@ -440,7 +459,7 @@ class AcquisitionHealthStateMachine:
                     )
             should_republish = not last_update_success and cached_state is not None
             return AcquisitionTransition(
-                health=self._health,
+                health=self.health,
                 state=cached_state if should_republish else None,
                 publish_state=should_republish,
                 disable_polling=True,
@@ -456,7 +475,7 @@ class AcquisitionHealthStateMachine:
             last_push_status_at=None,
         )
         return AcquisitionTransition(
-            health=self._health,
+            health=self.health,
             disable_polling=True,
             watchdog_action="cancel",
             update_error="MQTT push disconnected in phone app mode",
@@ -481,13 +500,13 @@ class AcquisitionHealthStateMachine:
         watchdog: WatchdogAction = self._watchdog_action(adapter)
         if cached_state is None:
             return (
-                AcquisitionTransition(health=self._health, watchdog_action=watchdog),
+                AcquisitionTransition(health=self.health, watchdog_action=watchdog),
                 status,
             )
 
         if not adapter.accepts_status_push:
             return (
-                AcquisitionTransition(health=self._health, watchdog_action=watchdog),
+                AcquisitionTransition(health=self.health, watchdog_action=watchdog),
                 cached_state.status,
             )
         state, decoded_status = self._merger.merge_push_status(
@@ -501,7 +520,7 @@ class AcquisitionHealthStateMachine:
         )
         return (
             AcquisitionTransition(
-                health=self._health,
+                health=self.health,
                 state=state,
                 publish_state=True,
                 watchdog_action=watchdog,
@@ -540,7 +559,7 @@ class AcquisitionHealthStateMachine:
             combined=self._combined,
         )
         return AcquisitionTransition(
-            health=self._health,
+            health=self.health,
             state=merged.state,
             publish_state=merged.state is not None,
             watchdog_action=watchdog,
@@ -551,12 +570,12 @@ class AcquisitionHealthStateMachine:
     def on_link_outage_exceeded(self) -> AcquisitionTransition:
         """The push outage grace period ended with the link still down (#315)."""
         self._merger.mark_outage_exceeded(combined=self._combined)
-        return AcquisitionTransition(health=self._health)
+        return AcquisitionTransition(health=self.health)
 
     def on_link_outage_cleared(self) -> AcquisitionTransition:
         """Push no longer applies (toggle off, dialect, unload): no outage."""
         self._merger.clear_outage()
-        return AcquisitionTransition(health=self._health)
+        return AcquisitionTransition(health=self.health)
 
     def on_link_restored(
         self, *, sn8: str | None, cached_state: HeatPumpState | None
@@ -569,7 +588,7 @@ class AcquisitionHealthStateMachine:
             combined=self._combined,
         )
         return AcquisitionTransition(
-            health=self._health,
+            health=self.health,
             state=state,
             publish_state=state is not None,
         )
@@ -584,20 +603,20 @@ class AcquisitionHealthStateMachine:
     ) -> AcquisitionTransition:
         """Evaluate device-status freshness separately from broker transport liveness."""
         if not push_enabled:
-            return AcquisitionTransition(health=self._health)
+            return AcquisitionTransition(health=self.health)
         adapter = get_adapter(sn8)
         if not self._tracks_status_freshness(adapter):
-            return AcquisitionTransition(health=self._health)
+            return AcquisitionTransition(health=self.health)
         last_at = self._health.last_push_status_at
         if last_at is None or (now - last_at >= stale_after):
             self._health = replace(self._health, mqtt_status_fresh=False)
             return AcquisitionTransition(
-                health=self._health,
+                health=self.health,
                 update_error="MQTT device status heartbeat expired",
             )
         self._health = replace(self._health, mqtt_status_fresh=True)
         return AcquisitionTransition(
-            health=self._health,
+            health=self.health,
             watchdog_action="schedule",
         )
 
