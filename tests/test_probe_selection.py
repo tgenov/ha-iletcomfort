@@ -127,6 +127,9 @@ EXPECTED_ALL_OK: dict[str, list[str]] = {
     "atw_kanion_ecospar_25byte_empty_slot_schedule_mitestojanov": [
         "unit", "hmi", "silent", "eco",
     ],
+    "atw_york_27byte_75byte_idle_three_temps_issue508": [
+        "unit", "hmi", "silent", "eco",
+    ],
     "standard_issue11_msc70d2n8a": [],
     "aquapura_issue12_tank_temp_in_box_bottom": [],
     "aquapura_issue12_real_capture_v060": [],
@@ -411,6 +414,7 @@ EXPECTED_PLACEHOLDER_FLAG: dict[str, bool | None] = {
     "atw_inventor_ats04s_25byte_zone1_off_gerocash": True,
     "atw_inventor_ats04s_25byte_zone1_on_gerocash": True,
     "atw_kanion_ecospar_25byte_empty_slot_schedule_mitestojanov": True,
+    "atw_york_27byte_75byte_idle_three_temps_issue508": True,
     "standard_issue11_msc70d2n8a": None,
     "aquapura_issue12_tank_temp_in_box_bottom": None,
     "aquapura_issue12_real_capture_v060": None,
