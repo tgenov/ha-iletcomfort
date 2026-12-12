@@ -9,7 +9,6 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .commands import (
@@ -135,10 +134,24 @@ C3_FAST_DHW_SWITCH_DESCRIPTION = ILetComfortSwitchDescription(
     gate_value_on_support=True,
 )
 
-_C3_FEATURE_COMMANDS: dict[str, Callable[[bool], HeatPumpCommand]] = {
-    "silent": lambda on: SetSilentModeCommand(enabled=on),
-    "eco": lambda on: SetEcoModeCommand(enabled=on),
-}
+C3_SILENT_SWITCH_DESCRIPTION = ILetComfortSwitchDescription(
+    key="silent_mode",
+    translation_key="silent_mode",
+    icon="mdi:volume-off",
+    is_on_fn=lambda state: state.silent_enabled,
+    command_fn=lambda on: SetSilentModeCommand(enabled=on),
+    support_fn=lambda caps: caps.c3_controls,
+    gate_value_on_support=True,
+)
+C3_ECO_SWITCH_DESCRIPTION = ILetComfortSwitchDescription(
+    key="eco_mode",
+    translation_key="eco_mode",
+    icon="mdi:leaf",
+    is_on_fn=lambda state: state.eco_enabled,
+    command_fn=lambda on: SetEcoModeCommand(enabled=on),
+    support_fn=lambda caps: caps.c3_controls,
+    gate_value_on_support=True,
+)
 
 
 async def async_setup_entry(
@@ -191,20 +204,8 @@ def _build_c3_switches(coordinator: ILetComfortCoordinator) -> list[SwitchEntity
     """Build opt-in C3 basic switches for an ATW unit."""
     switches: list[SwitchEntity] = [
         ILetComfortSwitch(coordinator, C3_CURVE_SWITCH_DESCRIPTION),
-        ILetComfortC3FeatureSwitch(
-            coordinator,
-            "silent",
-            "Silent Mode",
-            "mdi:volume-off",
-            lambda state: state.silent_enabled,
-        ),
-        ILetComfortC3FeatureSwitch(
-            coordinator,
-            "eco",
-            "ECO Mode",
-            "mdi:leaf",
-            lambda state: state.eco_enabled,
-        ),
+        ILetComfortSwitch(coordinator, C3_SILENT_SWITCH_DESCRIPTION),
+        ILetComfortSwitch(coordinator, C3_ECO_SWITCH_DESCRIPTION),
     ]
     caps = coordinator.entity_capabilities
     if caps.zone2_curve.exists:
@@ -246,44 +247,3 @@ class ILetComfortSwitch(CapabilityGatedEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.coordinator.async_send_command(self.entity_description.command_fn(False))
-
-
-def _c3_feature_command(feature: str) -> Callable[[bool], HeatPumpCommand]:
-    def _build(on: bool) -> HeatPumpCommand:
-        factory = _C3_FEATURE_COMMANDS.get(feature)
-        if factory is None:
-            raise HomeAssistantError(
-                f"Unsupported C3 feature {feature!r}",
-                translation_domain=DOMAIN,
-                translation_key="unsupported_c3_feature",
-                translation_placeholders={"feature": feature},
-            )
-        return factory(on)
-
-    return _build
-
-
-class ILetComfortC3FeatureSwitch(ILetComfortSwitch):
-    """Silent / ECO mode; the device keeps its own timer schedule."""
-
-    def __init__(
-        self,
-        coordinator: ILetComfortCoordinator,
-        feature: str,
-        name: str,
-        icon: str,
-        state_fn: Callable[[HeatPumpState], bool | None],
-    ) -> None:
-        del name  # display name comes from translation_key "{feature}_mode"
-        super().__init__(
-            coordinator,
-            ILetComfortSwitchDescription(
-                key=f"{feature}_mode",
-                translation_key=f"{feature}_mode",
-                icon=icon,
-                is_on_fn=state_fn,
-                command_fn=_c3_feature_command(feature),
-                support_fn=lambda caps: caps.c3_controls,
-                gate_value_on_support=True,
-            ),
-        )

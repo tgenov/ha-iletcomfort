@@ -466,9 +466,6 @@
     "unsupported_silent_level": {
       "message": "Niet-ondersteund KJRH-120L-stilteniveau {option}."
     },
-    "unsupported_c3_feature": {
-      "message": "Niet-ondersteunde C3-functie {feature}."
-    },
     "probe_no_state": {
       "message": "De warmtepomp heeft nog geen status gerapporteerd; wacht op de eerste poll of push."
     },

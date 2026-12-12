@@ -52,9 +52,10 @@ from custom_components.iletcomfort.protocols import (
 from custom_components.iletcomfort.protocols.atw import atw_sensors_are_placeholder
 from custom_components.iletcomfort.protocols.profile import resolve_profile
 from custom_components.iletcomfort.select import (
-    ILetComfortKjrh120lModeSelect,
-    ILetComfortKjrh120lSilentLevelSelect,
-    ILetComfortMuteSelect,
+    KJRH120L_MODE_SELECT_DESCRIPTION,
+    KJRH120L_SILENT_LEVEL_SELECT_DESCRIPTION,
+    MUTE_SELECT_DESCRIPTION,
+    ILetComfortSelect,
 )
 from custom_components.iletcomfort.sensor import (
     KJRH120L_ZONE1_SENSOR_DESCRIPTIONS,
@@ -350,7 +351,7 @@ def test_platform_unique_id_stability_contract() -> None:
     assert ILetComfortClimate(coord).unique_id == "APPL123_climate"
     assert ILetComfortDhw(coord).unique_id == "APPL123_dhw"
     assert ILetComfortSwitch(coord, BOOST_SWITCH_DESCRIPTION).unique_id == "APPL123_boost"
-    assert ILetComfortMuteSelect(coord).unique_id == "APPL123_mute"
+    assert ILetComfortSelect(coord, MUTE_SELECT_DESCRIPTION).unique_id == "APPL123_mute"
     assert (
         ILetComfortKjrh120lDhwSetpoint(coord).unique_id
         == "APPL123_kjrh120l_dhw_setpoint"
@@ -362,7 +363,10 @@ def test_platform_unique_id_stability_contract() -> None:
     assert [
         ILetComfortSensor(coord, d).unique_id for d in KJRH120L_ZONE1_SENSOR_DESCRIPTIONS
     ] == ["APPL123_kjrh120l_zone1_target"]
-    assert ILetComfortKjrh120lModeSelect(coord).unique_id == "APPL123_kjrh120l_mode"
+    assert (
+        ILetComfortSelect(coord, KJRH120L_MODE_SELECT_DESCRIPTION).unique_id
+        == "APPL123_kjrh120l_mode"
+    )
     assert (
         ILetComfortSwitch(coord, KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION).unique_id
         == "APPL123_kjrh120l_zone1_power"
@@ -389,7 +393,7 @@ def test_platform_unique_id_stability_contract() -> None:
         == "APPL123_kjrh120l_silent"
     )
     assert (
-        ILetComfortKjrh120lSilentLevelSelect(coord).unique_id
+        ILetComfortSelect(coord, KJRH120L_SILENT_LEVEL_SELECT_DESCRIPTION).unique_id
         == "APPL123_kjrh120l_silent_level"
     )
     # Energy-history diagnostic sensors (#275): created only when the entry

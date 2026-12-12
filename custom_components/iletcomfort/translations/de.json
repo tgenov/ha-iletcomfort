@@ -466,9 +466,6 @@
     "unsupported_silent_level": {
       "message": "Nicht unterstützte KJRH-120L-Flüsterstufe {option}."
     },
-    "unsupported_c3_feature": {
-      "message": "Nicht unterstützte C3-Funktion {feature}."
-    },
     "probe_no_state": {
       "message": "Die Wärmepumpe hat noch keinen Zustand gemeldet; warten Sie auf die erste Abfrage oder den ersten Push."
     },

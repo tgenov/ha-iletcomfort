@@ -45,8 +45,9 @@ from custom_components.iletcomfort.protocols.kjrh120l import (
 from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
 from custom_components.iletcomfort.protocols.views import PHONE_APP_READ_ONLY, ViewContext
 from custom_components.iletcomfort.select import (
-    ILetComfortKjrh120lModeSelect,
-    ILetComfortKjrh120lSilentLevelSelect,
+    KJRH120L_MODE_SELECT_DESCRIPTION,
+    KJRH120L_SILENT_LEVEL_SELECT_DESCRIPTION,
+    ILetComfortSelect,
 )
 from custom_components.iletcomfort.switch import (
     KJRH120L_FAST_DHW_SWITCH_DESCRIPTION,
@@ -302,7 +303,10 @@ def test_silent_level_command_needs_a_bool():
 
 
 async def test_mode_select_auto_sends_captured_frame():
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(_with(KJRH120L_SNAPSHOT_A, b12=35)))
+    entity = ILetComfortSelect(
+        _coordinator(_with(KJRH120L_SNAPSHOT_A, b12=35)),
+        KJRH120L_MODE_SELECT_DESCRIPTION,
+    )
 
     await entity.async_select_option("auto")
 
@@ -310,7 +314,10 @@ async def test_mode_select_auto_sends_captured_frame():
 
 
 async def test_mode_select_auto_refused_without_setpoint():
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(KJRH120L_SNAPSHOT_A[:12]))
+    entity = ILetComfortSelect(
+        _coordinator(KJRH120L_SNAPSHOT_A[:12]),
+        KJRH120L_MODE_SELECT_DESCRIPTION,
+    )
 
     with pytest.raises(HomeAssistantError):
         await entity.async_select_option("auto")
@@ -322,7 +329,10 @@ async def test_mode_select_auto_refused_without_setpoint():
 async def test_mode_select_refused_while_curve_is_on(option):
     """body[12] holds the curve's target (52 against a fixed 35); a paired
     0x04 write would store it as the fixed setpoint."""
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(_with(KJRH120L_SNAPSHOT_A, b16=1, b12=52)))
+    entity = ILetComfortSelect(
+        _coordinator(_with(KJRH120L_SNAPSHOT_A, b16=1, b12=52)),
+        KJRH120L_MODE_SELECT_DESCRIPTION,
+    )
 
     assert entity.current_option == "heat"
     with pytest.raises(HomeAssistantError, match="Turn Zone 1 Weather Curve off first"):
@@ -432,7 +442,7 @@ def test_curve_state_unknown_on_a_body_without_body80():
 @pytest.mark.parametrize("option", ["heat", "cool", "auto"])
 async def test_mode_select_refused_unless_curve_known_off(body, option):
     """Fail closed: b16=2, b12=52 used to plan 00030103ff00040134ff."""
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(body))
+    entity = ILetComfortSelect(_coordinator(body), KJRH120L_MODE_SELECT_DESCRIPTION)
 
     with pytest.raises(HomeAssistantError, match="weather curve"):
         await entity.async_select_option(option)
@@ -608,7 +618,7 @@ async def test_silent_write_refused_on_short_0x05_reply():
 
 async def test_silent_level_select_reads_0x05_and_writes_level_only():
     coordinator = _coordinator(KJRH120L_SNAPSHOT_A, _silent_body(1, 0))
-    entity = ILetComfortKjrh120lSilentLevelSelect(coordinator)
+    entity = ILetComfortSelect(coordinator, KJRH120L_SILENT_LEVEL_SELECT_DESCRIPTION)
 
     assert entity.available is True
     assert entity.options == ["Silent", "Super silent"]
@@ -629,7 +639,7 @@ async def test_silent_level_select_unavailable_without_0x05():
     """Without a polled 0x05 the level is unknown, but a write still reads
     0x05 fresh and is built only from that reply, never from a guess."""
     coordinator = _coordinator(KJRH120L_SNAPSHOT_A)
-    entity = ILetComfortKjrh120lSilentLevelSelect(coordinator)
+    entity = ILetComfortSelect(coordinator, KJRH120L_SILENT_LEVEL_SELECT_DESCRIPTION)
 
     assert entity.available is False
     assert entity.current_option is None

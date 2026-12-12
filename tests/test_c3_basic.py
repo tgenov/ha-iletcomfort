@@ -75,8 +75,6 @@ from custom_components.iletcomfort.protocols.atw import (
 from custom_components.iletcomfort.protocols.atw.c3_basic import (
     C3_MODE_COOL,
     C3_MODE_HEAT,
-    FEATURE_ECO,
-    FEATURE_SILENT,
     C3BasicStatus,
     UnsupportedC3Write,
     apply_basic_changes,
@@ -86,11 +84,15 @@ from custom_components.iletcomfort.protocols.atw.c3_basic import (
 )
 from custom_components.iletcomfort.protocols.codecs import build_c3_frame
 from custom_components.iletcomfort.protocols.profile import AQUAPURA_SN8, ATW_SN8
-from custom_components.iletcomfort.select import ILetComfortMuteSelect
+from custom_components.iletcomfort.select import (
+    MUTE_SELECT_DESCRIPTION,
+    ILetComfortSelect,
+)
 from custom_components.iletcomfort.switch import (
     C3_CURVE_SWITCH_DESCRIPTION,
+    C3_ECO_SWITCH_DESCRIPTION,
     C3_FAST_DHW_SWITCH_DESCRIPTION,
-    ILetComfortC3FeatureSwitch,
+    C3_SILENT_SWITCH_DESCRIPTION,
     ILetComfortSwitch,
 )
 from custom_components.iletcomfort.water_heater import ILetComfortDhw
@@ -1137,26 +1139,14 @@ async def test_switches(hass: HomeAssistant):
     await curve.async_turn_off()
     assert sent_commands(coordinator, fresh) == [SET_CURVE_OFF]
 
-    silent = ILetComfortC3FeatureSwitch(
-        coordinator,
-        FEATURE_SILENT,
-        "Silent Mode",
-        "mdi:volume-off",
-        lambda state: state.silent_enabled,
-    )
+    silent = ILetComfortSwitch(coordinator, C3_SILENT_SWITCH_DESCRIPTION)
     assert silent.unique_id == "APPL1_silent_mode"
     assert silent.is_on is False
     await silent.async_turn_on()
     assert sent_commands(coordinator, fresh)[-1] == SET_SILENT_ON
 
     # ECO switch reads live 0x07 status.atw.eco_mode even when 0x01 basic.eco_mode is False.
-    eco = ILetComfortC3FeatureSwitch(
-        coordinator,
-        FEATURE_ECO,
-        "ECO Mode",
-        "mdi:leaf",
-        lambda state: state.eco_enabled,
-    )
+    eco = ILetComfortSwitch(coordinator, C3_ECO_SWITCH_DESCRIPTION)
     assert eco.is_on is False
     eco_status = dataclasses.replace(
         coordinator.data.status,
@@ -1190,7 +1180,7 @@ async def test_switches(hass: HomeAssistant):
 async def test_mute_select_routes_to_c3_feature_when_opt_in(hass: HomeAssistant):
     coordinator = _control_coordinator(hass)
     coordinator.async_execute_plan = AsyncMock()  # type: ignore[method-assign]
-    select = ILetComfortMuteSelect(coordinator)
+    select = ILetComfortSelect(coordinator, MUTE_SELECT_DESCRIPTION)
 
     await select.async_select_option("Level 1")
     await select.async_select_option("Level 2")
@@ -1214,7 +1204,7 @@ async def test_mute_select_routes_to_c3_feature_when_opt_in(hass: HomeAssistant)
     client.async_send_hex_command = AsyncMock()  # type: ignore[method-assign]
     read_only.client = client
     with pytest.raises(HomeAssistantError, match="171H120F"):
-        await ILetComfortMuteSelect(read_only).async_select_option("Level 1")
+        await ILetComfortSelect(read_only, MUTE_SELECT_DESCRIPTION).async_select_option("Level 1")
     client.async_send_hex_command.assert_not_called()
 
 

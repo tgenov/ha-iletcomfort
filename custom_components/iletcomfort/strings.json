@@ -470,9 +470,6 @@
     "unsupported_silent_level": {
       "message": "Unsupported KJRH-120L Silent level {option}."
     },
-    "unsupported_c3_feature": {
-      "message": "Unsupported C3 feature {feature}."
-    },
     "probe_no_state": {
       "message": "The heat pump has not reported any state yet; wait for the first poll or push."
     },

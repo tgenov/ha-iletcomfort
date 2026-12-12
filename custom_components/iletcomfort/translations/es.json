@@ -466,9 +466,6 @@
     "unsupported_silent_level": {
       "message": "Nivel silencioso KJRH-120L no compatible: {option}."
     },
-    "unsupported_c3_feature": {
-      "message": "Función C3 no compatible: {feature}."
-    },
     "probe_no_state": {
       "message": "La bomba de calor aún no ha notificado ningún estado; espera al primer sondeo o push."
     },

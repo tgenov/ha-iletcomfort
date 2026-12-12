@@ -63,26 +63,26 @@ def target_command[CommandT](factory: Callable[[float], CommandT], value: float)
 
 
 @callback
-def async_add_when_capable(
+def async_add_supported(
     coordinator: ILetComfortCoordinator,
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
-    *,
-    is_capable: Callable[[], bool],
-    can_become_capable: Callable[[], bool],
+    support: SupportSelector,
     build: Callable[[], Iterable[Entity]],
 ) -> None:
-    """Add capability-gated entities immediately or on the first matching update.
+    """Add entities when the dialect's capability projection says they exist (#192).
 
-    Avoids attaching a coordinator listener when ``can_become_capable()`` is
-    already False (for example, when ``sn8`` resolves to an incompatible model
-    profile), and unsubscribes automatically once entities are added or the
-    config entry unloads (#171).
+    ``support`` picks one ``EntitySupport`` from
+    ``coordinator.entity_capabilities``: ``exists`` adds now, ``possible``
+    keeps listening (e.g. while ``sn8`` is still unknown at setup) and
+    unsubscribes automatically once entities are added, the capability is no
+    longer possible, or the config entry unloads (#171, #517).
     """
-    if is_capable():
+    initial = support(coordinator.entity_capabilities)
+    if initial.exists:
         async_add_entities(build())
         return
-    if not can_become_capable():
+    if not initial.possible:
         return
 
     unsubscribe: Callable[[], None] | None = None
@@ -98,40 +98,17 @@ def async_add_when_capable(
     def _on_update() -> None:
         if unsubscribe is None:
             return
-        if not can_become_capable():
+        current = support(coordinator.entity_capabilities)
+        if not current.possible:
             _remove_listener()
             return
-        if not is_capable():
+        if not current.exists:
             return
         _remove_listener()
         async_add_entities(build())
 
     unsubscribe = coordinator.async_add_listener(_on_update)
     entry.async_on_unload(_remove_listener)
-
-
-@callback
-def async_add_supported(
-    coordinator: ILetComfortCoordinator,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
-    support: SupportSelector,
-    build: Callable[[], Iterable[Entity]],
-) -> None:
-    """Add entities when the dialect's capability projection says they exist (#192).
-
-    ``support`` picks one ``EntitySupport`` from
-    ``coordinator.entity_capabilities``: ``exists`` adds now, ``possible``
-    keeps listening (e.g. while ``sn8`` is still unknown at setup).
-    """
-    async_add_when_capable(
-        coordinator,
-        entry,
-        async_add_entities,
-        is_capable=lambda: support(coordinator.entity_capabilities).exists,
-        can_become_capable=lambda: support(coordinator.entity_capabilities).possible,
-        build=build,
-    )
 
 
 @callback

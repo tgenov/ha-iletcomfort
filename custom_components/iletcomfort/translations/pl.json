@@ -466,9 +466,6 @@
     "unsupported_silent_level": {
       "message": "Nieobsługiwany poziom trybu cichego KJRH-120L: {option}."
     },
-    "unsupported_c3_feature": {
-      "message": "Nieobsługiwana funkcja C3: {feature}."
-    },
     "probe_no_state": {
       "message": "Pompa ciepła nie zgłosiła jeszcze żadnego stanu; poczekaj na pierwsze odpytanie lub komunikat push."
     },

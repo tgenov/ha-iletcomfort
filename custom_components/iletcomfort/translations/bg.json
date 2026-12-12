@@ -466,9 +466,6 @@
     "unsupported_silent_level": {
       "message": "Неподдържано ниво на тих режим за KJRH-120L {option}."
     },
-    "unsupported_c3_feature": {
-      "message": "Неподдържана C3 функция {feature}."
-    },
     "probe_no_state": {
       "message": "Термопомпата все още не е докладвала състояние; изчакайте първото анкетиране или push съобщение."
     },
