@@ -355,20 +355,20 @@ def test_entity_platforms_use_semantic_commands_only() -> None:
 
 
 def test_diagnostics_uses_public_coordinator_projections() -> None:
-    """Diagnostics must read public coordinator projections, never private _* fields (#112)."""
-    diag_path = PACKAGE_ROOT / "diagnostics.py"
-    tree = _parse(diag_path)
+    """Diagnostics and probe capture must read public coordinator seams, never _* (#112, #516)."""
     private_reads: list[str] = []
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id == "coordinator"
-            and node.attr.startswith("_")
-        ):
-            private_reads.append(f"coordinator.{node.attr} (line {node.lineno})")
+    for filename in ("diagnostics.py", "probe_capture.py"):
+        tree = _parse(PACKAGE_ROOT / filename)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "coordinator"
+                and node.attr.startswith("_")
+            ):
+                private_reads.append(f"{filename}: coordinator.{node.attr} (line {node.lineno})")
     assert not private_reads, (
-        "diagnostics.py must consume public projections (e.g. coordinator.health_snapshot) "
+        "diagnostics.py and probe_capture.py must consume public coordinator seams "
         "instead of private coordinator attributes:\n" + "\n".join(private_reads)
     )
 

@@ -107,6 +107,7 @@ def test_progress_transitions_and_clear() -> None:
         (EnergyTokenMissingError("3010", code=3010), False, ("token_missing", 3010)),
         (AuthError("login"), False, ("auth", None)),
         (ApiError("dollin"), False, ("api", None)),
+        (ApiError("dollin", code=1214), False, ("api", 1214)),
         (ValueError("bad"), False, ("plan", None)),
         (TimeoutError("slow"), False, ("transport", None)),
     ],

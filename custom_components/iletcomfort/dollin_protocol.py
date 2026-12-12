@@ -49,8 +49,17 @@ HEX_CONTROL_PATH = "/midea/open/business/v1/appliance/control/hexadecimal"
 CREATE_APP_CERT_PATH = "/v1/certificate/create/app/cert"
 
 
+def _int_code(raw: Any) -> int | None:
+    """Return ``raw`` when it is an integer vendor code (excluding bool), else None."""
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) else None
+
+
 class ApiError(Exception):
-    """API request error."""
+    """API request error with optional structured vendor ``code`` (#516)."""
+
+    def __init__(self, message: str, *, code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass
@@ -309,7 +318,7 @@ def parse_login_response(result: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     msg = f"Login failed: code={code}, msg={result.get('msg')}"
     if is_login_auth_error_code(code):
         raise AuthError(msg, code=code)
-    raise ApiError(msg)
+    raise ApiError(msg, code=_int_code(code))
 
 
 def parse_list_appliances_response(result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -318,9 +327,11 @@ def parse_list_appliances_response(result: dict[str, Any]) -> list[dict[str, Any
     if result.get("code") == 0:
         appliances: list[dict[str, Any]] = result.get("data", [])
         return appliances
+    code = result.get("code")
     raise ApiError(
-        f"List appliances failed: code={result.get('code')}, "
-        f"msg={result.get('msg')}"
+        f"List appliances failed: code={code}, "
+        f"msg={result.get('msg')}",
+        code=_int_code(code),
     )
 
 
@@ -329,9 +340,11 @@ def parse_send_hex_response(result: dict[str, Any]) -> str:
     check_v2_auth(result)
     if result.get("code") == 0:
         return str(result.get("data", ""))
+    code = result.get("code")
     raise ApiError(
-        f"Send command failed: code={result.get('code')}, "
-        f"msg={result.get('msg')}"
+        f"Send command failed: code={code}, "
+        f"msg={result.get('msg')}",
+        code=_int_code(code),
     )
 
 
@@ -350,7 +363,8 @@ def parse_create_app_cert_response(result: dict[str, Any]) -> AppCert:
         raise AuthError("Access token expired or invalid.", code=code)
     raise ApiError(
         f"Certificate request failed: code={code}, "
-        f"msg={result.get('msg')}"
+        f"msg={result.get('msg')}",
+        code=_int_code(code),
     )
 
 

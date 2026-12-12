@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
 
+from custom_components.iletcomfort import coordinator as coordinator_mod
 from custom_components.iletcomfort import energy_sync
 from custom_components.iletcomfort.api import ITSSensors, ITSStatus
 from custom_components.iletcomfort.const import (
@@ -326,7 +327,7 @@ async def test_setup_starts_the_sync_and_unload_stops_it(
         return built[0]
 
     with (
-        patch.object(energy_sync, "EnergyCloudClient", side_effect=factory),
+        patch.object(coordinator_mod, "EnergyCloudClient", side_effect=factory),
         patch.object(energy_sync, "RecorderStatisticsStore", side_effect=lambda hass: MemoryStore()),
         patch.object(energy_sync, "_recorder_loaded", return_value=True),
         patch.object(energy_sync, "_default_sleep", new=AsyncMock()),
@@ -422,7 +423,7 @@ async def test_a_failed_platform_unload_keeps_the_sync_running(
         return built[0]
 
     with (
-        patch.object(energy_sync, "EnergyCloudClient", side_effect=factory),
+        patch.object(coordinator_mod, "EnergyCloudClient", side_effect=factory),
         patch.object(energy_sync, "RecorderStatisticsStore", side_effect=lambda hass: MemoryStore()),
         patch.object(energy_sync, "_recorder_loaded", return_value=True),
         patch.object(energy_sync, "_default_sleep", new=AsyncMock()),
@@ -462,7 +463,7 @@ async def test_unload_during_a_running_backfill(
         return built[0]
 
     with (
-        patch.object(energy_sync, "EnergyCloudClient", side_effect=factory),
+        patch.object(coordinator_mod, "EnergyCloudClient", side_effect=factory),
         patch.object(energy_sync, "RecorderStatisticsStore", side_effect=lambda hass: MemoryStore()),
         patch.object(energy_sync, "_recorder_loaded", return_value=True),
         patch.object(energy_sync, "_default_sleep", new=blocking_sleep),

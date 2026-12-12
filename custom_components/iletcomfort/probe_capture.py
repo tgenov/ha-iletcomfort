@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import math
-import re
+from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
@@ -22,11 +22,10 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .cloud import ApiError
 from .const import CONF_REGION, DEFAULT_REGION, DOMAIN
-from .energy_cloud import EnergyCloudClient, EnergyCloudError
+from .dollin_protocol import ApiError
+from .energy_cloud import EnergyCloudError
 from .protocols import build_page_query, get_adapter, page_reply_matches
 from .protocols.codecs import extract_c3_body, parse_hex_response
 from .protocols.redact import (
@@ -69,16 +68,6 @@ _KNOWN_ENERGY_DATA_KEYS = frozenset(
 )
 _TEMP_UNITS = frozenset({"°C", "℃", "°F", "℉"})
 _HOUR_FORMAT = "%Y-%m-%d %H:%M:%S"
-_API_ERROR_CODE_RE = re.compile(r"\bcode=(\d+)\b")
-
-
-def _api_error_code(err: ApiError) -> int | None:
-    """Extract numeric vendor code from ``ApiError`` without keeping raw text."""
-    code = getattr(err, "code", None)
-    if isinstance(code, int):
-        return code
-    match = _API_ERROR_CODE_RE.search(str(err))
-    return int(match.group(1)) if match else None
 
 SERVICE_SCHEMA = vol.Schema(
     {
@@ -227,17 +216,16 @@ def _capture_snapshot_payload(
     }
 
 
-async def _run_pages_probe(
+async def _run_c3_probe(
     coordinator: ILetComfortCoordinator,
     *,
-    label: str | None,
-    captured_at: datetime,
+    kind: str,
+    queries: Iterable[tuple[str, str, Callable[[bytes], str]]],
 ) -> dict[str, Any]:
+    """Run a serialized batch of read-only C3 queries under ``coordinator.device_lock`` (#516)."""
     results: dict[str, Any] = {}
-    async with coordinator._write_lock:
-        for page in PROBE_PAGES:
-            key = f"0x{page:04x}"
-            cmd = _build_page_query(page)
+    async with coordinator.device_lock:
+        for key, cmd, classify_outcome in queries:
             try:
                 raw_hex = await coordinator.session.async_run_authenticated_coro(
                     partial(
@@ -245,10 +233,10 @@ async def _run_pages_probe(
                         coordinator.appliance_code,
                         cmd,
                     ),
-                    reason=f"diagnostic page probe {key}",
+                    reason=f"diagnostic {kind} probe {key}",
                 )
             except ApiError as err:
-                results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
+                results[key] = {"outcome": "rejected", "error_code": err.code}
                 continue
             except Exception as err:
                 results[key] = {"outcome": "error", "error_type": type(err).__name__}
@@ -258,12 +246,29 @@ async def _run_pages_probe(
             except ValueError:
                 results[key] = {"outcome": "invalid_frame", "bytes": 0}
                 continue
-            matched = _page_reply_matches(body, page)
             results[key] = {
-                "outcome": "answered" if matched else "echo",
+                "outcome": classify_outcome(bytes(body)),
                 "body_len": len(body),
                 "frame": redact_probe_frame(raw_hex),
             }
+    return results
+
+
+async def _run_pages_probe(
+    coordinator: ILetComfortCoordinator,
+    *,
+    label: str | None,
+    captured_at: datetime,
+) -> dict[str, Any]:
+    queries = [
+        (
+            f"0x{page:04x}",
+            _build_page_query(page),
+            lambda body, p=page: "answered" if _page_reply_matches(body, p) else "echo",
+        )
+        for page in PROBE_PAGES
+    ]
+    results = await _run_c3_probe(coordinator, kind="page", queries=queries)
     return {
         "mode": PROBE_MODE_PAGES,
         "label": label,
@@ -279,43 +284,24 @@ async def _run_subtypes_probe(
     label: str | None,
     captured_at: datetime,
 ) -> dict[str, Any]:
-    results: dict[str, Any] = {}
     adapter = get_adapter(coordinator.sn8)
-    async with coordinator._write_lock:
-        for subtype in PROBE_SUBTYPES:
-            key = f"0x{subtype:02x}"
-            cmd = adapter.build_query(subtype)
-            try:
-                raw_hex = await coordinator.session.async_run_authenticated_coro(
-                    partial(
-                        coordinator.client.async_query_hex_command,
-                        coordinator.appliance_code,
-                        cmd,
-                    ),
-                    reason=f"diagnostic subtype probe {key}",
-                )
-            except ApiError as err:
-                results[key] = {"outcome": "rejected", "error_code": _api_error_code(err)}
-                continue
-            except Exception as err:
-                results[key] = {"outcome": "error", "error_type": type(err).__name__}
-                continue
-            try:
-                _body_type, body = extract_c3_body(parse_hex_response(raw_hex))
-            except ValueError:
-                results[key] = {"outcome": "invalid_frame", "bytes": 0}
-                continue
-            if len(body) > 1 and body[0] == subtype:
-                outcome = "answered"
-            elif len(body) <= 1:
-                outcome = "echo"
-            else:
-                outcome = "other"
-            results[key] = {
-                "outcome": outcome,
-                "body_len": len(body),
-                "frame": redact_probe_frame(raw_hex),
-            }
+
+    def _classify_subtype(body: bytes, subtype: int) -> str:
+        if len(body) > 1 and body[0] == subtype:
+            return "answered"
+        if len(body) <= 1:
+            return "echo"
+        return "other"
+
+    queries = [
+        (
+            f"0x{subtype:02x}",
+            adapter.build_query(subtype),
+            lambda body, st=subtype: _classify_subtype(body, st),
+        )
+        for subtype in PROBE_SUBTYPES
+    ]
+    results = await _run_c3_probe(coordinator, kind="subtype", queries=queries)
     return {
         "mode": PROBE_MODE_SUBTYPES,
         "label": label,
@@ -347,11 +333,7 @@ async def _run_energy_temp_profile_probe(
         if entry is not None
         else DEFAULT_REGION
     )
-    energy_client = EnergyCloudClient(
-        region,
-        lambda: coordinator.client.access_token,
-        websession=async_get_clientsession(coordinator.hass),
-    )
+    energy_client = coordinator.get_energy_client()
     day_entries: list[tuple[date, Any]] = []
     errors: list[dict[str, Any]] = []
     for offset in range(days):
@@ -406,7 +388,8 @@ async def async_run_probe(
     days: int = 7,
 ) -> dict[str, Any]:
     """Execute one read-only diagnostic probe and store it on ``coordinator``."""
-    if coordinator._phone_app and mode != PROBE_MODE_SNAPSHOT:
+    phone_app = not coordinator.session.policy.allows_background_polling
+    if phone_app and mode != PROBE_MODE_SNAPSHOT:
         raise HomeAssistantError(
             "Cloud diagnostic probes are not available in phone app coexistence mode "
             "(to avoid interrupting the mobile app session). Use mode 'snapshot' to "
@@ -416,7 +399,7 @@ async def async_run_probe(
         )
     captured_at = datetime.now(UTC)
     if mode == PROBE_MODE_SNAPSHOT:
-        if not coordinator._phone_app:
+        if not phone_app:
             await coordinator.async_refresh()
         payload = _capture_snapshot_payload(
             coordinator, slot=slot, label=label, captured_at=captured_at

@@ -1,8 +1,8 @@
 """Live electrical/thermal power poller over cloud ``getEnergyLatest`` (#412).
 
-Owns the lazy ``EnergyCloudClient`` lifecycle, session-disable latched state on
-permanent rejections (unsupported region, signature error, or initial empty
-payload), allowlisted DEBUG logging, and clean shutdown.
+Uses the coordinator's shared ``EnergyCloudClient`` (#516) and owns
+session-disable latched state on permanent rejections (unsupported region,
+signature error, or initial empty payload) plus allowlisted DEBUG logging.
 """
 
 from __future__ import annotations
@@ -10,8 +10,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from functools import partial
-
-import aiohttp
 
 from .energy_cloud import (
     ENERGY_HOSTS,
@@ -32,13 +30,10 @@ class EnergyLatestPoller:
         self,
         *,
         session: DollinSessionManager,
-        token_provider: Callable[[], str | None],
-        websession_provider: Callable[[], aiohttp.ClientSession],
+        client_provider: Callable[[], EnergyCloudClient],
     ) -> None:
         self._session = session
-        self._token_provider = token_provider
-        self._websession_provider = websession_provider
-        self._client: EnergyCloudClient | None = None
+        self._client_provider = client_provider
         self._disabled: bool = False
         self._confirmed: bool = False
 
@@ -46,11 +41,6 @@ class EnergyLatestPoller:
     def disabled(self) -> bool:
         """Whether live-power polling has been permanently disabled this session."""
         return self._disabled
-
-    @property
-    def client(self) -> EnergyCloudClient | None:
-        """The lazily created cloud client, or None if never initialized/closed."""
-        return self._client
 
     async def async_poll(
         self,
@@ -73,15 +63,10 @@ class EnergyLatestPoller:
         if region not in ENERGY_HOSTS:
             self._disabled = True
             return None
-        if self._client is None:
-            self._client = EnergyCloudClient(
-                region,
-                token_provider=self._token_provider,
-                websession=self._websession_provider(),
-            )
+        client = self._client_provider()
         try:
             data = await self._session.async_run_authenticated_coro(
-                partial(self._client.async_get_energy_latest, sn),
+                partial(client.async_get_energy_latest, sn),
                 reason="energy latest power",
             )
         except (EnergySignatureError, EnergyRegionError) as err:
@@ -124,7 +109,3 @@ class EnergyLatestPoller:
                 "disabling for this session"
             )
         return None
-
-    def close(self) -> None:
-        """Release the lazily created energy cloud client reference."""
-        self._client = None

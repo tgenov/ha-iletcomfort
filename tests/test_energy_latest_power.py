@@ -182,7 +182,7 @@ async def test_coordinator_poll_populates_cloud_live_power_and_closes_client(
 
     with (
         patch(
-            "custom_components.iletcomfort.energy_latest.EnergyCloudClient",
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
             return_value=energy_client,
         ) as energy_cls,
         patch(
@@ -197,10 +197,10 @@ async def test_coordinator_poll_populates_cloud_live_power_and_closes_client(
     assert state.instant_thermal_power_kw == 6.10
 
     await coord.async_stop_push()
-    assert coord._energy_latest.client is energy_client
+    assert coord._energy_client is energy_client
 
     await coord.async_shutdown()
-    assert coord._energy_latest.client is None
+    assert coord._energy_client is None
 
 
 async def test_coordinator_skips_energy_latest_in_phone_app_mode(
@@ -209,7 +209,7 @@ async def test_coordinator_skips_energy_latest_in_phone_app_mode(
     coord, _client = _make_coordinator(hass, phone_app=True)
     with (
         patch(
-            "custom_components.iletcomfort.energy_latest.EnergyCloudClient"
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient"
         ) as energy_cls,
         patch(
             "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
@@ -242,7 +242,7 @@ async def test_coordinator_disables_energy_latest_for_session_on_permanent_rejec
 
     with (
         patch(
-            "custom_components.iletcomfort.energy_latest.EnergyCloudClient",
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
             return_value=energy_client,
         ),
         patch(
@@ -271,7 +271,7 @@ async def test_coordinator_retries_after_transient_error_and_reauths_on_14005(
 
     with (
         patch(
-            "custom_components.iletcomfort.energy_latest.EnergyCloudClient",
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
             return_value=energy_client,
         ),
         patch.object(coord, "_async_login", new=AsyncMock()) as reauth,
@@ -304,7 +304,7 @@ async def test_coordinator_disables_energy_latest_for_unknown_region(
 
     assert state.instant_power_kw is None
     assert coord._energy_latest.disabled is True
-    assert coord._energy_latest.client is None
+    assert coord._energy_client is None
 
 
 async def test_coordinator_logs_allowlisted_energy_latest_fields_at_debug(
@@ -332,7 +332,7 @@ async def test_coordinator_logs_allowlisted_energy_latest_fields_at_debug(
     with (
         caplog.at_level("DEBUG", logger="custom_components.iletcomfort.energy_latest"),
         patch(
-            "custom_components.iletcomfort.energy_latest.EnergyCloudClient",
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
             return_value=energy_client,
         ),
         patch(
@@ -352,3 +352,31 @@ async def test_coordinator_logs_allowlisted_energy_latest_fields_at_debug(
     assert "statisticalTime=None" in debug_lines[0]
     assert "SECRET-SN-9999" not in debug_lines[0]
     assert "SECRET-EXTRA" not in debug_lines[0]
+
+
+async def test_coordinator_shares_single_energy_client_across_consumers(
+    hass: HomeAssistant,
+) -> None:
+    """Coordinator exposes one shared EnergyCloudClient for poller, sync, and probes (#516)."""
+    from custom_components.iletcomfort.energy_sync import EnergyHistorySync
+
+    coord, _client = _make_coordinator(hass)
+    energy_client = MagicMock()
+    energy_client.async_get_energy_latest = AsyncMock(return_value=SOLIUS_412_NONZERO)
+
+    with (
+        patch(
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
+            return_value=energy_client,
+        ) as energy_cls,
+        patch(
+            "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+        ),
+    ):
+        await coord._poll()
+        sync = EnergyHistorySync(hass, coord.entry, coord)
+        via_getter = coord.get_energy_client()
+
+    energy_cls.assert_called_once()
+    assert sync._client is energy_client
+    assert via_getter is energy_client

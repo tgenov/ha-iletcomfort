@@ -466,3 +466,45 @@ def test_v1_request_headers_are_pinned_with_a_frozen_clock(
     headers = dict(req.headers)
     assert headers.pop("User-Agent") == APP_USER_AGENT
     assert list(headers.items()) == _FROZEN_V1_COMMON + expected_tail
+
+
+@pytest.mark.parametrize(
+    ("raw_code", "expected_code"),
+    [
+        (1214, 1214),
+        (9999, 9999),
+        ("not-an-int", None),
+        (True, None),
+        (None, None),
+    ],
+)
+def test_dollin_parsers_populate_structured_api_error_code(
+    raw_code: object, expected_code: int | None
+) -> None:
+    """All Dollin response parsers set structured ApiError.code (excluding bool) (#516)."""
+    from custom_components.iletcomfort.dollin_protocol import (
+        parse_create_app_cert_response,
+        parse_list_appliances_response,
+        parse_login_response,
+        parse_send_hex_response,
+    )
+
+    # parse_login_response: code != 0 -> ApiError
+    with pytest.raises(ApiError) as exc_login:
+        parse_login_response({"code": raw_code, "msg": "fail"})
+    assert exc_login.value.code == expected_code
+
+    # parse_list_appliances_response: code != 0 -> ApiError
+    with pytest.raises(ApiError) as exc_list:
+        parse_list_appliances_response({"code": raw_code, "msg": "fail"})
+    assert exc_list.value.code == expected_code
+
+    # parse_send_hex_response: code != 0 -> ApiError
+    with pytest.raises(ApiError) as exc_hex:
+        parse_send_hex_response({"code": raw_code, "msg": "fail"})
+    assert exc_hex.value.code == expected_code
+
+    # parse_create_app_cert_response: code != 0 -> ApiError
+    with pytest.raises(ApiError) as exc_cert:
+        parse_create_app_cert_response({"code": raw_code, "msg": "fail"})
+    assert exc_cert.value.code == expected_code
