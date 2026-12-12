@@ -52,7 +52,7 @@ from ..commands import (
     SetZoneTargetCommand,
 )
 from ..dollin_protocol import ApiError
-from .adapter import BaseProtocolAdapter
+from .base import BaseProtocolAdapter
 from .codecs import (
     build_c3_frame,
     build_page_query,
@@ -594,8 +594,6 @@ class Kjrh120l2Adapter(BaseProtocolAdapter):
     # The controller does not use the 0x01 layout, so a pushed 0x01 frame
     # cannot be decoded; the polled page state stays.
     accepts_status_push = False
-    # Each poll reads page 0x2F10 (EXV, flow, DC bus) and 0x2F12 (thermal energy).
-    polls_extended_telemetry = True
     baseline_diagnostic_keys: tuple[str, ...] = ("kjrh120l2",)
     baseline_diagnostic_order: int = 30
 
@@ -646,7 +644,10 @@ class Kjrh120l2Adapter(BaseProtocolAdapter):
     ) -> tuple[ITSStatus, ITSSensors | None]:
         return apply_kjrh120l2_telemetry(status, sensors), sensors
 
-    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
+    def has_extended_telemetry(self, raw_frames: Mapping[int, bytes]) -> bool:
+        return True
+
+    def _climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         if sensors is None:
             return None
         return sensors.twout_temp if sensors.twout_temp is not None else sensors.twin_temp

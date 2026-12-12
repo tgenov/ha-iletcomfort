@@ -116,7 +116,7 @@ class EntityCapabilities:
     ibh_running: EntitySupport = ALWAYS_AVAILABLE
     profile_settled: bool = True
     # Fallback DHW target range when the status frame does not carry live
-    # bounds (projected from ``ProtocolAdapter.dhw_default_target_range``).
+    # bounds (projected by dialects with a fixed DHW fallback envelope).
     dhw_default_target_range: tuple[float, float] | None = None
 
     def widen_possible(self, other: EntityCapabilities) -> EntityCapabilities:

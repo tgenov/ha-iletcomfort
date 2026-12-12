@@ -43,8 +43,7 @@ from ..commands import (
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
 )
-from .adapter import BaseProtocolAdapter
-from .base import DialectStateView
+from .base import BaseProtocolAdapter, DialectStateView
 from .codecs import (
     DEVICE_TYPE_C3,
     build_c3_frame,
@@ -432,10 +431,10 @@ class Kjr86t3Adapter(BaseProtocolAdapter):
     def redact_frame(self, frame: bytes) -> bytes:
         return redact_kjr86t3_frame(frame)
 
-    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
+    def _climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         return sensors.th_temp if sensors is not None else None
 
-    def dhw_target_temp(self, status: ITSStatus) -> float | None:
+    def _dhw_target_temp(self, status: ITSStatus) -> float | None:
         return status.t5s_def
 
     def entity_capabilities(

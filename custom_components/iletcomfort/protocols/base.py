@@ -8,12 +8,24 @@ from datetime import datetime
 from typing import Protocol
 
 from ..commands import HeatPumpCommand
-from .its import ITSSensors, ITSStatus
-from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .codecs import build_c3_query
+from .its import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
+from .probes import (
+    CounterSourceDecision,
+    OptionalProbe,
+    OverlayContext,
+    ProbeOutcome,
+)
 from .profile import ModelProfile
 from .push_energy import PushEnergyRules
-from .read import ReadPlan
-from .views import ClimateView, EntityCapabilities, ViewContext, status_active_setpoint
+from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
+from .views import (
+    NO_ZONE2_VIEW,
+    ClimateView,
+    EntityCapabilities,
+    ViewContext,
+    status_active_setpoint,
+)
 from .write import WriteContext, WritePlan
 
 
@@ -494,9 +506,6 @@ class ProtocolAdapter(Protocol):
     # Whether an MQTT 0x01 status push is decoded and published. False keeps
     # the polled state when the dialect does not use the 0x01 layout.
     accepts_status_push: bool
-    # Whether each poll reads extended telemetry outside ATW 0x10 (EXV, water
-    # flow, DC bus, thermal energy), so HeatPumpState may publish those values.
-    polls_extended_telemetry: bool
     # Whether the options flow offers the opt-in C3 basic control.
     offers_c3_basic_control: bool
     # Whether HA-primary mode may also run the MQTT push listener next to
@@ -505,18 +514,11 @@ class ProtocolAdapter(Protocol):
     # Whether a Zone-1 observation is latched in the config entry (once seen,
     # kept across Zone-1-off frames and restarts) and honoured afterwards.
     latches_zone1_capability: bool
-    # Whether the legacy ITS sensors ctrl_flag may stand for Silent on/off
-    # when no other frame reports it. False where that byte is not decoded,
-    # so Silent reads unknown instead of a false "off".
-    legacy_silent_flag: bool
     # Every optional subtype probe this dialect can return from
     # ``optional_probes`` (#348). The coordinator reports the session outcome
-    # of each one after every poll (``counter_source_candidate``), also when
+    # of each one after every poll (``counter_source_decision``), also when
     # this poll did not ask for it. Empty when the dialect has no probes.
     probe_catalogue: tuple[OptionalProbe, ...]
-    # Fallback DHW target ``(min, max)`` in °C when the live frame carries no
-    # valid range, or None when the dialect has no DHW fallback range (#428).
-    dhw_default_target_range: tuple[float, float] | None
     # Diagnostics keys emitted as ``None`` in ``flatten_status`` for every
     # snapshot so diagnostics dumps keep a stable schema across dialects (#236).
     baseline_diagnostic_keys: tuple[str, ...]
@@ -587,21 +589,17 @@ class ProtocolAdapter(Protocol):
         """Overlay this dialect's optional subtype frames (see ``build_snapshot``)."""
 
 
-    def counter_source_candidate(
+    def counter_source_decision(
         self, probe_outcomes: Mapping[int, ProbeOutcome]
-    ) -> CounterSource | None:
-        """Propose this poll's energy counter source (#314); None: no rule.
+    ) -> CounterSourceDecision | None:
+        """Propose this poll's energy counter source and finality (#314, #512); None: no rule.
 
         Called in HA-primary mode after each poll. The health machine latches
         the result for the session (``AcquisitionHealthStateMachine``), so the
-        source of a TOTAL_INCREASING counter never alternates.
-        """
-
-    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
-        """Return True when this poll's candidate can no longer change (#344).
-
-        The health machine then latches it at once. A "push" candidate that is
-        not final latches only once a live push energy frame arrived.
+        source of a TOTAL_INCREASING counter never alternates. When ``final``
+        is True the candidate can no longer change and latches at once; a
+        non-final "push" candidate latches only once a live push energy frame
+        arrives.
         """
 
     def has_extended_telemetry(self, raw_frames: Mapping[int, bytes]) -> bool:
@@ -620,14 +618,8 @@ class ProtocolAdapter(Protocol):
     def is_scannable_sensors_frame(self, body: bytes) -> bool:
         """Return True when ``body`` may be offset-scanned as a 0x02 sensors frame."""
 
-    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
-        """Return the dialect-appropriate climate current temperature."""
-
     def restore_set_mode(self, status: ITSStatus) -> int | None:
         """Return the SET mode to remember for power-on restore, or None."""
-
-    def dhw_target_temp(self, status: ITSStatus) -> float | None:
-        """Return the DHW target in °C as this dialect reports it, else None."""
 
     def project_state(
         self, status: ITSStatus, sensors: ITSSensors | None
@@ -656,3 +648,110 @@ class ProtocolAdapter(Protocol):
         ``ValueError`` when the command is outside this dialect's validated
         write envelope.
         """
+
+
+class BaseProtocolAdapter:
+    """Default implementations shared by concrete ``ProtocolAdapter`` dialects (#429, #512).
+
+    Subclasses set ``profile`` and override only the hooks where their dialect
+    differs from the standard C3 defaults, keeping ``ProtocolAdapter`` as the
+    structural typing contract.
+    """
+
+    periodic_status_push: bool = True
+    accepts_status_push: bool = True
+    push_energy: PushEnergyRules | None = None
+    offers_c3_basic_control: bool = False
+    supports_primary_push: bool = False
+    probe_catalogue: tuple[OptionalProbe, ...] = ()
+    latches_zone1_capability: bool = False
+    baseline_diagnostic_keys: tuple[str, ...] = ()
+    baseline_diagnostic_order: int = 100
+
+    def build_query(self, subtype: int) -> str:
+        return build_c3_query(subtype)
+
+    def plan_status_read(self) -> ReadPlan[ITSStatus]:
+        return c3_status_read_plan(self)  # type: ignore[arg-type]
+
+    def plan_sensors_read(self) -> ReadPlan[ITSSensors]:
+        return c3_sensors_read_plan(self)  # type: ignore[arg-type]
+
+    def sensors_placeholder(self, raw_0x02: bytes) -> bool | None:
+        return None
+
+    def optional_probes(
+        self,
+        status: ITSStatus,
+        raw_frames: Mapping[int, bytes],
+        *,
+        zone1_latched: bool,
+    ) -> tuple[OptionalProbe, ...]:
+        return ()
+
+    def reusable_subtypes(self, *, regular_polling: bool) -> tuple[int, ...]:
+        return ()
+
+    def apply_overlays(
+        self,
+        status: ITSStatus,
+        sensors: ITSSensors | None,
+        raw_frames: Mapping[int, bytes],
+        *,
+        retained_subtypes: bool,
+        energy_notify: bytes | None,
+        context: OverlayContext | None = None,
+    ) -> tuple[ITSStatus, ITSSensors | None]:
+        return status, sensors
+
+    def counter_source_decision(
+        self, probe_outcomes: Mapping[int, ProbeOutcome]
+    ) -> CounterSourceDecision | None:
+        return None
+
+    def observed_zone1(self, status: ITSStatus) -> bool:
+        return False
+
+    def has_extended_telemetry(self, raw_frames: Mapping[int, bytes]) -> bool:
+        return False
+
+    def has_energy_frame(self, raw_frames: Mapping[int, bytes]) -> bool:
+        return self.has_extended_telemetry(raw_frames)
+
+    def redact_frame(self, frame: bytes) -> bytes:
+        return frame
+
+    def is_scannable_sensors_frame(self, body: bytes) -> bool:
+        return bool(body)
+
+    def _climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
+        return sensors.twin_temp if sensors is not None else None
+
+    def restore_set_mode(self, status: ITSStatus) -> int | None:
+        if status.mode == 0:
+            return None
+        return QUERY_TO_SET_MODE.get(status.mode)
+
+    def _dhw_target_temp(self, status: ITSStatus) -> float | None:
+        return None
+
+    def project_state(
+        self, status: ITSStatus, sensors: ITSSensors | None
+    ) -> DialectStateView:
+        if sensors is None or sensors.ctrl_flag != 1:
+            silent_level = 0
+        else:
+            # mute_level: 0 = Level 1, 1 = Level 2
+            silent_level = 2 if sensors.mute_level == 1 else 1
+        silent_enabled = None if sensors is None else sensors.ctrl_flag == 1
+        return DialectStateView(
+            climate_current_temperature=self._climate_current_temperature(sensors),
+            silent_level=silent_level,
+            silent_enabled=silent_enabled,
+            dhw_target_temp=self._dhw_target_temp(status),
+        )
+
+    def zone2_climate_view(
+        self, status: ITSStatus | None, ctx: ViewContext
+    ) -> ClimateView:
+        return NO_ZONE2_VIEW

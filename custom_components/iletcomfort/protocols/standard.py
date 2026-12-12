@@ -23,7 +23,7 @@ from ..commands import (
     SetZoneTargetCommand,
 )
 from ..dollin_protocol import ApiError
-from .adapter import BaseProtocolAdapter
+from .base import BaseProtocolAdapter
 from .codecs import build_c3_query, build_c3_set
 from .its import (
     MODE_COOL,
@@ -37,7 +37,6 @@ from .its import (
     ITSStatus,
     decode_its_status,
 )
-from .kjrh120l import zone1_run_mode_setpoint
 from .profile import ModelProfile
 from .views import (
     LEGACY_BOOST_MUTE,
@@ -204,7 +203,6 @@ def plan_legacy_its_write(
             raise ApiError(KJRH120L_ONLY_ZONE1)
         raise WriteRefused(C3_CONTROL_DISABLED)
     if isinstance(command, SetZoneRunModeCommand):
-        zone1_run_mode_setpoint(ctx, command.mode)
         raise ApiError(KJRH120L_ONLY_ZONE1)
     if isinstance(
         command,

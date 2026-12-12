@@ -72,6 +72,18 @@ CounterSource = Literal["poll", "push", "undecided"]
 
 
 @dataclass(frozen=True)
+class CounterSourceDecision:
+    """Atomic dialect counter-source proposal and finality for one poll (#314, #512).
+
+    ``source`` is the proposed counter source for this poll; ``final`` is True
+    when the outcome can no longer change for the session (latched at once).
+    """
+
+    source: CounterSource
+    final: bool
+
+
+@dataclass(frozen=True)
 class OverlayContext:
     """Session facts ``apply_overlays`` needs beyond the frames (#314).
 

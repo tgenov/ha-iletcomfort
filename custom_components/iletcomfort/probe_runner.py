@@ -70,7 +70,7 @@ class ProbeRound:
     - ``raw_frames``: the poll's frames with every optional reply added (a
       fresh reply, the transient fallback, or a reused frame).
     - ``outcomes``: the session outcome of each probe in the dialect's
-      ``probe_catalogue`` (``counter_source_candidate`` input).
+      ``probe_catalogue`` (``counter_source_decision`` input).
     - ``reused``: the subtypes taken from an earlier poll without asking
       again (``OverlayContext.reused_subtypes``).
     """
