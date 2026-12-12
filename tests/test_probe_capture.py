@@ -222,7 +222,7 @@ async def test_capture_probe_pages_and_subtypes(hass) -> None:
             if cmd == q_2f10:
                 return KJRH120L2_ECHO
             if cmd in (q_2f12, q_2f17):
-                raise ApiError("Command failed: System error (code=1214)")
+                raise ApiError("Command failed: System error (code=1214)", code=1214)
             # Subtypes: return 0x10 with a planted serial, echo everything else.
             if cmd.endswith("03101d") or "0310" in cmd:
                 body = bytearray(110)
@@ -264,7 +264,7 @@ async def test_capture_probe_energy_temp_profile(hass) -> None:
     with (
         patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
-        patch("custom_components.iletcomfort.probe_capture.EnergyCloudClient") as e_cls,
+        patch("custom_components.iletcomfort.coordinator.EnergyCloudClient") as e_cls,
     ):
         client = cls.return_value
         client.access_token = "tok-secret"
@@ -448,7 +448,7 @@ async def test_capture_probe_subtypes_uses_kjrh120l_dialect_query_and_preserves_
                 return _reply_frame(bytes(kjrh_0x10))
             if cmd == "ffff010101ff":
                 return _reply_frame(bytes(kjrh_status_body))
-            raise ApiError("Command failed: System error (code=1214)")
+            raise ApiError("Command failed: System error (code=1214)", code=1214)
 
         client.async_query_hex_command = AsyncMock(side_effect=fake_query)
         entry = await _setup_entry(hass)
@@ -510,7 +510,7 @@ async def test_subtypes_probe_uses_adapter_build_query_for_every_dialect(
     class _FakeClient:
         async def async_query_hex_command(self, _code: str, cmd: str) -> str:
             sent.append(cmd)
-            raise ApiError("Command failed: System error (code=1214)")
+            raise ApiError("Command failed: System error (code=1214)", code=1214)
 
     class _FakeLock:
         async def __aenter__(self):
@@ -522,7 +522,7 @@ async def test_subtypes_probe_uses_adapter_build_query_for_every_dialect(
     fake_coord = MagicMock()
     fake_coord.sn8 = sn8
     fake_coord.appliance_code = "APPL1"
-    fake_coord._write_lock = _FakeLock()
+    fake_coord.device_lock = _FakeLock()
     fake_coord.session = _FakeSession()
     fake_coord.client = _FakeClient()
 

@@ -314,12 +314,16 @@ class EnergyHistorySync:
         self._entry = entry
         self._host = host
         if client is None:
-            region = entry.data.get(CONF_REGION, DEFAULT_REGION)
-            client = EnergyCloudClient(
-                region,
-                token_provider=lambda: host.client.access_token,
-                websession=async_get_clientsession(hass),
-            )
+            get_shared = getattr(host, "get_energy_client", None)
+            if callable(get_shared):
+                client = get_shared()
+            else:
+                region = entry.data.get(CONF_REGION, DEFAULT_REGION)
+                client = EnergyCloudClient(
+                    region,
+                    token_provider=lambda: host.client.access_token,
+                    websession=async_get_clientsession(hass),
+                )
         self._client: EnergyClient = client
         self._store: StatisticsStore = store if store is not None else RecorderStatisticsStore(hass)
         self._sleep = sleep if sleep is not None else _default_sleep

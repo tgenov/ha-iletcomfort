@@ -56,6 +56,7 @@ from .const import (
     OPERATION_MODE_PHONE_APP,
     REGION_URLS,
 )
+from .energy_cloud import EnergyCloudClient
 from .energy_latest import EnergyLatestPoller
 from .health import (
     OFFLINE_REPAIR_THRESHOLD as OFFLINE_REPAIR_THRESHOLD,
@@ -225,16 +226,33 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         self.probe_runner = OptionalProbeRunner()
         # Energy-history import (#278); None when the option is off.
         self.energy_sync: EnergyHistorySync | None = None
+        # Shared lazily-created EnergyCloudClient for energy_sync, energy_latest,
+        # and diagnostic probes so EU host failover is shared (#516).
+        self._energy_client: EnergyCloudClient | None = None
         # Optional cloud ``getEnergyLatest`` live power polling (#412).
         self._energy_latest = EnergyLatestPoller(
             session=self.session,
-            token_provider=lambda: self.client.access_token,
-            websession_provider=lambda: async_get_clientsession(self.hass),
+            client_provider=self.get_energy_client,
         )
         if not self._stores_counter_source and CONF_COUNTER_SOURCE in entry.data:
             # The operation mode or the push option changed (each change
             # reloads the entry): a stored source no longer applies (#347).
             self._clear_stored_counter_source()
+
+    @property
+    def device_lock(self) -> asyncio.Lock:
+        """Public lock serializing device writes and diagnostic C3 probes (#516)."""
+        return self._write_lock
+
+    def get_energy_client(self) -> EnergyCloudClient:
+        """Return the shared lazily-created ``EnergyCloudClient`` for this entry (#516)."""
+        if self._energy_client is None:
+            self._energy_client = EnergyCloudClient(
+                self._region,
+                token_provider=lambda: self.client.access_token,
+                websession=async_get_clientsession(self.hass),
+            )
+        return self._energy_client
 
     @property
     def health_snapshot(self) -> HealthSnapshot:
@@ -980,7 +998,7 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         await self.push_supervisor.async_stop()
 
     async def async_shutdown(self) -> None:
-        """Stop push, close auxiliary clients, and cancel coordinator timers."""
+        """Stop push, release auxiliary clients, and cancel coordinator timers."""
         await self.async_stop_push()
-        self._energy_latest.close()
+        self._energy_client = None
         await super().async_shutdown()

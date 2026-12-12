@@ -271,7 +271,7 @@ def classify_core_error(err: Exception) -> tuple[str, int | None] | None:
     if isinstance(err, AuthError):  # the re-auth login of the coordinator failed
         return "auth", None
     if isinstance(err, ApiError):
-        return "api", None
+        return "api", code
     if isinstance(err, ValueError):
         return "plan", None
     return None
