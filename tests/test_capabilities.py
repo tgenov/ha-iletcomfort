@@ -1,11 +1,12 @@
-"""Tests for OptionalProbeRunner probe state and async_add_when_capable (#171)."""
+"""Tests for OptionalProbeRunner probe state and async_add_supported (#171, #517)."""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from custom_components.iletcomfort.entity import async_add_when_capable
+from custom_components.iletcomfort.entity import async_add_supported
 from custom_components.iletcomfort.probe_runner import OptionalProbeRunner, ProbeState
+from custom_components.iletcomfort.protocols import EntitySupport
 
 
 def test_probe_state_lifecycle() -> None:
@@ -122,18 +123,17 @@ def test_device_capabilities_from_explicit_specs() -> None:
         runner.probe("atw_unit_params")
 
 
-def test_async_add_when_capable_skips_listener_when_cannot_become_capable() -> None:
+def test_async_add_supported_skips_listener_when_cannot_become_capable() -> None:
     coord = MagicMock()
     entry = MagicMock()
     added: list[object] = []
 
-    async_add_when_capable(
+    async_add_supported(
         coord,
         entry,
         added.extend,
-        is_capable=lambda: False,
-        can_become_capable=lambda: False,
-        build=lambda: [object()],
+        lambda _caps: EntitySupport(exists=False, possible=False),
+        lambda: [object()],
     )
 
     assert added == []
@@ -141,7 +141,7 @@ def test_async_add_when_capable_skips_listener_when_cannot_become_capable() -> N
     entry.async_on_unload.assert_not_called()
 
 
-def test_async_add_when_capable_unsubscribes_after_late_discovery() -> None:
+def test_async_add_supported_unsubscribes_after_late_discovery() -> None:
     coord = MagicMock()
     unsub = MagicMock()
     coord.async_add_listener.return_value = unsub
@@ -149,13 +149,12 @@ def test_async_add_when_capable_unsubscribes_after_late_discovery() -> None:
     added: list[object] = []
     ready = False
 
-    async_add_when_capable(
+    async_add_supported(
         coord,
         entry,
         added.extend,
-        is_capable=lambda: ready,
-        can_become_capable=lambda: True,
-        build=lambda: ["entity"],
+        lambda _caps: EntitySupport(exists=ready, possible=True),
+        lambda: ["entity"],
     )
 
     assert added == []
@@ -177,7 +176,7 @@ def test_async_add_when_capable_unsubscribes_after_late_discovery() -> None:
     assert added == ["entity"]
 
 
-def test_async_add_when_capable_unsubscribes_when_profile_becomes_incompatible() -> None:
+def test_async_add_supported_unsubscribes_when_profile_becomes_incompatible() -> None:
     coord = MagicMock()
     unsub = MagicMock()
     coord.async_add_listener.return_value = unsub
@@ -185,13 +184,12 @@ def test_async_add_when_capable_unsubscribes_when_profile_becomes_incompatible()
     added: list[object] = []
     compatible = True
 
-    async_add_when_capable(
+    async_add_supported(
         coord,
         entry,
         added.extend,
-        is_capable=lambda: False,
-        can_become_capable=lambda: compatible,
-        build=lambda: ["entity"],
+        lambda _caps: EntitySupport(exists=False, possible=compatible),
+        lambda: ["entity"],
     )
 
     listener = coord.async_add_listener.call_args.args[0]

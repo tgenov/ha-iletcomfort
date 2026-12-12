@@ -40,7 +40,10 @@ from custom_components.iletcomfort.number import ILetComfortKjrh120lZone1Setpoin
 from custom_components.iletcomfort.protocols import WriteContext, async_run_write_plan, get_adapter
 from custom_components.iletcomfort.protocols.kjrh120l import decode_kjrh120l_status
 from custom_components.iletcomfort.protocols.profile import KJRH120L_SN8
-from custom_components.iletcomfort.select import ILetComfortKjrh120lModeSelect
+from custom_components.iletcomfort.select import (
+    KJRH120L_MODE_SELECT_DESCRIPTION,
+    ILetComfortSelect,
+)
 from custom_components.iletcomfort.switch import (
     KJRH120L_DHW_POWER_SWITCH_DESCRIPTION,
     KJRH120L_ZONE1_POWER_SWITCH_DESCRIPTION,
@@ -165,8 +168,9 @@ def test_zone1_number_keeps_previous_unique_id_and_name():
     [(3, "heat"), (2, "cool"), (5, "auto"), (1, None), (0, None), (4, None)],
 )
 def test_mode_select_reports_heat_cool_and_auto_only(run_mode, expected):
-    entity = ILetComfortKjrh120lModeSelect(
-        _coordinator(_with(KJRH120L_SNAPSHOT_A, b11=run_mode))
+    entity = ILetComfortSelect(
+        _coordinator(_with(KJRH120L_SNAPSHOT_A, b11=run_mode)),
+        KJRH120L_MODE_SELECT_DESCRIPTION,
     )
 
     assert entity.options == ["heat", "cool", "auto"]
@@ -175,7 +179,9 @@ def test_mode_select_reports_heat_cool_and_auto_only(run_mode, expected):
 
 async def test_mode_select_heat_to_cool_sends_cool_range_target_not_heat_target():
     """Reviewer P1: Heat 50 -> Cool with range 5-25 sends 25."""
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(KJRH120L_SNAPSHOT_A))
+    entity = ILetComfortSelect(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_MODE_SELECT_DESCRIPTION
+    )
 
     await entity.async_select_option("cool")
 
@@ -183,8 +189,9 @@ async def test_mode_select_heat_to_cool_sends_cool_range_target_not_heat_target(
 
 
 async def test_mode_select_cool_to_heat_clamps_up_to_heat_minimum():
-    entity = ILetComfortKjrh120lModeSelect(
-        _coordinator(_with(KJRH120L_SNAPSHOT_A, b11=2, b12=20))
+    entity = ILetComfortSelect(
+        _coordinator(_with(KJRH120L_SNAPSHOT_A, b11=2, b12=20)),
+        KJRH120L_MODE_SELECT_DESCRIPTION,
     )
 
     await entity.async_select_option("heat")
@@ -193,7 +200,9 @@ async def test_mode_select_cool_to_heat_clamps_up_to_heat_minimum():
 
 
 async def test_mode_select_heat_keeps_setpoint_inside_heat_range():
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(KJRH120L_SNAPSHOT_A))
+    entity = ILetComfortSelect(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_MODE_SELECT_DESCRIPTION
+    )
 
     await entity.async_select_option("heat")
 
@@ -209,7 +218,7 @@ async def test_mode_select_heat_keeps_setpoint_inside_heat_range():
     ],
 )
 async def test_mode_select_refuses_without_setpoint_or_destination_range(body):
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(body))
+    entity = ILetComfortSelect(_coordinator(body), KJRH120L_MODE_SELECT_DESCRIPTION)
 
     with pytest.raises(HomeAssistantError):
         await entity.async_select_option("cool")
@@ -218,7 +227,9 @@ async def test_mode_select_refuses_without_setpoint_or_destination_range(body):
 
 
 async def test_mode_select_refuses_unknown_option():
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(KJRH120L_SNAPSHOT_A))
+    entity = ILetComfortSelect(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_MODE_SELECT_DESCRIPTION
+    )
 
     with pytest.raises(HomeAssistantError):
         await entity.async_select_option("dry")
@@ -227,7 +238,9 @@ async def test_mode_select_refuses_unknown_option():
 
 
 def test_mode_select_keeps_previous_unique_id_and_name():
-    entity = ILetComfortKjrh120lModeSelect(_coordinator(KJRH120L_SNAPSHOT_A))
+    entity = ILetComfortSelect(
+        _coordinator(KJRH120L_SNAPSHOT_A), KJRH120L_MODE_SELECT_DESCRIPTION
+    )
 
     assert entity.unique_id == "APPL1_kjrh120l_mode"
     assert entity.translation_key == "kjrh120l_mode"

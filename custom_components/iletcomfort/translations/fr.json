@@ -466,9 +466,6 @@
     "unsupported_silent_level": {
       "message": "Niveau silencieux KJRH-120L non pris en charge : {option}."
     },
-    "unsupported_c3_feature": {
-      "message": "Fonctionnalité C3 non prise en charge : {feature}."
-    },
     "probe_no_state": {
       "message": "La pompe à chaleur n'a encore renvoyé aucun état ; attendez la première interrogation ou le premier push."
     },

@@ -1269,7 +1269,10 @@ async def test_atw_status_push_silent_on_with_stale_off_0x05_falls_back_issue225
 ):
     """Silent on in 0x01 but off in the retained 0x05: level is unknown (None)."""
     from custom_components.iletcomfort.protocols.atw import decode_atw_status
-    from custom_components.iletcomfort.select import ILetComfortMuteSelect
+    from custom_components.iletcomfort.select import (
+        MUTE_SELECT_DESCRIPTION,
+        ILetComfortSelect,
+    )
 
     silent_off = bytearray(
         _corpus_frame("atw_airwell_split_silent_eco_issue139", "0x05")
@@ -1288,8 +1291,9 @@ async def test_atw_status_push_silent_on_with_stale_off_0x05_falls_back_issue225
     assert atw_features(status).silent_level is None
     assert atw_features(status).silent_super_selected is None
 
-    select = ILetComfortMuteSelect.__new__(ILetComfortMuteSelect)
+    select = ILetComfortSelect.__new__(ILetComfortSelect)
     select.coordinator = coord
+    select.entity_description = MUTE_SELECT_DESCRIPTION
     assert select.current_option == "Level 1"
 
     coord.push_supervisor.cancel_status_watchdog()

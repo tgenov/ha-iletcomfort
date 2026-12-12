@@ -35,7 +35,10 @@ from custom_components.iletcomfort.protocols.atw import (
     decode_atw_status,
 )
 from custom_components.iletcomfort.protocols.profile import ATW_SN8, ModelProfile
-from custom_components.iletcomfort.select import ILetComfortMuteSelect
+from custom_components.iletcomfort.select import (
+    MUTE_SELECT_DESCRIPTION,
+    ILetComfortSelect,
+)
 from tests.probe_helpers import bind_optional_probes
 from tests.snapshot_helpers import make_state
 
@@ -205,7 +208,7 @@ async def test_coordinator_probes_silent_and_eco_and_wires_entities_and_diagnost
     assert atw_features(data.status).silent_level == 2
     assert atw_features(data.status).eco_mode is True
 
-    mute = ILetComfortMuteSelect(coord)
+    mute = ILetComfortSelect(coord, MUTE_SELECT_DESCRIPTION)
     assert mute.current_option == "Level 2"
 
     # Switching to Silent OFF with bit 3 still set reports Off, not Level 2.
@@ -234,7 +237,7 @@ def test_select_falls_back_to_c3_basic_silent_flag_when_0x05_not_probed(
     body = bytearray(AIRWELL_0X01)
     body[3] = 0x92  # bit 1 silent active on 0x01
     coord.data = make_state(decode_atw_status(bytes(body)), ITSSensors(), sn8=coord.sn8)
-    assert ILetComfortMuteSelect(coord).current_option == "Level 1"
+    assert ILetComfortSelect(coord, MUTE_SELECT_DESCRIPTION).current_option == "Level 1"
     # Pre-probe climate attributes fall back to basic.eco_mode and omit silent_level.
     attrs = ILetComfortClimate(coord).extra_state_attributes
     assert attrs["eco_mode"] is False
@@ -253,7 +256,7 @@ def test_select_and_climate_keep_non_atw_behavior(hass: HomeAssistant) -> None:
     coord, _ = _atw_coordinator(hass)
     coord.appliance_meta = None
     coord.data = make_state(ITSStatus(mode=1), ITSSensors(ctrl_flag=1, mute_level=1, twin_temp=22.0), sn8=coord.sn8)
-    assert ILetComfortMuteSelect(coord).current_option == "Level 2"
+    assert ILetComfortSelect(coord, MUTE_SELECT_DESCRIPTION).current_option == "Level 2"
     attrs = ILetComfortClimate(coord).extra_state_attributes
     assert "eco_mode" not in attrs
     assert "silent_level" not in attrs
