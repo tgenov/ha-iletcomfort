@@ -2,8 +2,8 @@
 
 In HA-primary mode with MQTT push, the cumulative energy counters can come
 from a polled subtype or from the push energy frame. The dialect proposes a
-candidate after each poll (``ProtocolAdapter.counter_source_candidate`` and
-``counter_source_final``); this module holds the session policy that turns
+candidate after each poll (``ProtocolAdapter.counter_source_decision``);
+this module holds the session policy that turns
 those proposals into one latched source:
 
 - the sealed state (:class:`Undecided` or :class:`Latched`, one value instead
@@ -107,7 +107,7 @@ def resolve_counter_source(
       ``UNDECIDED_POLLS_BEFORE_PUSH`` undecided polls in a row while live
       push energy frames arrive, take "push" and latch it.
 
-    ``final`` is the dialect's ``counter_source_final`` for this poll; it is
+    ``final`` is the dialect's ``CounterSourceDecision.final`` for this poll; it is
     used only for a non-None candidate.
     """
     if isinstance(state, Latched):

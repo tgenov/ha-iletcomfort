@@ -9,7 +9,7 @@ from ..commands import (
     HeatPumpCommand,
 )
 from ..dollin_protocol import ApiError
-from .adapter import BaseProtocolAdapter
+from .base import BaseProtocolAdapter
 from .codecs import DEVICE_TYPE_C3, TEMP_OFFSET, build_c3_query
 from .its import MODE_OFF, TEMP_RANGES, ITSSensors, ITSStatus
 from .profile import ModelProfile
@@ -282,7 +282,7 @@ class AquapuraAdapter(BaseProtocolAdapter):
     def describe_variant(self, status: ITSStatus | None) -> str:
         return "aquapura"
 
-    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
+    def _climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         if sensors is None:
             return None
         if sensors.th_temp not in (None, 0.0):

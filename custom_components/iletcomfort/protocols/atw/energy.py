@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..its import ITSStatus
-from ..probes import CounterSource, ProbeOutcome
+from ..probes import CounterSource, CounterSourceDecision, ProbeOutcome
 from .c3_basic import C3BasicStatus
 from .decode import (
     _ENERGY_VOLTAGE_INDEX,
@@ -209,3 +209,13 @@ def atw_counter_source_final(probe_outcomes: Mapping[int, ProbeOutcome]) -> bool
     """
     unit = probe_outcomes.get(ATW_UNIT_PARAMS_SUBTYPE)
     return unit is not None and unit.supported is not None
+
+
+def atw_counter_source_decision(
+    probe_outcomes: Mapping[int, ProbeOutcome],
+) -> CounterSourceDecision:
+    """Return the atomic ATW counter-source decision for one poll (#314, #512)."""
+    return CounterSourceDecision(
+        source=atw_counter_source_candidate(probe_outcomes),
+        final=atw_counter_source_final(probe_outcomes),
+    )

@@ -791,3 +791,44 @@ def test_protocols_redact_does_not_import_dialect_modules() -> None:
         "(implement ProtocolAdapter.redact_frame instead):\n"
         + "\n".join(violations)
     )
+
+
+def test_dialects_do_not_import_sibling_dialects() -> None:
+    """Concrete dialects must not import non-standard sibling dialect packages (#512)."""
+    sibling_dialects = DIALECT_MODULES - {"standard"}
+    violations: list[str] = []
+    for dialect in sorted(DIALECT_MODULES):
+        pkg_dir = PROTOCOLS_DIR / dialect
+        files = sorted(pkg_dir.rglob("*.py")) if pkg_dir.is_dir() else [PROTOCOLS_DIR / f"{dialect}.py"]
+        forbidden = sibling_dialects - {dialect}
+        for path in files:
+            tree = _parse(path)
+            rel = path.relative_to(PROTOCOLS_DIR)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        parts = alias.name.split(".")
+                        if "protocols" in parts:
+                            idx = parts.index("protocols")
+                            if idx + 1 < len(parts) and parts[idx + 1] in forbidden:
+                                violations.append(f"protocols/{rel}:{node.lineno} -> {alias.name}")
+                elif isinstance(node, ast.ImportFrom):
+                    if node.level >= 1:
+                        if node.module:
+                            root = node.module.split(".")[0]
+                            if root in forbidden:
+                                violations.append(f"protocols/{rel}:{node.lineno} -> {node.module}")
+                        else:
+                            for alias in node.names:
+                                if alias.name in forbidden:
+                                    violations.append(f"protocols/{rel}:{node.lineno} -> .{alias.name}")
+                    elif node.module:
+                        parts = node.module.split(".")
+                        if "protocols" in parts:
+                            idx = parts.index("protocols")
+                            if idx + 1 < len(parts) and parts[idx + 1] in forbidden:
+                                violations.append(f"protocols/{rel}:{node.lineno} -> {node.module}")
+    assert not violations, (
+        "Concrete dialects must stay isolated from non-standard sibling dialects:\n"
+        + "\n".join(violations)
+    )

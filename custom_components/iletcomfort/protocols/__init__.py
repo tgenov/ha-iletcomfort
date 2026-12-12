@@ -17,7 +17,6 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any
 
-from .adapter import BaseProtocolAdapter
 from .aquapura import AquapuraAdapter
 from .atw import (
     AtwAdapter,
@@ -28,13 +27,24 @@ from .atw import (
 from .atw import (
     merge_atw_energy_notify as merge_atw_energy_notify,
 )
-from .base import DialectStateView, HeatPumpState, ProtocolAdapter
+from .base import (
+    BaseProtocolAdapter,
+    DialectStateView,
+    HeatPumpState,
+    ProtocolAdapter,
+)
 from .codecs import build_page_query, page_reply_matches
 from .its import ITSSensors, ITSStatus
 from .kjr86t3 import Kjr86t3Adapter
 from .kjrh120l import Kjrh120lAdapter
 from .kjrh120l2 import Kjrh120l2Adapter
-from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from .probes import (
+    CounterSource,
+    CounterSourceDecision,
+    OptionalProbe,
+    OverlayContext,
+    ProbeOutcome,
+)
 from .profile import ModelProfile, appliance_sn8, resolve_profile, sn8_from_serial
 from .read import ReadPlan
 from .redact import register_frame_redactors
@@ -258,6 +268,7 @@ __all__ = [
     "ProbeOutcome",
     "OverlayContext",
     "CounterSource",
+    "CounterSourceDecision",
     "ProtocolAdapter",
     "ReadPlan",
     "async_run_write_plan",

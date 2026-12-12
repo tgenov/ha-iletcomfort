@@ -97,7 +97,7 @@ def test_issue138_snapshot_hides_241c_tank_everywhere() -> None:
     assert state.sensors is not None
     assert state.sensors.th_temp is None
     assert state.dhw_tank_temp is None  # "DHW Tank Temperature" sensor
-    assert adapter.climate_current_temperature(state.sensors) is None
+    assert state.climate_current_temperature is None
     caps = project_entity_capabilities(ATW_SN8, state, ViewContext())
     assert caps.dhw_water_heater.exists is False
 
@@ -113,7 +113,7 @@ def test_no_dhw_unit_discards_non_placeholder_sensor_th_temp() -> None:
     sensors = adapter.decode_sensors(ITSSensors(th_temp=99.0, raw_body=b"\x02"), status)
 
     assert sensors.th_temp is None
-    assert adapter.climate_current_temperature(sensors) is None
+    assert adapter.project_state(status, sensors).climate_current_temperature is None
 
 
 def test_0x10_overlay_does_not_invent_tank_for_no_dhw_unit() -> None:

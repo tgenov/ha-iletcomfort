@@ -6,11 +6,15 @@ import dataclasses
 from collections.abc import Mapping
 
 from ...commands import HeatPumpCommand
-from ..adapter import BaseProtocolAdapter
-from ..base import DialectStateView
+from ..base import BaseProtocolAdapter, DialectStateView
 from ..codecs import DEVICE_TYPE_C3
 from ..its import ITSSensors, ITSStatus
-from ..probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
+from ..probes import (
+    CounterSourceDecision,
+    OptionalProbe,
+    OverlayContext,
+    ProbeOutcome,
+)
 from ..profile import ModelProfile
 from ..push_energy import PushEnergyRules
 from ..views import (
@@ -45,8 +49,7 @@ from .decode import (
 )
 from .energy import (
     ATW_PUSH_ENERGY,
-    atw_counter_source_candidate,
-    atw_counter_source_final,
+    atw_counter_source_decision,
 )
 from .overlays import (
     ATW_PROBE_CATALOGUE,
@@ -73,7 +76,6 @@ class AtwAdapter(BaseProtocolAdapter):
     )
     baseline_diagnostic_order: int = 20
     probe_catalogue: tuple[OptionalProbe, ...] = ATW_PROBE_CATALOGUE
-    dhw_default_target_range: tuple[float, float] | None = ATW_DHW_FALLBACK_RANGE
 
     def decode_status(self, status: ITSStatus) -> ITSStatus:
         return decode_atw_status(status.raw_body)
@@ -127,13 +129,10 @@ class AtwAdapter(BaseProtocolAdapter):
             context=context,
         )
 
-    def counter_source_candidate(
+    def counter_source_decision(
         self, probe_outcomes: Mapping[int, ProbeOutcome]
-    ) -> CounterSource | None:
-        return atw_counter_source_candidate(probe_outcomes)
-
-    def counter_source_final(self, probe_outcomes: Mapping[int, ProbeOutcome]) -> bool:
-        return atw_counter_source_final(probe_outcomes)
+    ) -> CounterSourceDecision | None:
+        return atw_counter_source_decision(probe_outcomes)
 
     def describe_variant(self, status: ITSStatus | None) -> str:
         body = bytes(status.raw_body) if status is not None and status.raw_body else b""
@@ -145,7 +144,7 @@ class AtwAdapter(BaseProtocolAdapter):
             return "atw_rotenso_25_byte"
         return f"atw_{len(body)}_byte"
 
-    def climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
+    def _climate_current_temperature(self, sensors: ITSSensors | None) -> float | None:
         if sensors is None:
             return None
         if sensors.raw_body[:1] == b"\x10" and sensors.twout_temp is not None:
@@ -185,7 +184,7 @@ class AtwAdapter(BaseProtocolAdapter):
     ) -> ClimateView:
         return atw_zone2_climate_view(status, ctx)
 
-    def dhw_target_temp(self, status: ITSStatus) -> float | None:
+    def _dhw_target_temp(self, status: ITSStatus) -> float | None:
         basic = atw_c3_basic(status)
         return float(basic.dhw_target) if isinstance(basic, C3BasicStatus) else None
 
@@ -223,7 +222,7 @@ class AtwAdapter(BaseProtocolAdapter):
                 float(basic.zone1_target) if basic.zone1_water_temp else basic.room_target
             )
         return DialectStateView(
-            climate_current_temperature=self.climate_current_temperature(sensors),
+            climate_current_temperature=self._climate_current_temperature(sensors),
             dhw_active=features.dhw_active,
             heating_active=atw_heating_active(features),
             reported_silent_level=features.silent_level,
@@ -244,7 +243,7 @@ class AtwAdapter(BaseProtocolAdapter):
             zone2_curve_enabled=basic.zone2_curve if basic is not None else None,
             dhw_power=basic.dhw_power if basic is not None else None,
             fast_dhw_enabled=basic.fast_dhw if basic is not None else None,
-            dhw_target_temp=self.dhw_target_temp(status),
+            dhw_target_temp=self._dhw_target_temp(status),
             dhw_target_range=atw_dhw_target_range(basic),
         )
 
@@ -302,7 +301,7 @@ class AtwAdapter(BaseProtocolAdapter):
             ibh_running=EntitySupport(
                 exists=True, possible=True, available=ctx.push_live
             ),
-            dhw_default_target_range=self.dhw_default_target_range,
+            dhw_default_target_range=ATW_DHW_FALLBACK_RANGE,
         )
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:

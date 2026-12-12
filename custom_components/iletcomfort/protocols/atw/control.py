@@ -23,7 +23,6 @@ from ...commands import (
 from ...dollin_protocol import ApiError
 from ..codecs import build_c3_query
 from ..its import ITSStatus
-from ..kjrh120l import zone1_run_mode_setpoint
 from ..standard import default_climate_temp_bounds
 from ..views import (
     ATW_CONTROL_DISABLED,
@@ -310,7 +309,6 @@ def plan_atw_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
         _require_control()
         return _c3_feature_plan(BODY_ECO, command.enabled)
     if isinstance(command, SetZoneRunModeCommand):
-        zone1_run_mode_setpoint(ctx, command.mode)
         raise ApiError(KJRH120L_ONLY_ZONE1)
 
     _require_control()

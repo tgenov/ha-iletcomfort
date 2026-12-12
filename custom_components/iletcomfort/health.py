@@ -240,11 +240,10 @@ class AcquisitionHealthStateMachine:
         """
         if self._counter_source.latched is not None:
             return ()
-        candidate = adapter.counter_source_candidate(probe_outcomes)
+        decision = adapter.counter_source_decision(probe_outcomes)
         return self._counter_source.decide(
-            candidate,
-            final=candidate is not None
-            and adapter.counter_source_final(probe_outcomes),
+            decision.source if decision is not None else None,
+            final=decision.final if decision is not None else False,
         )
 
     @property

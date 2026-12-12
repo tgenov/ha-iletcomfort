@@ -344,7 +344,7 @@ ROWS: dict[str, Row] = {
     ),
     "atw_refuses_kjrh_run_mode": Row(
         ATW_SN8, _atw_ctx(), SetZoneRunModeCommand(1, "cool"),
-        error=(WriteRefused, "Cannot switch to cool"),
+        error=(ApiError, "KJRH-120L"),
     ),
     "atw_zone1_power_on_in_auto_refused_after_read": Row(
         ATW_SN8, _atw_ctx(), SetZonePowerCommand(1, True), (Q01,),
@@ -710,9 +710,9 @@ ROWS: dict[str, Row] = {
     "standard_zone1_target_is_kjrh_only": Row(
         None, STANDARD_CTX, SetZoneTargetCommand(1, 50), error=(ApiError, "KJRH-120L"),
     ),
-    "standard_run_mode_without_status_refused": Row(
+    "standard_run_mode_is_kjrh_only": Row(
         None, WriteContext(), SetZoneRunModeCommand(1, "heat"),
-        error=(WriteRefused, "not reported its status"),
+        error=(ApiError, "KJRH-120L"),
     ),
     "standard_c3_only_intents_refused": Row(
         None, STANDARD_CTX, SetZoneCurveCommand(1, True), error=(WriteRefused, "not enabled"),

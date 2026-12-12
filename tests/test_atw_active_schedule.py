@@ -68,7 +68,7 @@ def test_issue120_template_sensors_are_unavailable() -> None:
     ):
         assert getattr(out, field) is None, field
     assert out.th_temp == 39.0  # Status-derived DHW tank temperature.
-    assert adapter.climate_current_temperature(out) is None
+    assert adapter.project_state(status, out).climate_current_temperature is None
 
 
 def test_issue120_frame_requests_0x10_and_0x0a_probes() -> None:
@@ -206,7 +206,7 @@ def test_issue419_idle_38_byte_mixed_temp_schedule_is_placeholder() -> None:
         assert getattr(out, field) is None, field
     assert out.th_temp == 46.0  # Status-derived DHW tank temperature.
     # Climate current_temperature must not fall back to the DHW tank temp.
-    assert adapter.climate_current_temperature(out) is None
+    assert adapter.project_state(status, out).climate_current_temperature is None
 
     probes = adapter.optional_probes(
         status,

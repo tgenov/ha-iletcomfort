@@ -421,8 +421,13 @@ def test_run_hours_sentinels_stay_unknown() -> None:
 
 
 def test_climate_current_temperature_falls_back_to_inlet() -> None:
-    assert ADAPTER.climate_current_temperature(ITSSensors(twin_temp=40.0)) == 40.0
-    assert ADAPTER.climate_current_temperature(None) is None
+    status = _state().status
+    assert (
+        ADAPTER.project_state(status, ITSSensors(twin_temp=40.0))
+        .climate_current_temperature
+        == 40.0
+    )
+    assert ADAPTER.project_state(status, None).climate_current_temperature is None
 
 
 def test_overlay_ignores_a_non_page_sensors_body() -> None:
@@ -453,7 +458,7 @@ def test_extended_telemetry_stays_gated_on_other_dialects() -> None:
 
 
 def test_flags() -> None:
-    assert ADAPTER.polls_extended_telemetry is True
+    assert ADAPTER.has_extended_telemetry({}) is True
     assert ADAPTER.periodic_status_push is False
     assert ADAPTER.accepts_status_push is False
     assert ADAPTER.push_energy is None
@@ -535,7 +540,7 @@ def test_no_optional_entities() -> None:
         assert getattr(caps, name) == UNSUPPORTED, name
     zone2 = ADAPTER.zone2_climate_view(_state().status, ViewContext())
     assert zone2.available is False
-    assert ADAPTER.dhw_target_temp(_state().status) is None
+    assert ADAPTER.project_state(_state().status, None).dhw_target_temp is None
 
 
 # -- writes ----------------------------------------------------------------------

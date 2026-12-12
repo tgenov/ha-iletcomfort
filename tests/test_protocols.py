@@ -241,8 +241,9 @@ def test_heat_pump_state_preprojects_climate_current_temperature() -> None:
     sensors = ITSSensors(th_temp=42.0, twout_temp=31.0, twin_temp=28.0)
     for adapter in _ADAPTERS.values():
         snap = build_snapshot(adapter, ITSStatus(), sensors, {})
-        assert snap.climate_current_temperature == adapter.climate_current_temperature(
-            snap.sensors
+        assert (
+            snap.climate_current_temperature
+            == adapter.project_state(snap.status, snap.sensors).climate_current_temperature
         )
 
 
@@ -272,22 +273,44 @@ def test_dialect_extended_telemetry_and_energy_frame_flags() -> None:
 def test_all_dialect_adapters_implement_common_seam() -> None:
     """Every dialect owns its temperature routing and variant rules (#110)."""
     std = get_adapter(None)
-    assert std.climate_current_temperature(ITSSensors(twin_temp=22.0, th_temp=45.0)) == 22.0
+    assert (
+        std.project_state(ITSStatus(), ITSSensors(twin_temp=22.0, th_temp=45.0))
+        .climate_current_temperature
+        == 22.0
+    )
 
     aqua = get_adapter(AQUAPURA_SN8)
-    assert aqua.climate_current_temperature(ITSSensors(th_temp=42.0, twout_temp=30.0)) == 42.0
-    assert aqua.climate_current_temperature(ITSSensors(th_temp=0.0, twout_temp=30.0)) == 30.0
+    assert (
+        aqua.project_state(ITSStatus(), ITSSensors(th_temp=42.0, twout_temp=30.0))
+        .climate_current_temperature
+        == 42.0
+    )
+    assert (
+        aqua.project_state(ITSStatus(), ITSSensors(th_temp=0.0, twout_temp=30.0))
+        .climate_current_temperature
+        == 30.0
+    )
 
     atw = get_adapter(ATW_SN8)
-    assert atw.climate_current_temperature(
-        ITSSensors(twout_temp=34.0, raw_body=NORDIS_UNIT_PARAMS_0X10)
-    ) == 34.0
-    assert atw.climate_current_temperature(
-        ITSSensors(th_temp=46.0, raw_body=ATW_PLACEHOLDER_SENSORS_BODY)
-    ) is None
+    assert (
+        atw.project_state(
+            ITSStatus(), ITSSensors(twout_temp=34.0, raw_body=NORDIS_UNIT_PARAMS_0X10)
+        ).climate_current_temperature
+        == 34.0
+    )
+    assert (
+        atw.project_state(
+            ITSStatus(), ITSSensors(th_temp=46.0, raw_body=ATW_PLACEHOLDER_SENSORS_BODY)
+        ).climate_current_temperature
+        is None
+    )
 
     kjrh = get_adapter(KJRH120L_SN8)
-    assert kjrh.climate_current_temperature(ITSSensors(twin_temp=19.0)) == 19.0
+    assert (
+        kjrh.project_state(ITSStatus(), ITSSensors(twin_temp=19.0))
+        .climate_current_temperature
+        == 19.0
+    )
 
 
 def test_every_registered_adapter_implements_the_full_protocol() -> None:
@@ -318,7 +341,7 @@ def test_dialect_selection_hooks_per_adapter() -> None:
             get_adapter(sn8).offers_c3_basic_control,
             get_adapter(sn8).latches_zone1_capability,
             get_adapter(sn8).accepts_status_push,
-            get_adapter(sn8).polls_extended_telemetry,
+            get_adapter(sn8).has_extended_telemetry({}),
         )
         for sn8 in (
             None, AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8, KJR86T3_SN8, KJRH120L2_SN8

@@ -883,9 +883,9 @@ def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
     assert reg_status.comp_run_minutes == 8699
     assert reg_status.comp_total_run_hours == 373
     assert regular_sensors is not None and regular_sensors.twout_temp == 48.0
-    assert adapter.climate_current_temperature(regular_sensors) == 48.0
-    assert adapter.climate_current_temperature(ITSSensors(twin_temp=43.0)) == 43.0
-    assert adapter.climate_current_temperature(None) is None
+    assert adapter.project_state(reg_status, regular_sensors).climate_current_temperature == 48.0
+    assert adapter.project_state(reg_status, ITSSensors(twin_temp=43.0)).climate_current_temperature == 43.0
+    assert adapter.project_state(reg_status, None).climate_current_temperature is None
 
     # None sensors still updates status without crashing.
     none_status, none_sensors = apply_kjrh120l_unit_params(
