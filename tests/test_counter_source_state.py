@@ -13,7 +13,7 @@ import logging
 
 import pytest
 
-from custom_components.iletcomfort.counter_source import (
+from custom_components.iletcomfort.telemetry_merge import (
     UNDECIDED_POLLS_BEFORE_PUSH,
     CounterSourceTracker,
     Latched,

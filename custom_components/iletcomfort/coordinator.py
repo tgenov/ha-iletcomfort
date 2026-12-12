@@ -56,7 +56,6 @@ from .const import (
     OPERATION_MODE_PHONE_APP,
     REGION_URLS,
 )
-from .counter_source import counter_source_record, stored_counter_source
 from .energy_latest import EnergyLatestPoller
 from .health import (
     OFFLINE_REPAIR_THRESHOLD as OFFLINE_REPAIR_THRESHOLD,
@@ -110,6 +109,7 @@ from .session import (
     is_login_auth_error_code,
     is_token_rejected_code,
 )
+from .telemetry_merge import counter_source_record, stored_counter_source
 
 if TYPE_CHECKING:
     from .energy_sync import EnergyHistorySync
