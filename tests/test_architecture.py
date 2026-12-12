@@ -19,7 +19,6 @@ PROTOCOLS_DIR = PACKAGE_ROOT / "protocols"
 PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "commands.py",
     PACKAGE_ROOT / "const.py",
-    PACKAGE_ROOT / "counter_source.py",
     PACKAGE_ROOT / "dollin_protocol.py",
     PACKAGE_ROOT / "energy_history.py",
     PACKAGE_ROOT / "energy_policy.py",
@@ -28,6 +27,7 @@ PURE_CORE_FILES: tuple[Path, ...] = (
     PACKAGE_ROOT / "mqtt_credentials.py",
     PACKAGE_ROOT / "probe_runner.py",
     PACKAGE_ROOT / "session.py",
+    PACKAGE_ROOT / "telemetry_merge.py",
     *sorted(PROTOCOLS_DIR.rglob("*.py")),
 )
 
@@ -92,15 +92,15 @@ def test_protocols_do_not_import_runtime_adapters() -> None:
         "diagnostics",
         "config_flow",
         "entity",
-        # The counter-source policy is session policy outside protocols/ (#358).
-        "counter_source",
+        # The counter-source & merge policy is session policy outside protocols/ (#358, #513).
+        "telemetry_merge",
         "push_supervisor",
     }
     forbidden_symbols = {
         "DollinCloudClient",
         "ILetComfortClient",
         "ILetComfortCoordinator",
-        "counter_source",
+        "CombinedTelemetryMerger",
         "CounterSourceTracker",
     }
     violations: list[str] = []

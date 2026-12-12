@@ -35,7 +35,6 @@ from custom_components.iletcomfort.const import (
     REGION_US,
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
-from custom_components.iletcomfort.counter_source import UNDECIDED_POLLS_BEFORE_PUSH
 from custom_components.iletcomfort.health import AcquisitionHealthStateMachine
 from custom_components.iletcomfort.protocols import (
     HeatPumpState,
@@ -46,6 +45,7 @@ from custom_components.iletcomfort.protocols.atw import (
     atw_features,
     mask_atw_unit_params_serial,
 )
+from custom_components.iletcomfort.telemetry_merge import UNDECIDED_POLLS_BEFORE_PUSH
 from tests.probe_helpers import bind_optional_probes
 from tests.push_helpers import push_energy, push_status
 from tests.snapshot_helpers import make_state
@@ -1406,7 +1406,7 @@ def _restart_sessions(
     "push": a rejected 0x10, or ``UNDECIDED_POLLS_BEFORE_PUSH`` polls without
     a confirmed 0x10, the last of them after a live 0x04 frame.
     """
-    from custom_components.iletcomfort.counter_source import Latched
+    from custom_components.iletcomfort.telemetry_merge import Latched
 
     rng = random.Random(seed)
     supports_0x10 = rng.random() < 0.5
@@ -1644,7 +1644,7 @@ def test_a_realistic_broker_never_lowers_a_counter_across_restarts() -> None:
 
 def test_the_restart_sessions_exercise_every_stored_record() -> None:
     """The property test above restores each kind of stored record."""
-    from custom_components.iletcomfort.counter_source import Latched
+    from custom_components.iletcomfort.telemetry_merge import Latched
 
     kinds: set[tuple[str, bool]] = set()
     original = AcquisitionHealthStateMachine.on_counter_source_restored

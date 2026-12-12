@@ -35,8 +35,8 @@ from custom_components.iletcomfort.const import (
     REGION_US,
 )
 from custom_components.iletcomfort.coordinator import ILetComfortCoordinator
-from custom_components.iletcomfort.counter_source import Latched
 from custom_components.iletcomfort.protocols import HeatPumpState, get_adapter
+from custom_components.iletcomfort.telemetry_merge import Latched
 from tests.probe_helpers import bind_optional_probes
 from tests.push_helpers import push_energy, push_link, start_fake_push
 
