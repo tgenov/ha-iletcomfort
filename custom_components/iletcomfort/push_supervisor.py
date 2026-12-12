@@ -27,7 +27,6 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
 from typing import Any, Protocol
@@ -60,22 +59,6 @@ class ApplyTransition(Protocol):
     def __call__(
         self, transition: AcquisitionTransition, *, publish: bool = True
     ) -> None: ...
-
-
-@dataclass(frozen=True)
-class PushSupervisorConfig:
-    """Configuration for :class:`PrimaryPushSupervisor`."""
-
-    primary_push_requested: bool
-    region: str
-
-
-@dataclass(frozen=True)
-class PushSupervisorCallbacks:
-    """Owner callbacks invoked by :class:`PrimaryPushSupervisor`."""
-
-    apply_transition: ApplyTransition
-    get_certificate: Callable[[], Awaitable[AppCert]]
 
 
 class PushSupervisorHost(Protocol):
@@ -123,17 +106,17 @@ class PrimaryPushSupervisor:
         hass: HomeAssistant,
         entry: ConfigEntry,
         health_machine: AcquisitionHealthStateMachine,
-        config: PushSupervisorConfig,
-        callbacks: PushSupervisorCallbacks,
+        region: str,
+        apply_transition: ApplyTransition,
+        get_certificate: Callable[[], Awaitable[AppCert]],
     ) -> None:
         self._host = host
         self._hass = hass
         self._entry = entry
         self._machine = health_machine
-        self._primary_push_requested = config.primary_push_requested
-        self._region = config.region
-        self._apply_transition = callbacks.apply_transition
-        self._get_certificate = callbacks.get_certificate
+        self._region = region
+        self._apply_transition = apply_transition
+        self._get_certificate = get_certificate
         self._client: ILetComfortPushClient | None = None
         # After a failed start in HA-primary mode, polling continues and push
         # is tried again at most once an hour (on the next poll after that),
@@ -161,6 +144,18 @@ class PrimaryPushSupervisor:
         self._link_token: object | None = None
 
     # -- state ---------------------------------------------------------------
+
+    @property
+    def _primary_push_requested(self) -> bool:
+        """True when HA-primary MQTT push is requested (owned by health_machine)."""
+        return self._machine.primary_push_requested
+
+    def _apply(
+        self, transition: AcquisitionTransition, *, publish: bool = True
+    ) -> None:
+        """Apply watchdog timer side effects locally, then forward one-way to host (#514)."""
+        self.apply_watchdog_action(transition.watchdog_action)
+        self._apply_transition(transition, publish=publish)
 
     @property
     def _phone_app(self) -> bool:
@@ -276,7 +271,7 @@ class PrimaryPushSupervisor:
             cached_state=self._host.data,
             received_at=dt_util.utcnow(),
         )
-        self._apply_transition(transition)
+        self._apply(transition)
 
     def handle_energy(
         self, energy_body: bytes, retain: bool = False, token: object | None = None
@@ -298,7 +293,7 @@ class PrimaryPushSupervisor:
             retained=retain,
             observed_at=now_utc,
         )
-        self._apply_transition(transition)
+        self._apply(transition)
 
     def on_link(self, connected: bool, token: object | None = None) -> None:
         """Expose transport and device-status freshness without account polling.
@@ -318,7 +313,7 @@ class PrimaryPushSupervisor:
             last_update_success=host.last_update_success,
             now=time.monotonic(),
         )
-        self._apply_transition(transition)
+        self._apply(transition)
         if not self._phone_app:
             # Only the push-only entities follow the link in HA-primary mode,
             # after a grace period (#315): let them re-check their availability.
@@ -373,11 +368,11 @@ class PrimaryPushSupervisor:
             # ``wanted``: that is also False during the hourly retry after a
             # failed start, which is the outage this must catch.
             self._cancel_outage_timer()
-            self._apply_transition(machine.on_link_outage_cleared())
+            self._apply(machine.on_link_outage_cleared())
             return
         if self._link_up:
             self._cancel_outage_timer()
-            self._apply_transition(
+            self._apply(
                 machine.on_link_restored(sn8=self._host.sn8, cached_state=self._host.data)
             )
             return
@@ -405,7 +400,7 @@ class PrimaryPushSupervisor:
         self._outage_timer = None
         if self._link_up or self._closed:
             return
-        self._apply_transition(self._machine.on_link_outage_exceeded())
+        self._apply(self._machine.on_link_outage_exceeded())
         self._host.async_update_listeners()
 
     # -- status freshness watchdog (phone-app mode) --------------------------
@@ -451,7 +446,7 @@ class PrimaryPushSupervisor:
             now=time.monotonic(),
             push_enabled=self.requested,
         )
-        self._apply_transition(transition)
+        self._apply(transition)
 
     @callback
     def on_poll_finished(self) -> None:
@@ -645,7 +640,7 @@ class PrimaryPushSupervisor:
                 self._record_primary_failure(err)
             self._client = None
             self._link_token = None
-            self._apply_transition(
+            self._apply(
                 self._machine.on_push_start_failed(sn8=self._host.sn8)
             )
             self.track_link()
@@ -690,7 +685,7 @@ class PrimaryPushSupervisor:
 
     async def async_stop_client(self) -> None:
         """Stop the MQTT push listener, if running."""
-        self._apply_transition(self._machine.on_push_stopped(), publish=False)
+        self._apply(self._machine.on_push_stopped(), publish=False)
         if self._client is None:
             return
         self._link_token = None
@@ -707,7 +702,5 @@ __all__ = [
     "PUSH_START_REPAIR_ID",
     "ApplyTransition",
     "PrimaryPushSupervisor",
-    "PushSupervisorCallbacks",
-    "PushSupervisorConfig",
     "PushSupervisorHost",
 ]
