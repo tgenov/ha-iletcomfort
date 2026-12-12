@@ -97,27 +97,22 @@ class MaterializedCredentials:
         self.tmpdir.cleanup()
 
 
-async def _default_materialize(cert: AppCert) -> MaterializedCredentials:
-    return MaterializedCredentials(cert)
-
-
-async def _default_cleanup(creds: MaterializedCredentials) -> None:
-    creds.cleanup()
-
-
 class MqttCredentialRotator[TTransport]:
-    """Owns MQTT certificate minting, renewal scheduling, retry, and rollback."""
+    """Owns MQTT certificate minting, renewal scheduling, retry, and rollback (#515).
+
+    The injected ``connect(cert)`` owns materializing and cleaning up temporary
+    credential files on failure, and ``retire(transport)`` owns disconnecting
+    and wiping them on shutdown or rotation.
+    """
 
     def __init__(
         self,
         *,
         get_certificate: CertificateProvider,
-        connect: Callable[[AppCert, MaterializedCredentials], Awaitable[TTransport]],
+        connect: Callable[[AppCert], Awaitable[TTransport]],
         retire: Callable[[TTransport], Awaitable[None]],
         schedule_later: ScheduleLater,
         trigger_renewal: Callable[[], Any],
-        materialize: Callable[[AppCert], Awaitable[MaterializedCredentials]] | None = None,
-        cleanup_credentials: Callable[[MaterializedCredentials], Awaitable[None]] | None = None,
         expiry_fn: Callable[[str], datetime] = certificate_expiry,
         now_fn: Callable[[], datetime] | None = None,
         on_renewal_failed: Callable[[], None] | None = None,
@@ -127,12 +122,9 @@ class MqttCredentialRotator[TTransport]:
         self._retire = retire
         self._schedule_later = schedule_later
         self._trigger_renewal = trigger_renewal
-        self._materialize = materialize or _default_materialize
-        self._cleanup_credentials = cleanup_credentials or _default_cleanup
         self._expiry_fn = expiry_fn
         self._now_fn = now_fn or (lambda: datetime.now(UTC))
         self._active_transport: TTransport | None = None
-        self._active_credentials: MaterializedCredentials | None = None
         self._renewal_handle: TimerHandle | None = None
         # Expiry of the live certificate, for diagnostics only (#316).
         self._certificate_expires_at: datetime | None = None
@@ -150,10 +142,6 @@ class MqttCredentialRotator[TTransport]:
     @property
     def active_transport(self) -> TTransport | None:
         return self._active_transport
-
-    @property
-    def active_credentials(self) -> MaterializedCredentials | None:
-        return self._active_credentials
 
     @property
     def renewal_handle(self) -> TimerHandle | None:
@@ -193,66 +181,30 @@ class MqttCredentialRotator[TTransport]:
         self._stopped = False
         cert = await self._get_certificate()
         if self._stopped:
-            raise asyncio.CancelledError("MQTT push stopped before credential materialization")
-        creds = await self._await_late_safe(
-            self._materialize(cert), self._wipe_late_credentials
+            raise asyncio.CancelledError("MQTT push stopped before broker connect")
+        transport = await self._await_late_safe(
+            self._connect(cert), self._retire_late_transport
         )
         if self._stopped:
-            await self._cleanup_credentials(creds)
-            raise asyncio.CancelledError("MQTT push stopped before broker connect")
-        try:
-            transport = await self._await_connect(cert, creds)
-        except Exception:
-            await self._cleanup_credentials(creds)
-            raise
-        if self._stopped:
-            try:
-                await self._retire(transport)
-            finally:
-                await self._cleanup_credentials(creds)
+            await self._retire(transport)
             raise asyncio.CancelledError("MQTT push stopped during broker connect")
         self._active_transport = transport
-        self._active_credentials = creds
         self._record_expiry(cert.certificate_pem)
         self.schedule_renewal(cert.certificate_pem)
         return transport
-
-    async def _await_connect(
-        self, cert: AppCert, creds: MaterializedCredentials
-    ) -> TTransport:
-        """Connect; a cancelled start still retires a transport that arrives later.
-
-        A failed connect is left to the caller, which wipes the key files. After
-        a cancellation, the late cleanup owns ``creds``.
-        """
-
-        async def retire_late(transport: TTransport) -> None:
-            await self._retire_late_transport(transport, creds)
-
-        async def wipe_late(_error: BaseException | None) -> None:
-            await self._wipe_late_credentials(creds)
-
-        return await self._await_late_safe(
-            self._connect(cert, creds), retire_late, on_late_failure=wipe_late
-        )
 
     async def _await_late_safe(
         self,
         work: Awaitable[_T],
         on_late_result: Callable[[_T], Awaitable[None]],
-        *,
-        on_late_failure: Callable[[BaseException | None], Awaitable[None]] | None = None,
     ) -> _T:
-        """Await executor-backed ``work``; clean up its result if we are cancelled.
+        """Await executor-backed ``work``; retire its result if we are cancelled.
 
         The executor job continues when the awaiting task is cancelled (#313),
-        so the work runs as its own task that a cancellation does not stop. On cancellation a done
-        callback is added and the cancellation is re-raised at once: when the
-        work finishes later, ``on_late_result`` cleans up its result (retire a
-        transport, wipe key files), or ``on_late_failure`` runs when it failed.
-        A second cancellation therefore cannot skip the cleanup, cleanup errors
-        never replace the cancellation, and unload does not wait for the
-        executor.
+        so the work runs as its own task that a cancellation does not stop. On
+        cancellation a done callback is added and the cancellation is re-raised
+        at once: when the work finishes later, ``on_late_result`` retires the
+        transport (and its owned credential files).
         """
         task = asyncio.ensure_future(work)
         try:
@@ -263,9 +215,7 @@ class MqttCredentialRotator[TTransport]:
             await asyncio.wait({task})
         except asyncio.CancelledError:
             task.add_done_callback(
-                lambda done: self._schedule_late_cleanup(
-                    done, on_late_result, on_late_failure
-                )
+                lambda done: self._schedule_late_cleanup(done, on_late_result)
             )
             raise
         return task.result()
@@ -274,41 +224,22 @@ class MqttCredentialRotator[TTransport]:
         self,
         done: asyncio.Future[_T],
         on_late_result: Callable[[_T], Awaitable[None]],
-        on_late_failure: Callable[[BaseException | None], Awaitable[None]] | None,
     ) -> None:
         if done.cancelled():
-            error: BaseException | None = None
-            failed = True
-        else:
-            error = done.exception()
-            failed = error is not None
-        if failed:
-            if error is not None:
-                _LOGGER.debug("MQTT start work failed after cancellation: %r", error)
-            if on_late_failure is None:
-                return
-            cleanup = on_late_failure(error)
-        else:
-            cleanup = on_late_result(done.result())
-        task = asyncio.ensure_future(cleanup)
+            return
+        error = done.exception()
+        if error is not None:
+            _LOGGER.debug("MQTT start work failed after cancellation: %r", error)
+            return
+        task = asyncio.ensure_future(on_late_result(done.result()))
         self._late_cleanups.add(task)
         task.add_done_callback(self._late_cleanups.discard)
 
-    async def _retire_late_transport(
-        self, transport: TTransport, creds: MaterializedCredentials
-    ) -> None:
+    async def _retire_late_transport(self, transport: TTransport) -> None:
         try:
             await self._retire(transport)
         except Exception as err:
             _LOGGER.debug("Could not retire a late MQTT transport: %r", err)
-        finally:
-            await self._wipe_late_credentials(creds)
-
-    async def _wipe_late_credentials(self, creds: MaterializedCredentials) -> None:
-        try:
-            await self._cleanup_credentials(creds)
-        except Exception as err:
-            _LOGGER.debug("Could not wipe late MQTT key files: %r", err)
 
     def schedule_renewal(
         self,
@@ -366,17 +297,11 @@ class MqttCredentialRotator[TTransport]:
                 return False
 
             old_transport = self._active_transport
-            old_creds = self._active_credentials
-            new_creds: MaterializedCredentials | None = None
             try:
-                new_creds = await self._materialize(cert)
-                if self._stopped:
-                    await self._cleanup_credentials(new_creds)
-                    return False
-                new_transport = await self._connect(cert, new_creds)
+                new_transport = await self._await_late_safe(
+                    self._connect(cert), self._retire_late_transport
+                )
             except Exception as err:
-                if new_creds is not None:
-                    await self._cleanup_credentials(new_creds)
                 _LOGGER.warning(
                     "MQTT certificate replacement connection failed; retrying later: %s",
                     err,
@@ -386,14 +311,10 @@ class MqttCredentialRotator[TTransport]:
                 return False
 
             if self._stopped:
-                try:
-                    await self._retire(new_transport)
-                finally:
-                    await self._cleanup_credentials(new_creds)
+                await self._retire(new_transport)
                 return False
 
             self._active_transport = new_transport
-            self._active_credentials = new_creds
             self._record_expiry(cert.certificate_pem)
             self._last_renewal_error = None
             self._last_renewal_failed_at = None
@@ -406,28 +327,20 @@ class MqttCredentialRotator[TTransport]:
             except Exception as err:
                 _LOGGER.warning("Failed to retire previous MQTT transport: %s", err)
             finally:
-                if old_creds is not None:
-                    await self._cleanup_credentials(old_creds)
                 self.schedule_renewal(cert.certificate_pem)
             return True
 
     async def async_stop(self) -> None:
-        """Cancel scheduled rotation, retire active transport, and wipe key files."""
+        """Cancel scheduled rotation and retire active transport (wiping key files)."""
         self._stopped = True
         if self._renewal_handle is not None:
             self._renewal_handle.cancel()
             self._renewal_handle = None
         transport = self._active_transport
         self._active_transport = None
-        creds = self._active_credentials
-        self._active_credentials = None
         self._certificate_expires_at = None
-        try:
-            if transport is not None:
-                await self._retire(transport)
-        finally:
-            if creds is not None:
-                await self._cleanup_credentials(creds)
+        if transport is not None:
+            await self._retire(transport)
 
 
 __all__ = [

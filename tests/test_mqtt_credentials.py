@@ -16,7 +16,6 @@ from custom_components.iletcomfort.mqtt_credentials import (
     CERT_RENEW_RETRY,
     MaterializedCredentials,
     MqttCredentialRotator,
-    _default_materialize,
     renewal_delay_seconds,
 )
 
@@ -104,16 +103,20 @@ async def test_rotator_retains_live_transport_on_mint_and_connect_failure() -> N
     retired: list[str] = []
     failed_dirs: list[str] = []
 
-    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+    async def connect(cert: AppCert) -> tuple[str, MaterializedCredentials]:
+        creds = MaterializedCredentials(cert)
         if cert.certificate_pem == "CERT-v2":
             failed_dirs.append(creds.tmpdir.name)
+            creds.cleanup()
             raise ConnectionError("broker unreachable")
         name = f"transport-{cert.certificate_pem}"
         transports.append(name)
-        return name
+        return name, creds
 
-    async def retire(transport: str) -> None:
-        retired.append(transport)
+    async def retire(transport: tuple[str, MaterializedCredentials]) -> None:
+        name, creds = transport
+        retired.append(name)
+        creds.cleanup()
 
     rotator = MqttCredentialRotator(
         get_certificate=get_cert,
@@ -126,21 +129,21 @@ async def test_rotator_retains_live_transport_on_mint_and_connect_failure() -> N
     )
 
     t1 = await rotator.async_start()
-    assert t1 == "transport-CERT-v1"
-    orig_creds_dir = rotator.active_credentials.tmpdir.name  # type: ignore[union-attr]
+    assert t1[0] == "transport-CERT-v1"
+    orig_creds_dir = t1[1].tmpdir.name
     assert len(scheduler.calls) == 1
     assert scheduler.calls[0][0] == pytest.approx(timedelta(days=83).total_seconds())
 
     # 1) Mint failure: old transport and key files stay intact, retries hourly.
     assert await rotator.async_renew() is False
-    assert rotator.active_transport == "transport-CERT-v1"
+    assert rotator.active_transport is not None and rotator.active_transport[0] == "transport-CERT-v1"
     assert os.path.exists(orig_creds_dir)
     assert retired == []
     assert scheduler.calls[-1][0] == CERT_RENEW_RETRY.total_seconds()
 
     # 2) Replacement connect failure: old transport stays live, failed temp dir wiped, retries hourly.
     assert await rotator.async_renew() is False
-    assert rotator.active_transport == "transport-CERT-v1"
+    assert rotator.active_transport is not None and rotator.active_transport[0] == "transport-CERT-v1"
     assert os.path.exists(orig_creds_dir)
     assert len(failed_dirs) == 1
     assert not os.path.exists(failed_dirs[0])
@@ -149,10 +152,10 @@ async def test_rotator_retains_live_transport_on_mint_and_connect_failure() -> N
 
     # 3) Successful rotation: new transport active, old retired & old temp dir wiped.
     assert await rotator.async_renew() is True
-    assert rotator.active_transport == "transport-CERT-v3"
+    assert rotator.active_transport is not None and rotator.active_transport[0] == "transport-CERT-v3"
     assert retired == ["transport-CERT-v1"]
     assert not os.path.exists(orig_creds_dir)
-    v3_dir = rotator.active_credentials.tmpdir.name  # type: ignore[union-attr]
+    v3_dir = rotator.active_transport[1].tmpdir.name
     assert os.path.exists(v3_dir)
 
     # 4) Stop: retires active transport, cancels timer, wipes remaining temp dir.
@@ -175,15 +178,18 @@ async def test_rotator_stop_during_in_flight_connect_cleans_up_without_leak() ->
     async def get_cert() -> AppCert:
         return next(certs)
 
-    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+    async def connect(cert: AppCert) -> tuple[str, MaterializedCredentials]:
+        creds = MaterializedCredentials(cert)
         if cert.certificate_pem == "CERT-v2":
             v2_dirs.append(creds.tmpdir.name)
             connect_started.set()
             await allow_connect_finish.wait()
-        return f"transport-{cert.certificate_pem}"
+        return f"transport-{cert.certificate_pem}", creds
 
-    async def retire(transport: str) -> None:
-        retired.append(transport)
+    async def retire(transport: tuple[str, MaterializedCredentials]) -> None:
+        name, creds = transport
+        retired.append(name)
+        creds.cleanup()
 
     rotator = MqttCredentialRotator(
         get_certificate=get_cert,
@@ -195,8 +201,8 @@ async def test_rotator_stop_during_in_flight_connect_cleans_up_without_leak() ->
         now_fn=lambda: now,
     )
 
-    await rotator.async_start()
-    v1_dir = rotator.active_credentials.tmpdir.name  # type: ignore[union-attr]
+    t1 = await rotator.async_start()
+    v1_dir = t1[1].tmpdir.name
 
     renew_task = asyncio.create_task(rotator.async_renew())
     await connect_started.wait()
@@ -207,7 +213,6 @@ async def test_rotator_stop_during_in_flight_connect_cleans_up_without_leak() ->
     assert await renew_task is False
 
     assert rotator.active_transport is None
-    assert rotator.active_credentials is None
     assert set(retired) == {"transport-CERT-v1", "transport-CERT-v2"}
     assert not os.path.exists(v1_dir)
     assert len(v2_dirs) == 1
@@ -227,7 +232,7 @@ async def test_rotator_single_flight_skips_overlapping_renew() -> None:
             await gate.wait()
         return _cert(f"v{mint_count}")
 
-    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+    async def connect(cert: AppCert) -> str:
         return f"transport-{cert.certificate_pem}"
 
     async def retire(transport: str) -> None:
@@ -262,12 +267,14 @@ async def test_rotator_cleans_up_creds_even_if_retire_or_start_connect_fails() -
     async def get_cert() -> AppCert:
         return _cert("v1")
 
-    async def failing_connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+    async def failing_connect(cert: AppCert) -> tuple[str, MaterializedCredentials]:
+        creds = MaterializedCredentials(cert)
         seen_dirs.append(creds.tmpdir.name)
+        creds.cleanup()
         raise ConnectionError("boom")
 
-    async def ok_retire(transport: str) -> None:
-        return None
+    async def ok_retire(transport: tuple[str, MaterializedCredentials]) -> None:
+        transport[1].cleanup()
 
     rotator_fail_start = MqttCredentialRotator(
         get_certificate=get_cert,
@@ -283,17 +290,20 @@ async def test_rotator_cleans_up_creds_even_if_retire_or_start_connect_fails() -
     assert len(seen_dirs) == 1
     assert not os.path.exists(seen_dirs[0])
 
-    # Now test _retire() raising during rotation still wipes old creds and schedules next renewal.
+    # Now test _retire() raising during rotation still schedules next renewal.
     certs = iter([_cert("a"), _cert("b")])
 
     async def next_cert() -> AppCert:
         return next(certs)
 
-    async def ok_connect(cert: AppCert, creds: MaterializedCredentials) -> str:
-        return f"t-{cert.certificate_pem}"
+    async def ok_connect(cert: AppCert) -> tuple[str, MaterializedCredentials]:
+        return f"t-{cert.certificate_pem}", MaterializedCredentials(cert)
 
-    async def failing_retire(transport: str) -> None:
-        raise RuntimeError("teardown error")
+    async def failing_retire(transport: tuple[str, MaterializedCredentials]) -> None:
+        try:
+            raise RuntimeError("teardown error")
+        finally:
+            transport[1].cleanup()
 
     rotator = MqttCredentialRotator(
         get_certificate=next_cert,
@@ -304,13 +314,14 @@ async def test_rotator_cleans_up_creds_even_if_retire_or_start_connect_fails() -
         expiry_fn=lambda _: now + timedelta(days=90),
         now_fn=lambda: now,
     )
-    await rotator.async_start()
-    dir_a = rotator.active_credentials.tmpdir.name  # type: ignore[union-attr]
+    t_a = await rotator.async_start()
+    dir_a = t_a[1].tmpdir.name
     assert await rotator.async_renew() is True
     assert not os.path.exists(dir_a)
     assert rotator.renewal_handle is not None
 
-    dir_b = rotator.active_credentials.tmpdir.name  # type: ignore[union-attr]
+    assert rotator.active_transport is not None
+    dir_b = rotator.active_transport[1].tmpdir.name
     with pytest.raises(RuntimeError):
         await rotator.async_stop()
     assert not os.path.exists(dir_b)
@@ -349,16 +360,12 @@ def _late_rotator(
     *,
     connect,
     retire,
-    materialize=None,
 ) -> MqttCredentialRotator:
     now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
 
     async def get_cert() -> AppCert:
         return _cert("v1")
 
-    kwargs = {}
-    if materialize is not None:
-        kwargs["materialize"] = materialize
     return MqttCredentialRotator(
         get_certificate=get_cert,
         connect=connect,
@@ -367,7 +374,6 @@ def _late_rotator(
         trigger_renewal=lambda: None,
         expiry_fn=lambda _: now + timedelta(days=90),
         now_fn=lambda: now,
-        **kwargs,
     )
 
 
@@ -379,14 +385,17 @@ async def test_rotator_start_cancelled_twice_during_connect_retires_late_transpo
     retired: list[str] = []
     dirs: list[str] = []
 
-    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+    async def connect(cert: AppCert) -> tuple[str, MaterializedCredentials]:
+        creds = MaterializedCredentials(cert)
         dirs.append(creds.tmpdir.name)
         connect_started.set()
         await allow_connect_finish.wait()
-        return f"transport-{cert.certificate_pem}"
+        return f"transport-{cert.certificate_pem}", creds
 
-    async def retire(transport: str) -> None:
-        retired.append(transport)
+    async def retire(transport: tuple[str, MaterializedCredentials]) -> None:
+        name, creds = transport
+        retired.append(name)
+        creds.cleanup()
 
     rotator = _late_rotator(connect=connect, retire=retire)
     start = asyncio.create_task(rotator.async_start())
@@ -413,14 +422,18 @@ async def test_rotator_cancelled_start_keeps_cancellation_when_retire_fails() ->
     allow_connect_finish = asyncio.Event()
     dirs: list[str] = []
 
-    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+    async def connect(cert: AppCert) -> tuple[str, MaterializedCredentials]:
+        creds = MaterializedCredentials(cert)
         dirs.append(creds.tmpdir.name)
         connect_started.set()
         await allow_connect_finish.wait()
-        return "transport"
+        return "transport", creds
 
-    async def retire(transport: str) -> None:
-        raise RuntimeError("retire failed")
+    async def retire(transport: tuple[str, MaterializedCredentials]) -> None:
+        try:
+            raise RuntimeError("retire failed")
+        finally:
+            transport[1].cleanup()
 
     rotator = _late_rotator(connect=connect, retire=retire)
     start = asyncio.create_task(rotator.async_start())
@@ -441,14 +454,17 @@ async def test_rotator_cancelled_start_wipes_keys_when_late_connect_fails() -> N
     dirs: list[str] = []
     retired: list[str] = []
 
-    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
+    async def connect(cert: AppCert) -> tuple[str, MaterializedCredentials]:
+        creds = MaterializedCredentials(cert)
         dirs.append(creds.tmpdir.name)
         connect_started.set()
         await allow_connect_finish.wait()
+        creds.cleanup()
         raise OSError("broker refused")
 
-    async def retire(transport: str) -> None:
-        retired.append(transport)
+    async def retire(transport: tuple[str, MaterializedCredentials]) -> None:
+        retired.append(transport[0])
+        transport[1].cleanup()
 
     rotator = _late_rotator(connect=connect, retire=retire)
     start = asyncio.create_task(rotator.async_start())
@@ -460,38 +476,4 @@ async def test_rotator_cancelled_start_wipes_keys_when_late_connect_fails() -> N
     await _drain(lambda: not os.path.exists(dirs[0]))
     assert not os.path.exists(dirs[0])
     assert retired == []
-    await _no_loop_errors(loop_errors)
-
-
-async def test_rotator_start_cancelled_during_materialize_wipes_key_files() -> None:
-    loop_errors = _capture_loop_errors()
-    materialize_started = asyncio.Event()
-    allow_materialize_finish = asyncio.Event()
-    made: list[MaterializedCredentials] = []
-    connected: list[str] = []
-
-    async def materialize(cert: AppCert) -> MaterializedCredentials:
-        materialize_started.set()
-        await allow_materialize_finish.wait()
-        creds = await _default_materialize(cert)
-        made.append(creds)
-        return creds
-
-    async def connect(cert: AppCert, creds: MaterializedCredentials) -> str:
-        connected.append("x")
-        return "transport"
-
-    async def retire(transport: str) -> None:
-        return None
-
-    rotator = _late_rotator(connect=connect, retire=retire, materialize=materialize)
-    start = asyncio.create_task(rotator.async_start())
-    await materialize_started.wait()
-    start.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await start
-    allow_materialize_finish.set()
-    await _drain(lambda: bool(made) and not os.path.exists(made[0].tmpdir.name))
-    assert made and not os.path.exists(made[0].tmpdir.name)
-    assert connected == []
     await _no_loop_errors(loop_errors)

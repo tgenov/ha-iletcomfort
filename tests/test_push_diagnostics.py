@@ -256,15 +256,12 @@ async def test_diagnostics_push_block_without_push(hass: HomeAssistant) -> None:
 async def test_rotator_reports_certificate_expiry_and_clears_it_on_stop() -> None:
     expires = datetime(2027, 1, 1, tzinfo=UTC)
     cert = AppCert(private_key="k", certificate_pem="pem", endpoint="e", port=8883)
-    creds = MagicMock()
     rotator: MqttCredentialRotator[object] = MqttCredentialRotator(
         get_certificate=AsyncMock(return_value=cert),
         connect=AsyncMock(return_value=object()),
         retire=AsyncMock(),
         schedule_later=MagicMock(),
         trigger_renewal=MagicMock(),
-        materialize=AsyncMock(return_value=creds),
-        cleanup_credentials=AsyncMock(),
         expiry_fn=lambda _pem: expires,
         now_fn=lambda: datetime(2026, 12, 1, tzinfo=UTC),
     )
@@ -287,8 +284,6 @@ async def test_rotator_unreadable_expiry_is_none() -> None:
         retire=AsyncMock(),
         schedule_later=MagicMock(),
         trigger_renewal=MagicMock(),
-        materialize=AsyncMock(return_value=MagicMock()),
-        cleanup_credentials=AsyncMock(),
         expiry_fn=_bad,
     )
     await rotator.async_start()
@@ -355,8 +350,6 @@ def _rotator(
         retire=AsyncMock(),
         schedule_later=MagicMock(),
         trigger_renewal=MagicMock(),
-        materialize=AsyncMock(return_value=MagicMock()),
-        cleanup_credentials=AsyncMock(),
         expiry_fn=lambda _pem: expires,
         now_fn=lambda: datetime(2026, 12, 1, tzinfo=UTC),
         on_renewal_failed=on_renewal_failed,

@@ -28,6 +28,7 @@ import ssl
 import tempfile
 from asyncio import TimerHandle
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -76,27 +77,71 @@ def push_topics(region: str, appliance_code: str) -> list[str]:
     return [f"{region}/midea/dev/{appliance_code}"]
 
 
-def _extract_push_frame(payload: str) -> tuple[int, bytearray] | None:
-    """Parse a ``dev`` JSON push payload into ``(subtype, body)``, or None."""
+@dataclass(frozen=True)
+class _ParsedPushMessage:
+    """Single-pass parse of an incoming MQTT ``dev`` JSON payload (#515)."""
+
+    message_type: Any
+    command_hex: str | None
+    raw_bytes: bytes | None
+    subtype: int | None
+    body: bytearray | None
+
+
+def _parse_push_message(payload: str) -> _ParsedPushMessage | None:
+    """Parse an incoming MQTT JSON payload once for decoding and logging (#515)."""
     try:
         message = json.loads(payload)
     except (ValueError, TypeError):
         return None
     if not isinstance(message, dict):
         return None
-    if message.get("messageType") not in (None, "status"):
-        return None
+    message_type = message.get("messageType")
     data = message.get("data")
-    if not isinstance(data, dict):
-        return None
-    command_hex = data.get("commandHex")
+    command_hex = data.get("commandHex") if isinstance(data, dict) else None
     if not command_hex or not isinstance(command_hex, str):
-        return None
+        return _ParsedPushMessage(
+            message_type=message_type,
+            command_hex=None,
+            raw_bytes=None,
+            subtype=None,
+            body=None,
+        )
+    if message_type not in (None, "status"):
+        return _ParsedPushMessage(
+            message_type=message_type,
+            command_hex=command_hex,
+            raw_bytes=None,
+            subtype=None,
+            body=None,
+        )
     try:
         raw = parse_hex_response(command_hex)
-        return extract_c3_body(raw)
+    except ValueError:
+        return _ParsedPushMessage(
+            message_type=message_type,
+            command_hex=command_hex,
+            raw_bytes=None,
+            subtype=None,
+            body=None,
+        )
+    try:
+        subtype, body = extract_c3_body(raw)
     except (ValueError, IndexError):
-        return None
+        return _ParsedPushMessage(
+            message_type=message_type,
+            command_hex=command_hex,
+            raw_bytes=bytes(raw),
+            subtype=None,
+            body=None,
+        )
+    return _ParsedPushMessage(
+        message_type=message_type,
+        command_hex=command_hex,
+        raw_bytes=bytes(raw),
+        subtype=subtype,
+        body=body,
+    )
 
 
 def _message_retain(msg: object) -> bool | None:
@@ -115,67 +160,39 @@ def _log_frame_hex(command_hex: str) -> str:
     return redact_frame_hex_for_log(command_hex)
 
 
-def _log_handled_push_frame(kind: str, msg: object, payload: str) -> None:
-    """Debug-log a push frame that the integration decodes and applies.
-
-    The ``0x04`` energy frames are change-driven, and the broker can deliver an
-    older frame again (#129: both counters went back to values from two hours
-    earlier). The line records the frame and the MQTT retain flag, so a debug
-    log shows which frame was applied and whether the broker replayed a stored
-    (retained) message. The payload has no account or appliance identifiers.
-    """
-    if not _LOGGER.isEnabledFor(logging.DEBUG):
-        return
-    retain = _message_retain(msg)
-    try:
-        message = json.loads(payload)
-        data = message.get("data") if isinstance(message, dict) else None
-        command_hex = data.get("commandHex") if isinstance(data, dict) else None
-        # The frame was already decoded, so parse_hex_response accepts it. Log
-        # it in one normal form (also for comma-separated or long frames).
-        frame_hex = redact_frame_for_log(
-            bytes(parse_hex_response(command_hex))
-        ).hex() if isinstance(command_hex, str) else None
-    except (TypeError, ValueError):
-        return
-    if frame_hex is None:
+def _log_handled_push_frame(
+    kind: str, msg: object, raw_bytes: bytes | None
+) -> None:
+    """Debug-log a push frame that the integration decodes and applies."""
+    if not _LOGGER.isEnabledFor(logging.DEBUG) or raw_bytes is None:
         return
     _LOGGER.debug(
         "MQTT push frame kind=%s retain=%s command_hex=%s",
         kind,
-        retain,
-        frame_hex,
+        _message_retain(msg),
+        redact_frame_for_log(raw_bytes).hex(),
     )
 
 
 def decode_push_payload(payload: str) -> ITSStatus | None:
     """Decode a ``dev`` push payload into an :class:`ITSStatus`, or None."""
-    extracted = _extract_push_frame(payload)
-    if extracted is None:
-        return None
-    subtype, body = extracted
-    if subtype != 0x01:
+    parsed = _parse_push_message(payload)
+    if parsed is None or parsed.subtype != 0x01 or parsed.body is None:
         return None
     try:
-        return decode_its_status(body)
+        return decode_its_status(parsed.body)
     except (ValueError, IndexError):
         return None
 
 
 def decode_push_energy_payload(payload: str) -> bytes | None:
-    """Extract a push energy frame body, or None (#129).
-
-    Which subtype is an energy frame is dialect knowledge
-    (``ProtocolAdapter.push_energy``; ATW: 0x04 ``C3EnergyBody``), asked
-    through ``protocols.is_push_energy_frame`` (#358).
-    """
-    extracted = _extract_push_frame(payload)
-    if extracted is None:
+    """Extract a push energy frame body, or None (#129)."""
+    parsed = _parse_push_message(payload)
+    if parsed is None or parsed.subtype is None or parsed.body is None:
         return None
-    subtype, body = extracted
-    if not is_push_energy_frame(subtype, body):
+    if not is_push_energy_frame(parsed.subtype, parsed.body):
         return None
-    return bytes(body)
+    return bytes(parsed.body)
 
 
 def build_tls_context(cert_path: str, key_path: str) -> ssl.SSLContext:
@@ -223,32 +240,39 @@ class MqttBrokerTransport:
         self._on_energy = on_energy
         self._on_connected_change = on_connected_change
         self.client: mqtt.Client | None = None
+        self._credentials: MaterializedCredentials | None = None
         self._pending_subscriptions: dict[int, str] = {}
 
-    def connect(self, cert: AppCert, credentials: MaterializedCredentials) -> None:
-        """Configure TLS with materialized credentials, connect, and start loop."""
+    @property
+    def credentials(self) -> MaterializedCredentials | None:
+        """Temp-file credentials owned by this transport, if connected."""
+        return self._credentials
+
+    def connect(
+        self, cert: AppCert, credentials: MaterializedCredentials | None = None
+    ) -> None:
+        """Materialize credentials (if not provided), configure TLS, connect, and start loop."""
         self._pending_subscriptions.clear()
         c = mqtt.Client()
-        c.tls_set_context(
-            build_tls_context(
-                str(credentials.cert_path), str(credentials.key_path)
-            )
-        )
-        c.on_connect = self._on_connect
-        c.on_subscribe = self._on_subscribe
-        c.on_disconnect = self._on_disconnect
-        c.on_message = self._on_message
-        self.client = c
-
-        from .const import MQTT_DEFAULT_PORT, MQTT_KEEPALIVE
-
-        _LOGGER.debug(
-            "Connecting MQTT push for appliance %s to %s:%s",
-            mask_identifier(self._appliance_code),
-            cert.endpoint,
-            cert.port,
-        )
+        creds = credentials if credentials is not None else MaterializedCredentials(cert)
         try:
+            c.tls_set_context(
+                build_tls_context(str(creds.cert_path), str(creds.key_path))
+            )
+            c.on_connect = self._on_connect
+            c.on_subscribe = self._on_subscribe
+            c.on_disconnect = self._on_disconnect
+            c.on_message = self._on_message
+            self.client = c
+
+            from .const import MQTT_DEFAULT_PORT, MQTT_KEEPALIVE
+
+            _LOGGER.debug(
+                "Connecting MQTT push for appliance %s to %s:%s",
+                mask_identifier(self._appliance_code),
+                cert.endpoint,
+                cert.port,
+            )
             c.connect(
                 cert.endpoint,
                 cert.port or MQTT_DEFAULT_PORT,
@@ -263,18 +287,26 @@ class MqttBrokerTransport:
             except Exception:
                 pass
             self.client = None
+            creds.cleanup()
             raise
+        self._credentials = creds
 
     def teardown(self, *, suppress_disconnect: bool = True) -> None:
-        """Stop the paho loop and disconnect this transport."""
+        """Stop the paho loop, disconnect this transport, and wipe its key files."""
         client = self.client
         self.client = None
-        if client is not None:
-            if suppress_disconnect:
-                client.on_disconnect = None
-            client.loop_stop()
-            client.disconnect()
-        self._pending_subscriptions.clear()
+        creds = self._credentials
+        self._credentials = None
+        try:
+            if client is not None:
+                if suppress_disconnect:
+                    client.on_disconnect = None
+                client.loop_stop()
+                client.disconnect()
+            self._pending_subscriptions.clear()
+        finally:
+            if creds is not None:
+                creds.cleanup()
 
     def _on_connect(
         self, client: mqtt.Client, userdata: object, flags: object, rc: object
@@ -372,29 +404,42 @@ class MqttBrokerTransport:
             payload = msg.payload.decode("utf-8", "replace")
         except AttributeError:
             return
-        status = decode_push_payload(payload)
-        if status is None:
-            energy_body = decode_push_energy_payload(payload)
-            if energy_body is not None and self._on_energy is not None:
-                _log_handled_push_frame("energy", msg, payload)
-                self._on_energy(energy_body, _message_retain(msg) is True)
-                return
-            try:
-                message = json.loads(payload)
-                data = message.get("data") if isinstance(message, dict) else None
-                command_hex = data.get("commandHex") if isinstance(data, dict) else None
-            except (TypeError, ValueError):
-                command_hex = None
-                message = None
-            if isinstance(command_hex, str) and _HEX_FRAME.fullmatch(command_hex):
-                _LOGGER.debug(
-                    "MQTT unhandled scoped frame message_type=%r command_hex=%s",
-                    message.get("messageType"),
-                    _log_frame_hex(command_hex),
-                )
+        parsed = _parse_push_message(payload)
+        if parsed is None:
             return
-        _log_handled_push_frame("status", msg, payload)
-        self._on_status(status)
+        if parsed.subtype == 0x01 and parsed.body is not None:
+            try:
+                status = decode_its_status(parsed.body)
+            except (ValueError, IndexError):
+                status = None
+            if status is not None:
+                _log_handled_push_frame("status", msg, parsed.raw_bytes)
+                self._on_status(status)
+                return
+        if (
+            parsed.subtype is not None
+            and parsed.body is not None
+            and is_push_energy_frame(parsed.subtype, parsed.body)
+            and self._on_energy is not None
+        ):
+            _log_handled_push_frame("energy", msg, parsed.raw_bytes)
+            self._on_energy(bytes(parsed.body), _message_retain(msg) is True)
+            return
+        if (
+            _LOGGER.isEnabledFor(logging.DEBUG)
+            and parsed.command_hex is not None
+            and _HEX_FRAME.fullmatch(parsed.command_hex)
+        ):
+            hex_for_log = (
+                redact_frame_for_log(parsed.raw_bytes).hex()
+                if parsed.raw_bytes is not None
+                else _log_frame_hex(parsed.command_hex)
+            )
+            _LOGGER.debug(
+                "MQTT unhandled scoped frame message_type=%r command_hex=%s",
+                parsed.message_type,
+                hex_for_log,
+            )
 
 
 class ILetComfortPushClient:
@@ -426,8 +471,6 @@ class ILetComfortPushClient:
             get_certificate=get_certificate or self._async_create_certificate,
             connect=self._async_connect_transport,
             retire=self._async_retire_transport,
-            materialize=self._async_materialize_credentials,
-            cleanup_credentials=self._async_cleanup_credentials,
             schedule_later=self._hass.loop.call_later,
             trigger_renewal=self._schedule_renewal_task,
             expiry_fn=lambda pem: certificate_expiry(pem),
@@ -459,8 +502,10 @@ class ILetComfortPushClient:
 
     @property
     def _tmpdir(self) -> tempfile.TemporaryDirectory[str] | None:
-        creds = self._rotator.active_credentials
-        return creds.tmpdir if creds is not None else None
+        transport = self._rotator.active_transport
+        if transport is None or transport.credentials is None:
+            return None
+        return transport.credentials.tmpdir
 
     @property
     def _renewal_handle(self) -> TimerHandle | None:
@@ -503,19 +548,7 @@ class ILetComfortPushClient:
     async def _async_create_certificate(self) -> AppCert:
         return await self._client.async_create_app_cert()
 
-    async def _async_materialize_credentials(
-        self, cert: AppCert
-    ) -> MaterializedCredentials:
-        return await self._hass.async_add_executor_job(MaterializedCredentials, cert)
-
-    async def _async_cleanup_credentials(
-        self, credentials: MaterializedCredentials
-    ) -> None:
-        await self._hass.async_add_executor_job(credentials.cleanup)
-
-    async def _async_connect_transport(
-        self, cert: AppCert, credentials: MaterializedCredentials
-    ) -> MqttBrokerTransport:
+    async def _async_connect_transport(self, cert: AppCert) -> MqttBrokerTransport:
         transport = MqttBrokerTransport(
             region=self._region,
             appliance_code=self._appliance_code,
@@ -523,7 +556,7 @@ class ILetComfortPushClient:
             on_energy=self._on_energy,
             on_connected_change=self._set_connected,
         )
-        await self._hass.async_add_executor_job(transport.connect, cert, credentials)
+        await self._hass.async_add_executor_job(transport.connect, cert)
         return transport
 
     async def _async_retire_transport(self, transport: MqttBrokerTransport) -> None:

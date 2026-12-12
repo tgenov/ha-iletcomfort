@@ -1459,3 +1459,92 @@ async def test_standard_status_push_leaves_sensors_unchanged_issue225(hass):
 
     coord.push_supervisor.cancel_status_watchdog()
     await coord.async_shutdown()
+
+
+def test_transport_cleans_up_credentials_on_connect_and_teardown_errors() -> None:
+    """MqttBrokerTransport owns its temp cert dir and wipes it on any error (#515)."""
+    import os
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    from custom_components.iletcomfort import mqtt as mqtt_mod
+    from custom_components.iletcomfort.api import AppCert
+    from custom_components.iletcomfort.mqtt import MqttBrokerTransport
+    from custom_components.iletcomfort.mqtt_credentials import MaterializedCredentials
+
+    cert = AppCert(private_key="KEY", certificate_pem="CERT", endpoint="broker", port=8883)
+
+    # 1) Failure during connect() wipes the materialized temp directory.
+    created_dirs: list[str] = []
+    real_mat = MaterializedCredentials
+
+    def _track_mat(c: AppCert) -> MaterializedCredentials:
+        creds = real_mat(c)
+        created_dirs.append(creds.tmpdir.name)
+        return creds
+
+    transport = MqttBrokerTransport(
+        region="eu",
+        appliance_code="APPL1",
+        on_status=lambda _s: None,
+        on_connected_change=lambda _c: None,
+    )
+    fake_client = MagicMock()
+    fake_client.connect.side_effect = OSError("broker unreachable")
+    with (
+        patch(
+            "custom_components.iletcomfort.mqtt.MaterializedCredentials",
+            side_effect=_track_mat,
+        ),
+        patch("custom_components.iletcomfort.mqtt.build_tls_context", return_value=object()),
+        patch("custom_components.iletcomfort.mqtt.mqtt.Client", return_value=fake_client),
+        pytest.raises(OSError, match="broker unreachable"),
+    ):
+        transport.connect(cert)
+    assert len(created_dirs) == 1
+    assert not os.path.exists(created_dirs[0])
+    assert transport.credentials is None
+
+    # 2) Failure during teardown() still wipes the owned temp directory.
+    fake_ok = MagicMock()
+    fake_ok.disconnect.side_effect = RuntimeError("disconnect boom")
+    with (
+        patch(
+            "custom_components.iletcomfort.mqtt.MaterializedCredentials",
+            side_effect=_track_mat,
+        ),
+        patch("custom_components.iletcomfort.mqtt.build_tls_context", return_value=object()),
+        patch("custom_components.iletcomfort.mqtt.mqtt.Client", return_value=fake_ok),
+    ):
+        transport.connect(cert)
+    assert len(created_dirs) == 2
+    assert os.path.exists(created_dirs[1])
+    with pytest.raises(RuntimeError, match="disconnect boom"):
+        transport.teardown()
+    assert not os.path.exists(created_dirs[1])
+    assert transport.credentials is None
+
+    # 3) _on_message parses JSON and hex at most once per incoming message.
+    from custom_components.iletcomfort.protocols.codecs import build_c3_frame
+
+    energy_payload = json.dumps(
+        {"messageType": "status", "data": {"commandHex": build_c3_frame(0x03, bytes([0x04] + [0] * 14))}}
+    ).encode("utf-8")
+    seen_energy: list[bytes] = []
+    t_msg = MqttBrokerTransport(
+        region="eu",
+        appliance_code="APPL1",
+        on_status=lambda _s: None,
+        on_energy=lambda body, _ret: seen_energy.append(body),
+        on_connected_change=lambda _c: None,
+    )
+    with (
+        patch.object(mqtt_mod.json, "loads", wraps=mqtt_mod.json.loads) as spy_loads,
+        patch.object(
+            mqtt_mod, "parse_hex_response", wraps=mqtt_mod.parse_hex_response
+        ) as spy_hex,
+    ):
+        t_msg._on_message(None, None, SimpleNamespace(payload=energy_payload, retain=False))
+    assert len(seen_energy) == 1
+    assert spy_loads.call_count == 1
+    assert spy_hex.call_count == 1
