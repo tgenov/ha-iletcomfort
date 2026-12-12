@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
 
-from ..c3_frame import build_c3_query
 from .base import DialectStateView
+from .codecs import build_c3_query
+from .its import QUERY_TO_SET_MODE, ITSSensors, ITSStatus
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .push_energy import PushEnergyRules
 from .read import ReadPlan, c3_sensors_read_plan, c3_status_read_plan
 from .views import NO_ZONE2_VIEW, ClimateView, ViewContext
-
-if TYPE_CHECKING:
-    from ..api import ITSSensors, ITSStatus
 
 
 class BaseProtocolAdapter:
@@ -102,8 +99,6 @@ class BaseProtocolAdapter:
     def restore_set_mode(self, status: ITSStatus) -> int | None:
         if status.mode == 0:
             return None
-        from ..api import QUERY_TO_SET_MODE
-
         return QUERY_TO_SET_MODE.get(status.mode)
 
     def dhw_target_temp(self, status: ITSStatus) -> float | None:

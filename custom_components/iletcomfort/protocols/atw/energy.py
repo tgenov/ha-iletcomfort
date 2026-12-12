@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ...api import ITSStatus
+from ..its import ITSStatus
 from ..probes import CounterSource, ProbeOutcome
 from .c3_basic import C3BasicStatus
 from .decode import (

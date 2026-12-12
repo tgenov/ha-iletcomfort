@@ -24,11 +24,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .c3_frame import extract_c3_body, parse_hex_response
 from .cloud import ApiError
 from .const import CONF_REGION, DEFAULT_REGION, DOMAIN
 from .energy_cloud import EnergyCloudClient, EnergyCloudError
 from .protocols import build_page_query, get_adapter, page_reply_matches
+from .protocols.codecs import extract_c3_body, parse_hex_response
 from .protocols.redact import (
     redact_probe_body as redact_probe_body,
 )

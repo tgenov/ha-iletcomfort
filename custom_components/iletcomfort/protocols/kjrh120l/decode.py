@@ -5,8 +5,8 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from ...api import DialectStatus, ITSSensors, ITSStatus, valid_u16_counter
 from ..codecs import decode_signed_i8, mask_tail_bytes
+from ..its import DialectStatus, ITSSensors, ITSStatus, valid_u16_counter
 
 KJRH120L_POWER_INDEX = 10
 KJRH120L_MODE_OFF = 0

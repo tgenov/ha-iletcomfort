@@ -6,7 +6,7 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any
 
-from ...api import ITSSensors, ITSStatus
+from ..its import ITSSensors, ITSStatus
 from ..probes import OptionalProbe, OverlayContext
 from .decode import (
     ATW_ECO_MIN_LEN,

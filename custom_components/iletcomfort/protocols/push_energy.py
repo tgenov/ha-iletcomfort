@@ -28,7 +28,7 @@ import logging
 from datetime import datetime
 from typing import Protocol
 
-from ..api import ITSStatus
+from .its import ITSStatus
 
 # (field name, ignored value, value in use) for each guarded counter.
 IgnoredCounters = tuple[tuple[str, int, float], ...]

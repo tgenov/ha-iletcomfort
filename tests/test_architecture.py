@@ -17,7 +17,6 @@ PACKAGE_ROOT = Path(__file__).resolve().parent.parent / "custom_components" / "i
 PROTOCOLS_DIR = PACKAGE_ROOT / "protocols"
 
 PURE_CORE_FILES: tuple[Path, ...] = (
-    PACKAGE_ROOT / "c3_frame.py",
     PACKAGE_ROOT / "commands.py",
     PACKAGE_ROOT / "const.py",
     PACKAGE_ROOT / "counter_source.py",
@@ -83,6 +82,8 @@ def test_pure_core_has_no_framework_or_transport_imports() -> None:
 def test_protocols_do_not_import_runtime_adapters() -> None:
     """Dialect modules under protocols/ must not depend on HA coordinator, MQTT, or session."""
     forbidden_modules = {
+        "api",
+        "cloud",
         "coordinator",
         "mqtt",
         "mqtt_credentials",
@@ -323,7 +324,7 @@ def test_push_supervisor_does_not_import_the_coordinator() -> None:
 
 def test_entity_platforms_use_semantic_commands_only() -> None:
     """Entity platforms must route writes through HeatPumpCommand, never build raw hex (#113)."""
-    forbidden_modules = {"c3_frame", "c3_basic"}
+    forbidden_modules = {"codecs", "c3_basic"}
     forbidden_calls = {
         "send_hex_command",
         "build_c3_frame",
@@ -429,7 +430,6 @@ WIRE_BUILDER_SYMBOLS = {"build_c3_query", "build_c3_frame", "build_c3_set"}
 # ``plan_write(...)`` instead so dialects with non-AA framing (e.g. KJRH-120L
 # ``ffff<ss><ss><ss>ff``) are never silently bypassed (#413).
 WIRE_BUILDER_ALLOWLIST: dict[str, set[str]] = {
-    "c3_frame.py": {"build_c3_frame", "build_c3_query", "build_c3_set"},
     "api.py": {"build_c3_query"},
 }
 
@@ -618,8 +618,9 @@ def test_entity_platforms_do_not_import_platform_submodules() -> None:
     )
 
 
-def test_api_does_not_import_protocols_at_runtime() -> None:
-    """api.py must remain transport-only with zero runtime imports of protocols/."""
+def test_api_only_imports_pure_protocol_primitives() -> None:
+    """api.py may import pure protocol models/codecs, never concrete dialects (#511)."""
+    allowed_protocol_modules = {"protocols.codecs", "protocols.its"}
     tree = _parse(PACKAGE_ROOT / "api.py")
     violations: list[str] = []
 
@@ -645,7 +646,8 @@ def test_api_does_not_import_protocols_at_runtime() -> None:
         def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
             mod = node.module or ""
             if "protocols" in mod.split("."):
-                violations.append(f"api.py:{node.lineno} imports from {mod}")
+                if mod not in allowed_protocol_modules:
+                    violations.append(f"api.py:{node.lineno} imports from {mod}")
                 return
             for alias in node.names:
                 if alias.name == "protocols":
@@ -655,8 +657,117 @@ def test_api_does_not_import_protocols_at_runtime() -> None:
 
     _RuntimeImportVisitor().visit(tree)
     assert not violations, (
-        "api.py must not import protocols/ at runtime (pass ReadPlan / redactor in):\n"
+        "api.py must not import dialect modules or protocols/__init__ at runtime "
+        "(only pure protocols.its / protocols.codecs):\n"
         + "\n".join(violations)
+    )
+
+
+def test_protocols_are_transitively_sans_io() -> None:
+    """Transitive import closure of protocols/ never touches transport or HA (#511)."""
+    forbidden_external = {"homeassistant", "requests", "aiohttp", "paho"}
+    forbidden_internal = {"api", "cloud", "coordinator", "mqtt", "energy_cloud"}
+
+    def _resolve_module_path(base: Path, dotted: str) -> Path | None:
+        target = base.joinpath(*dotted.split("."))
+        if target.with_suffix(".py").is_file():
+            return target.with_suffix(".py")
+        if (target / "__init__.py").is_file():
+            return target / "__init__.py"
+        return None
+
+    def _resolve_relative_targets(
+        src: Path, level: int, module: str | None, names: list[ast.alias]
+    ) -> list[Path]:
+        base = src.parent
+        for _ in range(level - 1):
+            base = base.parent
+        if module:
+            resolved = _resolve_module_path(base, module)
+            return [resolved] if resolved is not None else []
+        targets: list[Path] = []
+        for alias in names:
+            resolved = _resolve_module_path(base, alias.name)
+            if resolved is not None:
+                targets.append(resolved)
+        return targets
+
+    def _resolve_absolute_internal(dotted: str) -> Path | None:
+        prefix = "custom_components.iletcomfort."
+        if not dotted.startswith(prefix):
+            return None
+        return _resolve_module_path(PACKAGE_ROOT, dotted.removeprefix(prefix))
+
+    def _check_internal(rel: Path, lineno: int, target: Path) -> None:
+        if not target.is_relative_to(PACKAGE_ROOT):
+            return
+        top = target.relative_to(PACKAGE_ROOT).parts[0].removesuffix(".py")
+        if top in forbidden_internal:
+            violations.append(f"{rel}:{lineno} -> {target.relative_to(PACKAGE_ROOT)}")
+        elif target not in visited:
+            queue.append(target)
+
+    def _runtime_imports(tree: ast.Module) -> list[ast.Import | ast.ImportFrom]:
+        found: list[ast.Import | ast.ImportFrom] = []
+
+        class _Visitor(ast.NodeVisitor):
+            def visit_If(self, node: ast.If) -> None:
+                is_tc = (
+                    isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING"
+                ) or (
+                    isinstance(node.test, ast.Attribute)
+                    and node.test.attr == "TYPE_CHECKING"
+                )
+                if is_tc:
+                    for stmt in node.orelse:
+                        self.visit(stmt)
+                    return
+                self.generic_visit(node)
+
+            def visit_Import(self, node: ast.Import) -> None:
+                found.append(node)
+
+            def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+                found.append(node)
+
+        _Visitor().visit(tree)
+        return found
+
+    visited: set[Path] = set()
+    queue: list[Path] = sorted(PROTOCOLS_DIR.rglob("*.py"))
+    violations: list[str] = []
+
+    while queue:
+        path = queue.pop()
+        if path in visited:
+            continue
+        visited.add(path)
+        tree = _parse(path)
+        rel = path.relative_to(PACKAGE_ROOT)
+        for node in _runtime_imports(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    root = alias.name.split(".")[0]
+                    if root in forbidden_external:
+                        violations.append(f"{rel}:{node.lineno} imports {alias.name}")
+                    elif (target := _resolve_absolute_internal(alias.name)) is not None:
+                        _check_internal(rel, node.lineno, target)
+            elif isinstance(node, ast.ImportFrom):
+                if node.level == 0:
+                    if node.module:
+                        root = node.module.split(".")[0]
+                        if root in forbidden_external:
+                            violations.append(f"{rel}:{node.lineno} imports {node.module}")
+                        elif (target := _resolve_absolute_internal(node.module)) is not None:
+                            _check_internal(rel, node.lineno, target)
+                    continue
+                for target in _resolve_relative_targets(
+                    path, node.level, node.module, node.names
+                ):
+                    _check_internal(rel, node.lineno, target)
+
+    assert not violations, (
+        "protocols/ must remain transitively sans-I/O:\n" + "\n".join(sorted(violations))
     )
 
 

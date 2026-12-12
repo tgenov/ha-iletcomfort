@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
-from ..api import ITSSensors, ITSStatus
 from ..commands import HeatPumpCommand
+from .its import ITSSensors, ITSStatus
 from .probes import CounterSource, OptionalProbe, OverlayContext, ProbeOutcome
 from .profile import ModelProfile
 from .push_energy import PushEnergyRules

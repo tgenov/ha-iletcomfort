@@ -5,18 +5,13 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from ..api import (
-    MODE_OFF,
-    TEMP_RANGES,
-    ApiError,
-    ITSSensors,
-    ITSStatus,
-)
-from ..c3_frame import DEVICE_TYPE_C3, TEMP_OFFSET, build_c3_query
 from ..commands import (
     HeatPumpCommand,
 )
+from ..dollin_protocol import ApiError
 from .adapter import BaseProtocolAdapter
+from .codecs import DEVICE_TYPE_C3, TEMP_OFFSET, build_c3_query
+from .its import MODE_OFF, TEMP_RANGES, ITSSensors, ITSStatus
 from .profile import ModelProfile
 from .standard import (
     decode_c3_51byte_sensors,
