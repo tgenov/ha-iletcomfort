@@ -181,24 +181,56 @@ def test_kjrh120l_pure_dhw_view_controls_dhw_with_20_70_bounds():
 
 
 @pytest.mark.parametrize(
-    ("body", "ctx"),
-    [(KJRH120L_SNAPSHOT_A, READ_ONLY), (KJRH120L_SNAPSHOT_B, LATCHED)],
+    ("body", "ctx", "expected_mode", "expected_bounds"),
+    [
+        (KJRH120L_SNAPSHOT_A, READ_ONLY, "heat", (35.0, 75.0)),
+        (KJRH120L_SNAPSHOT_B, LATCHED, "off", (35.0, 75.0)),
+    ],
 )
-def test_kjrh120l_dual_view_is_a_read_only_zone1_card(body, ctx):
+def test_kjrh120l_dual_view_is_a_read_only_zone1_card(
+    body, ctx, expected_mode, expected_bounds
+):
     status = decode_kjrh120l_status(body)
     view = _view(KJRH_SN8, status, ctx)
 
     assert view.read_only_reason == KJRH120L_ZONE1_READ_ONLY
     assert not view.supports_target_temperature
     assert not view.supports_turn_on_off
+    assert view.hvac_modes == ("off", "heat", "cool", "auto")
+    assert view.hvac_mode == expected_mode
+    assert (view.min_temp, view.max_temp) == expected_bounds
     # The Zone 1 setpoint, even while Zone 1 is off (snapshot B).
     assert view.target_temperature == kjrh120l_status(status).zone1_setpoint
+
+
+@pytest.mark.parametrize(
+    ("run_mode", "expected_hvac", "expected_bounds"),
+    [
+        (3, "heat", (35.0, 75.0)),
+        (2, "cool", (5.0, 25.0)),
+        (5, "auto", (20.0, 70.0)),
+        (0, "off", (20.0, 70.0)),
+    ],
+)
+def test_kjrh120l_dual_view_follows_zone1_power_and_mode_when_dhw_is_off(
+    run_mode, expected_hvac, expected_bounds
+):
+    """Dual KJRH-120L climate card reflects Zone 1 even when DHW is off (#131)."""
+    body = bytearray(KJRH120L_SNAPSHOT_A)
+    body[10] = 0  # dhw_power = False
+    body[11] = run_mode
+    view = _view(KJRH_SN8, decode_kjrh120l_status(body), LATCHED)
+
+    assert view.hvac_mode == expected_hvac
+    assert (view.min_temp, view.max_temp) == expected_bounds
+    assert view.read_only_reason == KJRH120L_ZONE1_READ_ONLY
 
 
 def test_kjrh120l_latched_without_status_is_read_only():
     view = _view(KJRH_SN8, None, LATCHED)
 
     assert view.read_only_reason == KJRH120L_ZONE1_READ_ONLY
+    assert view.hvac_mode == "off"
     assert view.target_temperature is None
 
 

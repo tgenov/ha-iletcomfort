@@ -89,8 +89,12 @@ KJRH120L_TANK_TEMP_MAX = 100
 #     readout matching every offset decoded below).
 # Three 32-byte ASCII serial blocks (iduSNCode, oduSNCode, hmiSNCode) start at
 # body[140] (T_0000_C3_17100003_2024011601.lua idx 1187..1282, #413).
-# Fields lacking unambiguous paired confirmation (EXV body[26..27], dc_current,
-# cumulative energy body[114..121], instant power body[130..133]) stay unmapped (P4).
+# Verified across two paired Inventor MX290-10S captures (#131, Dec 08 + Dec 16):
+#   - EXV opening: body[26..27] (u16 BE) * 8 (80P, 128P exact)
+#   - Cumulative electrical energy: body[114..117] (u32 BE) / 100 (1040.80 vs 1040.76 kWh)
+#   - Cumulative thermal energy: body[118..121] (u32 BE) // 100 (2993 vs 2993.01 kWh)
+# Fields lacking unambiguous paired confirmation (dc_current body[97],
+# instant-vs-hourly power body[130..133]) stay unmapped (P4).
 KJRH120L_UNIT_PARAMS_SUBTYPE = 0x10
 KJRH120L_HEADER_MARKER = 0xFE
 KJRH120L_UNIT_PARAMS_START_INDEX = 0x0438
@@ -105,6 +109,7 @@ KJRH120L_TWIN_INDEX = 16
 KJRH120L_TWOUT_INDEX = 17
 KJRH120L_COMP_CURRENT_INDEX = 23
 KJRH120L_ODU_VOLTAGE_INDEX = 24
+KJRH120L_EXV_INDEX = 26
 KJRH120L_T1_INDEX = 81
 KJRH120L_T2_INDEX = 83
 KJRH120L_T2B_INDEX = 84
@@ -116,8 +121,11 @@ KJRH120L_DC_VOLTAGE_INDEX = 98
 KJRH120L_TF_INDEX = 99
 KJRH120L_WATER_FLOW_INDEX = 102
 KJRH120L_UNIT_CAPACITY_INDEX = 105
+KJRH120L_TOTAL_KWH_INDEX = 114
+KJRH120L_TOTAL_THERMAL_KWH_INDEX = 118
 KJRH120L_UNIT_PARAMS_MIN_LEN = KJRH120L_TWOUT_INDEX + 2
 KJRH120L_UNIT_PARAMS_MASK_START = 140
+_ENERGY_COUNTER_SENTINEL = 0xFFFFFFFF
 KJRH120L_WATER_TEMP_MIN = -20
 KJRH120L_WATER_TEMP_MAX = 100
 KJRH120L_COIL_TEMP_MIN = -40
@@ -134,6 +142,7 @@ _KJRH120L_UNIT_LIVE_STATUS_FIELDS = (
     "comp_running",
     "fan_speed_rpm",
     "comp_current",
+    "exv_drg",
     "pressure_h",
     "pressure_l",
     "unit_capacity_kw",
@@ -235,6 +244,31 @@ def _u16_be(body: bytes, index: int) -> int | None:
     return None if val == 0xFFFF else val
 
 
+def _u32_be(body: bytes, index: int) -> int | None:
+    """Read a big-endian uint32 at ``body[index:index+4]`` if in bounds."""
+    if len(body) <= index + 3:
+        return None
+    return int.from_bytes(body[index : index + 4], "big")
+
+
+def _read_kjrh120l_unit_counters(payload: bytes) -> tuple[float | None, int | None]:
+    """Read valid ``(total_kwh, total_thermal_kwh)`` from a KJRH-120L 0x10 payload.
+
+    ``0`` (uninitialised) and ``0xFFFFFFFF`` (absent) are rejected so a
+    TOTAL_INCREASING energy sensor never records a meter reset or spike (P2).
+    """
+    total_kwh: float | None = None
+    raw_elec = _u32_be(payload, KJRH120L_TOTAL_KWH_INDEX)
+    if raw_elec is not None and 0 < raw_elec < _ENERGY_COUNTER_SENTINEL:
+        total_kwh = round(raw_elec / 100, 2)
+    total_thermal: int | None = None
+    raw_therm = _u32_be(payload, KJRH120L_TOTAL_THERMAL_KWH_INDEX)
+    if raw_therm is not None and 0 < raw_therm < _ENERGY_COUNTER_SENTINEL:
+        # ``total_thermal_kwh`` is an int field; floor keeps it monotonic.
+        total_thermal = raw_therm // 100
+    return total_kwh, total_thermal
+
+
 def apply_kjrh120l_unit_params(
     status: ITSStatus,
     sensors: ITSSensors | None,
@@ -244,16 +278,28 @@ def apply_kjrh120l_unit_params(
 ) -> tuple[ITSStatus, ITSSensors | None]:
     """Overlay hardware-verified KJRH-120L 0x10 telemetry onto status & sensors.
 
-    ``retained`` (a push rebuild) never republishes live 0x10 telemetry and
-    explicitly clears live 0x10 fields so a stale poll reading is never carried
-    forward from a cached snapshot (P2, #366, #372).
+    ``retained`` (a push rebuild) clears live 0x10 fields so a stale poll
+    reading is never carried forward from a cached snapshot (P2, #366, #372),
+    while preserving cumulative lifetime energy counters (matching ATW 0x10
+    and KJRH-120L 0x0A lifetime run hours).
     """
     if unit_body is None:
         return status, sensors
+    body = bytes(unit_body)
     if retained:
         cleared_status_fields: dict[str, Any] = dict.fromkeys(
             _KJRH120L_UNIT_LIVE_STATUS_FIELDS
         )
+        try:
+            validate_kjrh120l_unit_params(body)
+        except ValueError:
+            pass
+        else:
+            total_kwh, total_thermal = _read_kjrh120l_unit_counters(body[:-1])
+            if total_kwh is not None:
+                cleared_status_fields["total_kwh"] = total_kwh
+            if total_thermal is not None:
+                cleared_status_fields["total_thermal_kwh"] = total_thermal
         cleared_status = dataclasses.replace(status, **cleared_status_fields)
         if sensors is None:
             return cleared_status, None
@@ -261,7 +307,6 @@ def apply_kjrh120l_unit_params(
             _KJRH120L_UNIT_LIVE_SENSOR_FIELDS
         )
         return cleared_status, dataclasses.replace(sensors, **cleared_sensor_fields)
-    body = bytes(unit_body)
     try:
         validate_kjrh120l_unit_params(body)
     except ValueError:
@@ -282,11 +327,19 @@ def apply_kjrh120l_unit_params(
         raw_cur = payload[KJRH120L_COMP_CURRENT_INDEX]
         if raw_cur != 0xFF:
             status_updates["comp_current"] = raw_cur
+    exv_raw = _u16_be(payload, KJRH120L_EXV_INDEX)
+    if exv_raw is not None:
+        status_updates["exv_drg"] = exv_raw * 8
     status_updates["pressure_h"] = _u16_be(payload, KJRH120L_PRESSURE_H_INDEX)
     status_updates["pressure_l"] = _u16_be(payload, KJRH120L_PRESSURE_L_INDEX)
     capacity = _u16_be(payload, KJRH120L_UNIT_CAPACITY_INDEX)
     if capacity is not None:
         status_updates["unit_capacity_kw"] = capacity / 100
+    total_kwh, total_thermal = _read_kjrh120l_unit_counters(payload)
+    if total_kwh is not None:
+        status_updates["total_kwh"] = total_kwh
+    if total_thermal is not None:
+        status_updates["total_thermal_kwh"] = total_thermal
     status = dataclasses.replace(status, **status_updates)
 
     if sensors is None:

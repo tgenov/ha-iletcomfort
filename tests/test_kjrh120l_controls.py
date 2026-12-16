@@ -819,9 +819,12 @@ def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
     assert up_status.comp_running is True
     assert up_status.fan_speed_rpm == 530
     assert up_status.comp_current == 7
+    assert up_status.exv_drg == 104
     assert up_status.pressure_h == 1920
     assert up_status.pressure_l == 480
     assert up_status.unit_capacity_kw == 5.27
+    assert up_status.total_kwh == 143.7
+    assert up_status.total_thermal_kwh == 682
     assert updated.t3_temp == 0.0
     assert updated.t4_temp == 4.0
     assert updated.tp_temp == 69.0
@@ -856,9 +859,27 @@ def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
     assert ret_status.comp_running is None
     assert ret_status.fan_speed_rpm is None
     assert ret_status.comp_current is None
+    assert ret_status.exv_drg is None
     assert ret_status.pressure_h is None
     assert ret_status.pressure_l is None
     assert ret_status.unit_capacity_kw is None
+    # Cumulative lifetime energy counters survive retained push rebuilds (P2),
+    # including when rebuilding from a fresh base_status with None counters.
+    assert ret_status.total_kwh == 143.7
+    assert ret_status.total_thermal_kwh == 682
+    fresh_ret, _ = apply_kjrh120l_unit_params(
+        base_status, base_sensors, SOLIUS_413_0X10_BODY, retained=True
+    )
+    assert fresh_ret.comp_frq is None
+    assert fresh_ret.exv_drg is None
+    assert fresh_ret.total_kwh == 143.7
+    assert fresh_ret.total_thermal_kwh == 682
+    # Retained rebuild with an invalid 0x10 frame still clears live fields.
+    bad_ret, bad_ret_s = apply_kjrh120l_unit_params(
+        up_status, updated, b"\x10\xfe\x99\x99", retained=True
+    )
+    assert bad_ret.comp_frq is None and bad_ret.exv_drg is None
+    assert bad_ret_s is not None and bad_ret_s.twout_temp is None
     assert retained is not None
     assert retained.twout_temp is None
     assert retained.twin_temp is None
@@ -878,6 +899,9 @@ def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
         context=None,
     )
     assert phone_status.comp_frq is None
+    assert phone_status.exv_drg is None
+    assert phone_status.total_kwh == 143.7
+    assert phone_status.total_thermal_kwh == 682
     assert phone_status.comp_run_minutes is None
     assert phone_status.comp_total_run_hours == 373  # cumulative survives retained
     assert phone_sensors is not None and phone_sensors.twout_temp is None
@@ -933,10 +957,13 @@ def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
     sent_body[17] = 0x7F
     sent_body[23] = 0xFF
     sent_body[24:26] = b"\xff\xff"
+    sent_body[26:28] = b"\xff\xff"
     sent_body[90:94] = b"\xff\xff\xff\xff"
     sent_body[98] = 0xFF
     sent_body[102:104] = b"\xff\xff"
     sent_body[105:107] = b"\xff\xff"
+    sent_body[114:118] = b"\xff\xff\xff\xff"
+    sent_body[118:122] = b"\x00\x00\x00\x00"
     sent_st, sent_out = apply_kjrh120l_unit_params(
         base_status, base_sensors, bytes(sent_body), retained=False
     )
@@ -944,9 +971,21 @@ def test_kjrh120l_0x10_decodes_solius_413_water_outlet_and_guards():
     assert sent_st.comp_running is None
     assert sent_st.fan_speed_rpm is None
     assert sent_st.comp_current is None
+    assert sent_st.exv_drg is None
     assert sent_st.pressure_h is None
     assert sent_st.pressure_l is None
     assert sent_st.unit_capacity_kw is None
+    assert sent_st.total_kwh is None
+    assert sent_st.total_thermal_kwh is None
+    # Symmetric zero / 0xFFFFFFFF sentinels on energy counters stay None.
+    sym_body = bytearray(SOLIUS_413_0X10_BODY)
+    sym_body[114:118] = b"\x00\x00\x00\x00"
+    sym_body[118:122] = b"\xff\xff\xff\xff"
+    sym_st, _ = apply_kjrh120l_unit_params(
+        base_status, base_sensors, bytes(sym_body), retained=False
+    )
+    assert sym_st.total_kwh is None
+    assert sym_st.total_thermal_kwh is None
     assert sent_out is not None
     assert sent_out.twout_temp is None
     assert sent_out.odu_voltage is None
@@ -984,9 +1023,12 @@ def test_kjrh120l_0x10_248byte_inventor_and_0x0a_hmi_params():
     assert status.comp_running is True
     assert status.fan_speed_rpm == 550
     assert status.comp_current == 5
+    assert status.exv_drg == 80
     assert status.pressure_h == 1940
     assert status.pressure_l == 420
     assert status.unit_capacity_kw == 3.35
+    assert status.total_kwh == 704.05
+    assert status.total_thermal_kwh == 2072
     assert sensors.t3_temp == -2.0
     assert sensors.t4_temp == 0.0
     assert sensors.tp_temp == 74.0
@@ -1039,6 +1081,21 @@ def test_kjrh120l_0x10_248byte_inventor_and_0x0a_hmi_params():
         base_status, ITSSensors(), _framed_0x10(98), retained=False
     )
     assert st_107.unit_capacity_kw is None
+    # Trailer byte boundaries for exv_drg (body[27]), total_kwh (body[117]),
+    # and total_thermal_kwh (body[121]) must never fold the 0xFF trailer in.
+    st_28, _ = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(), _framed_0x10(19), retained=False
+    )
+    assert st_28.exv_drg is None
+    st_118, _ = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(), _framed_0x10(109), retained=False
+    )
+    assert st_118.total_kwh is None
+    st_122, _ = apply_kjrh120l_unit_params(
+        base_status, ITSSensors(), _framed_0x10(113), retained=False
+    )
+    assert st_122.total_kwh == 704.05
+    assert st_122.total_thermal_kwh is None
 
     def _framed_0x0a(payload_len: int) -> bytes:
         body = bytearray(8 + payload_len + 1)

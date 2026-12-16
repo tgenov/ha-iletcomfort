@@ -143,6 +143,7 @@ EXPECTED_ALL_OK: dict[str, list[str]] = {
     "kjrh120l_dual_snapshot_b_zone1_off_issue148": [],
     "kjrh120l_dual_issue142_keramys_v0183": ["kjrh_silent"],
     "kjrh120l_dual_inventor_0x10_0x0a_issue131": ["kjrh_silent"],
+    "kjrh120l_dual_inventor_0x10_0x0a_dec16_issue131": ["kjrh_silent"],
 }
 
 _SHORT = {
@@ -339,6 +340,7 @@ EXPECTED_LATCH = {
     "kjrh120l_dual_snapshot_a_issue148": True,
     "kjrh120l_dual_issue142_keramys_v0183": True,
     "kjrh120l_dual_inventor_0x10_0x0a_issue131": True,
+    "kjrh120l_dual_inventor_0x10_0x0a_dec16_issue131": True,
 }
 
 
@@ -424,6 +426,7 @@ EXPECTED_PLACEHOLDER_FLAG: dict[str, bool | None] = {
     "kjrh120l_dual_snapshot_b_zone1_off_issue148": None,
     "kjrh120l_dual_issue142_keramys_v0183": None,
     "kjrh120l_dual_inventor_0x10_0x0a_issue131": None,
+    "kjrh120l_dual_inventor_0x10_0x0a_dec16_issue131": None,
 }
 
 
