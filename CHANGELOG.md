@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.59.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.58.2...v0.59.0) (2026-12-16)
+
+
+### Features
+
+* **kjrh120l:** reflect Zone-1 mode in dual climate view and decode 0x10 energy & EXV ([#131](https://github.com/tgenov/ha-iletcomfort/issues/131)) ([#527](https://github.com/tgenov/ha-iletcomfort/issues/527)) ([98d81af](https://github.com/tgenov/ha-iletcomfort/commit/98d81aff1fd41a99eba17d28a76b696088ba9817))
+
 ## [0.58.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.58.1...v0.58.2) (2026-12-11)
 
 
