@@ -179,9 +179,12 @@
       "comp_running": true,
       "fan_speed_rpm": 550,
       "comp_current": 5,
+      "exv_drg": 80,
       "pressure_h": 1940,
       "pressure_l": 420,
       "unit_capacity_kw": 3.35,
+      "total_kwh": 704.05,
+      "total_thermal_kwh": 2072,
       "comp_run_minutes": 8699,
       "comp_total_run_hours": 373,
       "fan_total_run_hours": 371
@@ -204,6 +207,65 @@
       "dc_current": null,
       "tf_temp": 24.0,
       "water_flow": 111
+    }
+  },
+  {
+    "id": "kjrh120l_dual_inventor_0x10_0x0a_dec16_issue131",
+    "source_issue": "#131",
+    "hardware": "Inventor MX290-10S (KJRH-120L dual, 2026-12-16 active heating, EXV 128P, 1040.80 kWh elec / 2993 kWh thermal)",
+    "sn8": "17100003",
+    "expected_profile": "kjrh120l",
+    "expected_variant": "kjrh120l_dual",
+    "frames": {
+      "0x01": "01,fe,00,00,00,42,00,56,01,01,00,03,34,1e,30,32,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,01,02,02,4b,23,19,05,2d,19,19,05,3c,22,46,14,dd,00,01,01,09,03,01,01,c6,2f,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,30,ff,ff,ff,ff,00,00,00,01,00,00,00,00,00,1a,0c,10,17,27,00,00,00,00,00,ff",
+      "0x02": "02,fe,00,46,00,9f,00,5a,00,03,6e,08,00,00,03,60,16,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,00,00,32,00,00,ff",
+      "0x05": "05,fe,02,3a,02,45,00,0c,00,01,00,0c,00,0f,00,00,16,00,07,00,ff",
+      "0x10": "10,fe,04,38,05,09,00,ef,39,03,3c,06,01,c3,c6,0c,f2,f8,7f,03,00,00,00,0a,00,e3,00,10,0a,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,01,00,00,00,00,00,00,00,00,00,00,00,00,00,01,01,00,01,00,00,00,f8,dd,f1,07,dd,7f,f5,7f,00,07,a8,01,a4,c2,06,01,3c,25,e0,ff,ff,00,55,00,02,7c,00,02,00,ff,00,ff,00,00,01,96,90,00,04,91,30,00,01,96,90,00,04,91,30,00,e8,01,da,00,03,7c,96,30,28,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00",
+      "0x0a": "0a,fe,05,0a,05,63,00,c1,01,00,c4,01,a6,02,2b,02,28,02,31,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,0c,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,24,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,1c,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,36,34,ff,ff,ff,00,16,16,1a,0b,17,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,45,33,ff,ff,ff,ff,ff,ff,ff,ff,ff,ff,00,00,00,00,02,ff"
+    },
+    "expected_status": {
+      "mode": 0,
+      "set_temperature": 52,
+      "t5s_def": 52.0,
+      "kjrh120l_zone1_power": true,
+      "kjrh120l_dhw_power": false,
+      "kjrh120l_run_mode": 3,
+      "kjrh120l_zone1_setpoint": 52.0,
+      "kjrh120l_dhw_setpoint": 50.0,
+      "kjrh120l_outdoor_temp": 2.0,
+      "error_code": 0,
+      "comp_frq": 57,
+      "comp_running": true,
+      "fan_speed_rpm": 600,
+      "comp_current": 10,
+      "exv_drg": 128,
+      "pressure_h": 1960,
+      "pressure_l": 420,
+      "unit_capacity_kw": 6.36,
+      "total_kwh": 1040.8,
+      "total_thermal_kwh": 2993,
+      "comp_run_minutes": 422,
+      "comp_total_run_hours": 555,
+      "fan_total_run_hours": 552
+    },
+    "expected_sensors": {
+      "t3_temp": -1.0,
+      "t4_temp": 2.0,
+      "tp_temp": 72.0,
+      "twin_temp": 46.0,
+      "twout_temp": 52.0,
+      "th_temp": null,
+      "odu_voltage": 227,
+      "odu_current": null,
+      "t1_temp": 52.0,
+      "t2_temp": 45.0,
+      "t2b_temp": 67.0,
+      "buffer_tank_temp": 49.0,
+      "suction_temp": -2.0,
+      "dc_voltage": 370,
+      "dc_current": null,
+      "tf_temp": 28.0,
+      "water_flow": 85
     }
   }
 ]

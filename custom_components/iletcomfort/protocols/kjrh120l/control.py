@@ -26,6 +26,10 @@ from ...commands import (
 )
 from ..its import ITSStatus
 from ..views import (
+    HVAC_AUTO,
+    HVAC_COOL,
+    HVAC_HEAT,
+    HVAC_OFF,
     KJRH120L_ZONE1_READ_ONLY,
     ClimateView,
     EntitySupport,
@@ -308,14 +312,45 @@ def kjrh120l_is_dual(status: ITSStatus | None, zone1_latched: bool) -> bool:
     return bool(status is not None and kjrh120l_has_zone1(status.raw_body))
 
 
+_KJRH120L_DUAL_HVAC_MODES = (HVAC_OFF, HVAC_HEAT, HVAC_COOL, HVAC_AUTO)
+_KJRH120L_RUN_MODE_TO_HVAC = {
+    KJRH120L_RUN_MODE_HEAT: HVAC_HEAT,
+    KJRH120L_RUN_MODE_COOL: HVAC_COOL,
+    KJRH120L_RUN_MODE_AUTO: HVAC_AUTO,
+}
+
+
 def kjrh120l_climate_view(status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
     """Climate view: DHW control on pure-DHW units, a read-only Zone-1 card on dual.
 
-    A latched dual unit keeps showing the Zone-1 setpoint (body[12]) even when
-    Zone 1 is switched off, rather than flipping to the DHW setpoint (body[15]).
+    A latched dual unit keeps showing the Zone-1 mode and setpoint (body[8],
+    body[11..12]) rather than DHW power/setpoint (body[10], body[15]), so a
+    unit heating Zone 1 with DHW off reports its active Zone-1 mode (#131).
     """
     dual = kjrh120l_is_dual(status, ctx.kjrh120l_zone1_latched)
-    zone1 = kjrh120l_status(status).zone1_setpoint if dual else None
+    if dual:
+        kjrh = kjrh120l_status(status)
+        if kjrh.zone1_power is True and kjrh.run_mode is not None:
+            hvac_mode = _KJRH120L_RUN_MODE_TO_HVAC.get(kjrh.run_mode, HVAC_OFF)
+        else:
+            hvac_mode = HVAC_OFF
+        z1_range = kjrh120l_zone1_range(status) if status is not None else None
+        low, high = (
+            (float(z1_range[0]), float(z1_range[1]))
+            if z1_range is not None
+            else (float(KJRH120L_TEMP_MIN), float(KJRH120L_TEMP_MAX))
+        )
+        return ClimateView(
+            hvac_modes=_KJRH120L_DUAL_HVAC_MODES,
+            hvac_mode=hvac_mode,
+            target_temperature=kjrh.zone1_setpoint,
+            target_temperature_step=1.0,
+            min_temp=low,
+            max_temp=high,
+            supports_target_temperature=False,
+            supports_turn_on_off=False,
+            read_only_reason=KJRH120L_ZONE1_READ_ONLY,
+        )
     dhw_range = kjrh120l_dhw_range(status)
     temp_bounds = (
         (float(dhw_range[0]), float(dhw_range[1]))
@@ -325,9 +360,6 @@ def kjrh120l_climate_view(status: ITSStatus | None, ctx: ViewContext) -> Climate
     return legacy_climate_view(
         status,
         lambda _set_mode: temp_bounds,
-        read_only_reason=KJRH120L_ZONE1_READ_ONLY if dual else None,
-        controls_hidden=dual,
-        zone1_target=zone1,
     )
 
 

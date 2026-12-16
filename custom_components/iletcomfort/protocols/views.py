@@ -148,6 +148,7 @@ LEGACY_BOOST_MUTE = EntitySupport(exists=True, possible=True, available=True, wr
 HVAC_OFF = "off"
 HVAC_HEAT = "heat"
 HVAC_COOL = "cool"
+HVAC_AUTO = "auto"
 HVAC_FAN_ONLY = "fan_only"
 LEGACY_HVAC_MODES = (HVAC_OFF, HVAC_HEAT, HVAC_COOL, HVAC_FAN_ONLY)
 HEAT_OFF_MODES = (HVAC_OFF, HVAC_HEAT)
