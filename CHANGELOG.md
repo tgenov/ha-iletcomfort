@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.63.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.62.0...v0.63.0) (2026-12-17)
+
+
+### Features
+
+* **diagnostics:** probe legacy /thermal/analysis/result in energy_schema ([#539](https://github.com/tgenov/ha-iletcomfort/issues/539)) ([43d80fa](https://github.com/tgenov/ha-iletcomfort/commit/43d80fa8ddd310d2ca8a4df5fce0157bd28532f6))
+
 ## [0.62.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.61.0...v0.62.0) (2026-12-17)
 
 
