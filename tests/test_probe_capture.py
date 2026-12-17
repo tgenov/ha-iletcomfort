@@ -909,10 +909,121 @@ async def test_subtypes_probe_uses_adapter_build_query_for_every_dialect(
     fake_coord.session = _FakeSession()
     fake_coord.client = _FakeClient()
 
-    await _run_subtypes_probe(
+    result = await _run_subtypes_probe(
         fake_coord,
         label=None,
         captured_at=datetime(2026, 12, 4, tzinfo=UTC),
     )
 
-    assert sent == [adapter.build_query(subtype) for subtype in PROBE_SUBTYPES]
+    expected = [adapter.build_query(subtype) for subtype in PROBE_SUBTYPES]
+    expected += [cmd for _, cmd, _ in adapter.diagnostic_table_probes()]
+    assert sent == expected
+    assert ("tables" in result) is bool(adapter.diagnostic_table_probes())
+
+
+async def test_subtypes_probe_includes_kjr86t3_table_700_error_info() -> None:
+    """KJR-86T3 subtypes probe also captures table 700 (error_info) for #330."""
+    from datetime import datetime
+
+    from custom_components.iletcomfort.probe_capture import _run_subtypes_probe
+    from custom_components.iletcomfort.protocols.codecs import build_c3_frame
+    from custom_components.iletcomfort.protocols.kjr86t3 import (
+        KJR86T3_TABLE_ERROR_INFO,
+        build_kjr86t3_table_query,
+    )
+    from custom_components.iletcomfort.protocols.profile import KJR86T3_SN8
+
+    table_700_cmd = build_kjr86t3_table_query(KJR86T3_TABLE_ERROR_INFO)
+    # Build a synthetic table-700 reply: 00 02 bc ... with an ASCII fault code
+    # ("E8") and a planted 22-char serial to confirm defense-in-depth scrubbing.
+    reply_body = bytearray(48)
+    reply_body[0] = 0x00
+    reply_body[1:3] = KJR86T3_TABLE_ERROR_INFO.to_bytes(2, "big")
+    reply_body[5] = 0x83
+    reply_body[12:14] = b"E8"
+    reply_body[20 : 20 + len(PLANTED_SERIAL)] = PLANTED_SERIAL.encode("ascii")
+    table_700_reply = build_c3_frame(0x03, bytes(reply_body))
+
+    class _FakeSession:
+        async def async_run_authenticated_coro(self, func, *, reason: str):
+            return await func()
+
+    class _FakeClient:
+        async def async_query_hex_command(self, _code: str, cmd: str) -> str:
+            if cmd == table_700_cmd:
+                return table_700_reply
+            return build_c3_frame(0x03, bytes([0x01]))
+
+    class _FakeLock:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *_exc):
+            return None
+
+    fake_coord = MagicMock()
+    fake_coord.sn8 = KJR86T3_SN8
+    fake_coord.appliance_code = "APPL1"
+    fake_coord.device_lock = _FakeLock()
+    fake_coord.session = _FakeSession()
+    fake_coord.client = _FakeClient()
+
+    result = await _run_subtypes_probe(
+        fake_coord,
+        label="fault-capture",
+        captured_at=datetime(2026, 12, 18, tzinfo=UTC),
+    )
+
+    assert "tables" in result
+    t700 = result["tables"]["table_700"]
+    assert t700["outcome"] == "answered"
+    assert t700["body_len"] == len(reply_body)
+    assert PLANTED_SERIAL.encode("ascii").hex() not in t700["frame"].replace(",", "")
+    assert b"E8".hex() in t700["frame"].replace(",", "")
+
+
+async def test_subtypes_probe_classifies_kjr86t3_table_700_echo() -> None:
+    """An echoed table-700 query (body[0]==0x01) is classified as 'echo'."""
+    from datetime import datetime
+
+    from custom_components.iletcomfort.probe_capture import _run_subtypes_probe
+    from custom_components.iletcomfort.protocols.codecs import build_c3_frame
+    from custom_components.iletcomfort.protocols.kjr86t3 import (
+        KJR86T3_TABLE_ERROR_INFO,
+        build_kjr86t3_table_query,
+    )
+    from custom_components.iletcomfort.protocols.profile import KJR86T3_SN8
+
+    table_700_cmd = build_kjr86t3_table_query(KJR86T3_TABLE_ERROR_INFO)
+
+    class _FakeSession:
+        async def async_run_authenticated_coro(self, func, *, reason: str):
+            return await func()
+
+    class _FakeClient:
+        async def async_query_hex_command(self, _code: str, cmd: str) -> str:
+            if cmd == table_700_cmd:
+                return table_700_cmd  # exact echo of request
+            return build_c3_frame(0x03, bytes([0x01]))
+
+    class _FakeLock:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *_exc):
+            return None
+
+    fake_coord = MagicMock()
+    fake_coord.sn8 = KJR86T3_SN8
+    fake_coord.appliance_code = "APPL1"
+    fake_coord.device_lock = _FakeLock()
+    fake_coord.session = _FakeSession()
+    fake_coord.client = _FakeClient()
+
+    result = await _run_subtypes_probe(
+        fake_coord,
+        label=None,
+        captured_at=datetime(2026, 12, 18, tzinfo=UTC),
+    )
+
+    assert result["tables"]["table_700"]["outcome"] == "echo"

@@ -555,13 +555,19 @@ async def _run_subtypes_probe(
         for subtype in PROBE_SUBTYPES
     ]
     results = await _run_c3_probe(coordinator, kind="subtype", queries=queries)
-    return {
+    payload: dict[str, Any] = {
         "mode": PROBE_MODE_SUBTYPES,
         "label": label,
         "captured_at": captured_at.isoformat(),
         "sn8": coordinator.sn8,
         "subtypes": results,
     }
+    table_queries = adapter.diagnostic_table_probes()
+    if table_queries:
+        payload["tables"] = await _run_c3_probe(
+            coordinator, kind="table", queries=table_queries
+        )
+    return payload
 
 
 async def _run_energy_temp_profile_probe(
