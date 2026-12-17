@@ -424,8 +424,19 @@ async def test_capture_probe_energy_schema_queries_all_region_hosts(hass) -> Non
         energy_client.hosts = hosts
         energy_client.active_host = hosts[0]
 
+        recorded_all_info: list[tuple[str, str, str, str]] = []
+
         async def _fake_fetch(query, *, host=None):
             used_host = host or hosts[0]
+            if query.endpoint.value == "getAllInfoList":
+                recorded_all_info.append(
+                    (
+                        used_host,
+                        query.period.value,
+                        query.start.isoformat(),
+                        query.end.isoformat(),
+                    )
+                )
             if used_host == hosts[0] and query.endpoint.value == "getTotalDetail":
                 raise EnergyApiError("boom", code=500)
             if used_host == hosts[0] and query.endpoint.value == "getHourInfoList":
@@ -459,6 +470,10 @@ async def test_capture_probe_energy_schema_queries_all_region_hosts(hass) -> Non
         )
         assert resp["mode"] == PROBE_MODE_ENERGY_SCHEMA
         assert resp["day"] == "2026-12-15"
+        assert resp["daily_window"] == "2026-12-09..2026-12-15"
+        assert resp["week_window"] == "2026-12-13..2026-12-19"
+        assert resp["month_window"] == "2026-12-01..2026-12-31"
+        assert resp["year_window"] == "2026-01-01..2026-12-31"
         assert resp["label"] == "after-dec-8"
         assert set(resp["hosts"].keys()) == set(hosts)
         host0 = resp["hosts"][hosts[0]]
@@ -469,7 +484,24 @@ async def test_capture_probe_energy_schema_queries_all_region_hosts(hass) -> Non
         }
         assert host0["getHourInfoList"]["ok"] is True
         assert "newVendorField" in host0["getHourInfoList"]["shape"]["keys"]
+        assert host0["getAllInfoList"]["ok"] is True
+        assert host0["getAllInfoList:WEEK"]["ok"] is True
+        assert host0["getAllInfoList:MONTH"]["ok"] is True
+        assert host0["getAllInfoList:YEAR"]["ok"] is True
         assert resp["hosts"][hosts[1]]["getHourInfoList"]["ok"] is True
+        assert resp["hosts"][hosts[1]]["getAllInfoList:WEEK"]["ok"] is True
+        assert resp["hosts"][hosts[1]]["getAllInfoList:MONTH"]["ok"] is True
+        assert resp["hosts"][hosts[1]]["getAllInfoList:YEAR"]["ok"] is True
+        assert recorded_all_info == [
+            (hosts[0], "DAY", "2026-12-09", "2026-12-15"),
+            (hosts[0], "WEEK", "2026-12-13", "2026-12-19"),
+            (hosts[0], "MONTH", "2026-12-01", "2026-12-31"),
+            (hosts[0], "YEAR", "2026-01-01", "2026-12-31"),
+            (hosts[1], "DAY", "2026-12-09", "2026-12-15"),
+            (hosts[1], "WEEK", "2026-12-13", "2026-12-19"),
+            (hosts[1], "MONTH", "2026-12-01", "2026-12-31"),
+            (hosts[1], "YEAR", "2026-01-01", "2026-12-31"),
+        ]
 
         dumped = json.dumps(resp)
         assert PLANTED_SERIAL not in dumped
