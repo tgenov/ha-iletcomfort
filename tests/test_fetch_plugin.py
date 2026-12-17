@@ -364,3 +364,158 @@ def test_main_handles_a_rejected_token_with_a_half_set_environment(tmp_path, mon
 
     assert rc != 0
     assert "14005" in capsys.readouterr().err
+
+
+# --- ibuildinghvac.com unauthenticated source -------------------------------
+
+def test_build_ibuilding_download_url_encodes_query_params() -> None:
+    url = fetch_plugin.build_ibuilding_download_url("171H120F", region="eu")
+
+    assert url.startswith("https://eu.ibuildinghvac.com/pluginInfo/download?")
+    assert "deviceSn8=171H120F" in url
+    assert "deviceType=0xC3" in url
+    assert "appClientType=ios" in url
+
+
+def _make_valid_zip() -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("T0xC3/weex.js", "// ok")
+    return buf.getvalue()
+
+
+def test_main_ibuilding_source_downloads_without_credentials(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """--source ibuilding needs no Dollin credentials or cached token."""
+    seen: list[str] = []
+    valid_zip = _make_valid_zip()
+
+    def fake_get(self, url, **kwargs):
+        seen.append(url)
+        return _FakeResponse(content=valid_zip)
+
+    monkeypatch.setattr("requests.Session.get", fake_get, raising=True)
+
+    rc = fetch_plugin.main(
+        [
+            "--source", "ibuilding",
+            "--region", "eu",
+            "--model", "171H120F",
+            "--out-dir", str(tmp_path),
+        ],
+        env={},
+    )
+
+    assert rc == 0
+    assert len(seen) == 1
+    assert "deviceSn8=171H120F" in seen[0]
+    saved = tmp_path / "171H120F_0xC3_ibuilding.zip"
+    assert saved.read_bytes() == valid_zip
+    assert "Saved" in capsys.readouterr().out
+
+
+def test_main_ibuilding_rejects_non_zip_response(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    def fake_get(self, url, **kwargs):
+        return _FakeResponse(content=b'{"code":404,"msg":"not found"}')
+
+    monkeypatch.setattr("requests.Session.get", fake_get, raising=True)
+
+    rc = fetch_plugin.main(
+        [
+            "--source", "ibuilding",
+            "--region", "eu",
+            "--model", "171ZZZZZ",
+            "--out-dir", str(tmp_path),
+        ],
+        env={},
+    )
+
+    assert rc != 0
+    assert "not a valid zip" in capsys.readouterr().err.lower()
+    assert not list(tmp_path.glob("*.zip"))
+
+
+def test_main_list_models_queries_ibuilding_catalogue_without_credentials(
+    monkeypatch, capsys
+) -> None:
+    seen: list[tuple[str, dict]] = []
+
+    def fake_post(self, url, **kwargs):
+        seen.append((url, kwargs.get("headers", {})))
+        return _FakeResponse(
+            {
+                "code": 0,
+                "data": [
+                    {"deviceType": "0xC3", "deviceSn8": "171H120F", "modelName": "ATW"},
+                    {"deviceType": "0xC3", "deviceSn8": "17186T3A", "modelName": "86T3"},
+                ],
+            }
+        )
+
+    monkeypatch.setattr("requests.Session.post", fake_post, raising=True)
+
+    rc = fetch_plugin.main(["--list-models", "--region", "eu"], env={})
+
+    assert rc == 0
+    assert len(seen) == 1
+    url, headers = seen[0]
+    assert url == "https://eu.ibuildinghvac.com/api/apps-oem/v1/plugInfo/getModel?brand=iLetComfort"
+    assert "sign" in headers
+    assert "accessToken" not in headers
+    out = capsys.readouterr().out
+    assert "171H120F" in out
+    assert "17186T3A" in out
+
+
+def test_main_ibuilding_metadata_only_returns_usage_error(tmp_path, capsys) -> None:
+    rc = fetch_plugin.main(
+        ["--source", "ibuilding", "--region", "eu", "--model", "171H120F", "--metadata-only"],
+        env={},
+    )
+    assert rc == 2
+    assert "--list-models" in capsys.readouterr().err
+
+
+def test_main_ibuilding_unpack_extracts_bundle(tmp_path, monkeypatch) -> None:
+    valid_zip = _make_valid_zip()
+
+    def fake_get(self, url, **kwargs):
+        return _FakeResponse(content=valid_zip)
+
+    monkeypatch.setattr("requests.Session.get", fake_get, raising=True)
+
+    rc = fetch_plugin.main(
+        [
+            "--source", "ibuilding",
+            "--region", "eu",
+            "--model", "171H120F",
+            "--out-dir", str(tmp_path),
+            "--unpack",
+        ],
+        env={},
+    )
+    assert rc == 0
+    assert (tmp_path / "171H120F_0xC3_ibuilding" / "T0xC3" / "weex.js").is_file()
+
+
+def test_main_list_models_handles_non_dict_json_cleanly(monkeypatch, capsys) -> None:
+    def fake_post(self, url, **kwargs):
+        return _FakeResponse(["unexpected-list"])
+
+    monkeypatch.setattr("requests.Session.post", fake_post, raising=True)
+
+    rc = fetch_plugin.main(["--list-models", "--region", "eu"], env={})
+    assert rc == 1
+    assert "Model list failed" in capsys.readouterr().err
+
+
+def test_main_requires_model_when_not_listing() -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        fetch_plugin.main([], env={})
+    assert excinfo.value.code == 2
