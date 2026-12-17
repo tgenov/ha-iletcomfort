@@ -444,11 +444,6 @@ def test_atw_template_sensor_variants_are_unavailable(name):
 @pytest.mark.parametrize(
     "body",
     [
-        # Idle slot tag (0x05) is not an allowed idle mode tag (0x02/0x03).
-        _bytes(
-            "02,00,03,1e,00,00,00,00,05,1e,00,00,00,00,03,1e,00,00,00,00,"
-            "03,1e,00,00,00,00,03,1e,00,00,00,00,03,1e,00,00,00,00"
-        ),
         # Disallowed tag byte (0x04) in a schedule slot.
         _bytes(
             "02,00,04,19,00,00,00,00,03,28,07,1e,00,00,02,0c,00,00,00,00,"

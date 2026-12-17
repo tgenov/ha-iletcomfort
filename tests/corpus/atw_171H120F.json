@@ -568,5 +568,37 @@
       "twin_temp": null,
       "twout_temp": null
     }
+  },
+  {
+    "id": "atw_aiwa_25byte_38byte_idle_05_schedule_issue530",
+    "source_issue": "#530",
+    "hardware": "AIWA ATW monoblock (25-byte Space+DHW status + 38-byte 0x02 schedule with active 0x05 slot and idle 0x05/0x03 slots)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_rotenso_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,05,15,60,03,03,28,28,28,f6,37,19,19,05,3c,23,19,05,3c,22,3c,28,1e,00,80",
+      "0x02": "02,00,05,2d,0a,00,12,00,05,18,00,00,00,00,05,18,00,00,00,00,05,18,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00",
+      "0x05": "05,00,0c,00,0f,00,16,00,07,00",
+      "0x07": "05,00,06,00,0d,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "pump_system": true,
+      "set_temperature": 40,
+      "t5s_def": 40.0,
+      "box_bottom_temp": 30.0,
+      "error_code": 0,
+      "comp_running": null,
+      "comp_frq": null
+    },
+    "expected_sensors": {
+      "th_temp": 30.0,
+      "t4_temp": null,
+      "twin_temp": null,
+      "twout_temp": null
+    }
   }
 ]
