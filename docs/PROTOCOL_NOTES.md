@@ -1015,5 +1015,39 @@ iOS v1.7.3 (`com.btri.OEMPlus`):
     - Request body: `{"deviceinfo": {...}, "msg": {"data": "<hex string>"}}`.
     - Response (`HexToJSONDecodeModel`): `{"code": 0, "data": {"status": {...}}}`.
 
+---
 
+### `ibuildinghvac.com` plugin download & legacy `171H120F` power-display endpoint (#529, 2026-12-17)
+
+Traced from `OEMPlusDataKit.framework` (`UserDeviceResponseModel.downLoadResponse.urlPath`,
+`PluginManager.swift`) and confirmed live by running `iLetComfort` iOS v1.7.3 in Demo Mode:
+
+- **Why Dollin `/v1/product/upgrade/plugin/get/latest` returns `2200004` for `171H120F`:**
+  `iLetComfort` v1.7.3 does not use `/v1/product/upgrade/plugin/get/latest`. Device model metadata
+  comes from `POST https://eu.ibuildinghvac.com/api/apps-oem/v1/plugInfo/getModel?brand=iLetComfort`
+  (Dollin v1 app-key headers, no `accessToken` required), and Weex plugin zip archives are served
+  directly from `ibuildinghvac.com` with **no authentication**:
+  ```text
+  GET https://eu.ibuildinghvac.com/pluginInfo/download?appVersion=1.0.0&appClientType=ios&deviceType=0xC3&deviceSn8=171H120F
+  ```
+  (Demo bundles use `/pluginInfo/download/demo?...&deviceSn8=DEMO_<sn8>`.)
+- **Two distinct Energy UIs inside the `171H120F` Weex bundle (`T0xC3/`):**
+  1. `MthermalEnergy.js` (`v3` — 7 tabs `TOTAL/INSTANT/HOUR/DAY/WEEK/MONTH/YEAR`): calls
+     `/api/apps-oem/v3/energy/getHourInfoList` and `/api/apps-oem/v3/energy/getAllInfoList`
+     (`DAY`/`WEEK`/`MONTH`/`YEAR`), matching `energy_cloud.py` byte-for-byte.
+  2. `oldProject/pages/power-display.js` (4 tabs `Day/Week/Month/Year`, stacked
+     `TBH/IBH/Cool/Heat/DHW/Standby` bars + 3 overlaid temperature curves, opened from
+     `MthermalMorePage.js` → `power_display` when `IS_SHOW_VERSION1_ELECTRIC && !isNewProtocol`):
+     calls a separate legacy endpoint directly with plain `Content-Type: application/json` (no
+     Dollin `accessToken` or v1 signature in JS):
+     - **URL:** `POST https://hbtapp-prod.midea.com/thermal/analysis/result`
+     - **Body:** `{"sn": "<32-char SN>", "reportTimeType": "DAY|WEEK|MONTH|YEAR", "startTime": "<UTC YYYY-MM-DD HH:mm:ss>", "endTime": "<UTC YYYY-MM-DD HH:mm:ss>", "deviceNumber": 0}`
+     - **Response fields:** `totalPowerReport.powerReportList[]` (`periodOfTime`,
+       `theHeatingPower`, `theHotWaterPower`, `theRefrigerationPower`, `theNoPatternPower`),
+       `totalAuxiliaryRunningReport.auxiliaryRunningTimeReportList[]` (`tbhElectricity`,
+       `ibhElectricity`, `ibh2Electricity`), and `temperatureReportList[]`.
+     - **Status (#529):** Added as a read-only, shape-only diagnostic probe under
+       `iletcomfort.capture_probe` (`mode: energy_schema` → `thermal_analysis`) to confirm whether
+       this endpoint still carries post-Dec-8 daily/weekly data for affected `171H120F` units before
+       deciding on any recorder fallback.
 

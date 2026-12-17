@@ -34,6 +34,8 @@ from custom_components.iletcomfort.probe_capture import (
     PROBE_MODE_SNAPSHOT,
     PROBE_MODE_SUBTYPES,
     SERVICE_CAPTURE_PROBE,
+    THERMAL_ANALYSIS_URL,
+    _async_probe_thermal_analysis,
     extract_hourly_temperatures,
     redact_probe_body,
     redact_probe_frame,
@@ -399,10 +401,66 @@ def test_summarize_energy_shape_redacts_sensitive_keys_enums_and_enforces_limits
 
 
 async def test_capture_probe_energy_schema_queries_all_region_hosts(hass) -> None:
+    thermal_calls: list[tuple[str, dict[str, object]]] = []
+
+    class _FakeResp:
+        def __init__(self, status: int, body: bytes) -> None:
+            self.status = status
+            self.headers: dict[str, str] = {"Content-Length": str(len(body))}
+            self._body = body
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        class _Content:
+            def __init__(self, data: bytes) -> None:
+                self._data = data
+
+            async def iter_chunked(self, _size: int):
+                yield self._data
+
+        @property
+        def content(self):
+            return self._Content(self._body)
+
+    class _FakeWebSession:
+        def post(self, url, *, data=None, headers=None, timeout=None, allow_redirects=None):
+            assert allow_redirects is False
+            payload = json.loads(data.decode("utf-8") if isinstance(data, bytes) else data)
+            thermal_calls.append((url, payload))
+            body = json.dumps(
+                {
+                    "sn": PLANTED_SERIAL,
+                    "totalPowerReport": {
+                        "powerReportList": [
+                            {
+                                "periodOfTime": "2026-12-15",
+                                "theHeatingPower": 5.7,
+                                "theHotWaterPower": 2.1,
+                                "theNoPatternPower": 0.4,
+                            }
+                        ]
+                    },
+                    "totalAuxiliaryRunningReport": {
+                        "auxiliaryRunningTimeReportList": [
+                            {"periodOfTime": "2026-12-15", "tbhElectricity": 4.2}
+                        ]
+                    },
+                }
+            ).encode("utf-8")
+            return _FakeResp(200, body)
+
     with (
         patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
         patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
         patch("custom_components.iletcomfort.coordinator.EnergyCloudClient") as e_cls,
+        patch(
+            "custom_components.iletcomfort.probe_capture.async_get_clientsession",
+            return_value=_FakeWebSession(),
+        ),
     ):
         client = cls.return_value
         client.access_token = "tok-secret"
@@ -507,11 +565,138 @@ async def test_capture_probe_energy_schema_queries_all_region_hosts(hass) -> Non
         assert PLANTED_SERIAL not in dumped
         assert "42.7" not in dumped
         assert "12.34" not in dumped
+        assert "5.7" not in dumped
+        assert "4.2" not in dumped
         assert "tok-secret" not in dumped
+        assert resp["thermal_analysis"]["url"] == THERMAL_ANALYSIS_URL
+        assert resp["thermal_analysis"]["results"]["DAY"]["ok"] is True
+        assert resp["thermal_analysis"]["results"]["WEEK"]["ok"] is True
+        assert (
+            "totalPowerReport"
+            in resp["thermal_analysis"]["results"]["WEEK"]["shape"]["keys"]
+        )
+        assert [c[1]["reportTimeType"] for c in thermal_calls] == ["DAY", "WEEK"]
 
         diag = await async_get_config_entry_diagnostics(hass, entry)
         assert "energy_schema" in diag["probe_captures"]
         assert PLANTED_SERIAL not in json.dumps(diag["probe_captures"]["energy_schema"])
+
+
+async def test_probe_thermal_analysis_handles_errors_without_leaking_text() -> None:
+    class _FailingSession:
+        def post(self, url, **kwargs):
+            raise RuntimeError(f"secret {PLANTED_SERIAL} exploded")
+
+    result = await _async_probe_thermal_analysis(
+        _FailingSession(),
+        PLANTED_SERIAL,
+        target_day=date(2026, 12, 16),
+        week_start=date(2026, 12, 13),
+        week_end=date(2026, 12, 19),
+    )
+    assert result["url"] == THERMAL_ANALYSIS_URL
+    assert result["results"]["DAY"] == {
+        "ok": False,
+        "http_status": None,
+        "error_type": "RuntimeError",
+    }
+    assert result["results"]["WEEK"] == {
+        "ok": False,
+        "http_status": None,
+        "error_type": "RuntimeError",
+    }
+    assert PLANTED_SERIAL not in json.dumps(result)
+
+
+async def test_probe_thermal_analysis_http_status_oversized_invalid_json_and_cancel() -> None:
+    import asyncio
+
+    class _Resp:
+        def __init__(self, status: int, body: bytes, cl: str | None = None) -> None:
+            self.status = status
+            self.headers: dict[str, str] = {} if cl is None else {"Content-Length": cl}
+            self._body = body
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        class _Content:
+            def __init__(self, data: bytes) -> None:
+                self._data = data
+
+            async def iter_chunked(self, _size: int):
+                yield self._data
+
+        @property
+        def content(self):
+            return self._Content(self._body)
+
+    responses = iter(
+        [
+            _Resp(404, f"not found {PLANTED_SERIAL}".encode()),
+            _Resp(200, b"not-json " + PLANTED_SERIAL.encode()),
+        ]
+    )
+
+    class _Session:
+        def post(self, url, **kwargs):
+            return next(responses)
+
+    res = await _async_probe_thermal_analysis(
+        _Session(),
+        PLANTED_SERIAL,
+        target_day=date(2026, 12, 16),
+        week_start=date(2026, 12, 13),
+        week_end=date(2026, 12, 19),
+    )
+    assert res["results"]["DAY"] == {
+        "ok": False,
+        "http_status": 404,
+        "error_type": "HttpStatusError",
+    }
+    assert res["results"]["WEEK"] == {
+        "ok": False,
+        "http_status": 200,
+        "error_type": "JSONDecodeError",
+    }
+    assert PLANTED_SERIAL not in json.dumps(res)
+
+    oversized_responses = iter(
+        [
+            _Resp(200, b"", cl=str(10 * 1024 * 1024)),
+            _Resp(200, b"x" * (6 * 1024 * 1024)),
+        ]
+    )
+
+    class _OversizedSession:
+        def post(self, url, **kwargs):
+            return next(oversized_responses)
+
+    res_big = await _async_probe_thermal_analysis(
+        _OversizedSession(),
+        PLANTED_SERIAL,
+        target_day=date(2026, 12, 16),
+        week_start=date(2026, 12, 13),
+        week_end=date(2026, 12, 19),
+    )
+    assert res_big["results"]["DAY"]["error_type"] == "ResponseTooLarge"
+    assert res_big["results"]["WEEK"]["error_type"] == "ResponseTooLarge"
+
+    class _CancelSession:
+        def post(self, url, **kwargs):
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await _async_probe_thermal_analysis(
+            _CancelSession(),
+            PLANTED_SERIAL,
+            target_day=date(2026, 12, 16),
+            week_start=date(2026, 12, 13),
+            week_end=date(2026, 12, 19),
+        )
 
 
 async def test_phone_app_mode_allows_snapshot_but_refuses_cloud_probes(hass) -> None:
