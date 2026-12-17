@@ -12,6 +12,7 @@ in **Download diagnostics**.
 from __future__ import annotations
 
 import calendar
+import json
 import logging
 import math
 import re
@@ -20,14 +21,22 @@ from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
+import aiohttp
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import CONF_REGION, DEFAULT_REGION, DOMAIN
 from .dollin_protocol import ApiError
-from .energy_cloud import EnergyCloudError, EnergyPeriod, EnergyQuery
+from .energy_cloud import (
+    DEFAULT_TIMEOUT,
+    MAX_RESPONSE_BYTES,
+    EnergyCloudError,
+    EnergyPeriod,
+    EnergyQuery,
+)
 from .protocols import build_page_query, get_adapter, page_reply_matches
 from .protocols.codecs import extract_c3_body, parse_hex_response
 from .protocols.redact import (
@@ -61,6 +70,9 @@ PROBE_SLOTS = ("a", "b")
 # Standard read-only page and subtype probe sets.
 PROBE_PAGES = (0x2010, 0x2F10, 0x2F12, 0x2F17)
 PROBE_SUBTYPES = (0x01, 0x02, 0x05, 0x07, 0x0A, 0x10)
+# Legacy 171H120F power-display endpoint (oldProject/pages/power-display.js, #529).
+THERMAL_ANALYSIS_URL = "https://hbtapp-prod.midea.com/thermal/analysis/result"
+_THERMAL_READ_CHUNK_BYTES = 64 * 1024
 
 
 _build_page_query = build_page_query
@@ -619,6 +631,101 @@ async def _run_energy_temp_profile_probe(
     }
 
 
+async def _async_probe_thermal_analysis(
+    websession: Any,
+    sn: str,
+    *,
+    target_day: date,
+    week_start: date,
+    week_end: date,
+) -> dict[str, Any]:
+    """Probe the legacy 171H120F ``/thermal/analysis/result`` endpoint (#529).
+
+    Returns only HTTP status and privacy-safe structural shapes (no values or
+    serial numbers). Never raises on network/HTTP/JSON failures.
+    """
+    windows = (
+        ("DAY", f"{target_day.isoformat()} 00:00:00", f"{target_day.isoformat()} 23:59:59"),
+        ("WEEK", f"{week_start.isoformat()} 00:00:00", f"{week_end.isoformat()} 23:59:59"),
+    )
+    timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT)
+    results: dict[str, Any] = {}
+    for report_type, start_ts, end_ts in windows:
+        body_bytes = json.dumps(
+            {
+                "sn": sn,
+                "reportTimeType": report_type,
+                "startTime": start_ts,
+                "endTime": end_ts,
+                "deviceNumber": 0,
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        status: int | None = None
+        try:
+            async with websession.post(
+                THERMAL_ANALYSIS_URL,
+                data=body_bytes,
+                headers={"Content-Type": "application/json"},
+                timeout=timeout,
+                allow_redirects=False,
+            ) as response:
+                status = int(response.status)
+                if status != 200:
+                    results[report_type] = {
+                        "ok": False,
+                        "http_status": status,
+                        "error_type": "HttpStatusError",
+                    }
+                    continue
+                raw_cl = response.headers.get("Content-Length")
+                if raw_cl is not None:
+                    try:
+                        content_length = int(raw_cl)
+                    except ValueError:
+                        content_length = None
+                    if content_length is not None and content_length > MAX_RESPONSE_BYTES:
+                        results[report_type] = {
+                            "ok": False,
+                            "http_status": status,
+                            "error_type": "ResponseTooLarge",
+                        }
+                        continue
+                chunks: list[bytes] = []
+                total = 0
+                oversized = False
+                async for chunk in response.content.iter_chunked(_THERMAL_READ_CHUNK_BYTES):
+                    total += len(chunk)
+                    if total > MAX_RESPONSE_BYTES:
+                        oversized = True
+                        break
+                    chunks.append(chunk)
+                if oversized:
+                    results[report_type] = {
+                        "ok": False,
+                        "http_status": status,
+                        "error_type": "ResponseTooLarge",
+                    }
+                    continue
+                parsed = json.loads(b"".join(chunks).decode("utf-8"))
+        except Exception as err:
+            results[report_type] = {
+                "ok": False,
+                "http_status": status,
+                "error_type": type(err).__name__,
+            }
+        else:
+            results[report_type] = {
+                "ok": True,
+                "http_status": status,
+                "shape": summarize_energy_shape(parsed),
+            }
+    return {
+        "url": THERMAL_ANALYSIS_URL,
+        "results": results,
+    }
+
+
 async def _run_energy_schema_probe(
     coordinator: ILetComfortCoordinator,
     *,
@@ -690,6 +797,14 @@ async def _run_energy_schema_probe(
                 }
         hosts_out[host] = host_results
 
+    thermal_analysis = await _async_probe_thermal_analysis(
+        async_get_clientsession(coordinator.hass),
+        sn,
+        target_day=target_day,
+        week_start=week_start,
+        week_end=week_end,
+    )
+
     return {
         "mode": PROBE_MODE_ENERGY_SCHEMA,
         "label": label,
@@ -702,6 +817,7 @@ async def _run_energy_schema_probe(
         "month_window": f"{month_start.isoformat()}..{month_end.isoformat()}",
         "year_window": f"{year_start.isoformat()}..{year_end.isoformat()}",
         "hosts": hosts_out,
+        "thermal_analysis": thermal_analysis,
     }
 
 
