@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.59.1...v0.60.0) (2026-12-17)
+
+
+### Features
+
+* **diagnostics:** add energy_schema mode to capture_probe ([#533](https://github.com/tgenov/ha-iletcomfort/issues/533)) ([fdca4e3](https://github.com/tgenov/ha-iletcomfort/commit/fdca4e3273fb1fde6b464a55a0b793c553085862))
+
 ## [0.59.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.59.0...v0.59.1) (2026-12-17)
 
 
