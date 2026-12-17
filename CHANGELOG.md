@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.62.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.61.0...v0.62.0) (2026-12-17)
+
+
+### Features
+
+* **diagnostics:** probe WEEK/MONTH/YEAR periods in energy_schema ([#529](https://github.com/tgenov/ha-iletcomfort/issues/529)) ([#537](https://github.com/tgenov/ha-iletcomfort/issues/537)) ([8ed9105](https://github.com/tgenov/ha-iletcomfort/commit/8ed91050ab77ef629aac977b824f5c838bc1d72b))
+
 ## [0.61.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.60.0...v0.61.0) (2026-12-17)
 
 
