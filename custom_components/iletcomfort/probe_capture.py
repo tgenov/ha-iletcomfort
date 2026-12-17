@@ -11,6 +11,7 @@ in **Download diagnostics**.
 
 from __future__ import annotations
 
+import calendar
 import logging
 import math
 import re
@@ -641,38 +642,49 @@ async def _run_energy_schema_probe(
     )
     energy_client = coordinator.get_energy_client()
     daily_start = target_day - timedelta(days=6)
-    queries = (
-        EnergyQuery.start_date(sn),
-        EnergyQuery.energy_latest(sn),
-        EnergyQuery.total_detail(sn),
-        EnergyQuery.summary_detail(sn),
-        EnergyQuery.hour_info(sn, target_day),
-        EnergyQuery.all_info(sn, EnergyPeriod.DAY, daily_start, target_day),
+    days_since_sunday = (target_day.weekday() + 1) % 7
+    week_start = target_day - timedelta(days=days_since_sunday)
+    week_end = week_start + timedelta(days=6)
+    month_start = target_day.replace(day=1)
+    month_end = target_day.replace(
+        day=calendar.monthrange(target_day.year, target_day.month)[1]
+    )
+    year_start = date(target_day.year, 1, 1)
+    year_end = date(target_day.year, 12, 31)
+    queries: tuple[tuple[str, EnergyQuery], ...] = (
+        ("getStartDateForSn", EnergyQuery.start_date(sn)),
+        ("getEnergyLatest", EnergyQuery.energy_latest(sn)),
+        ("getTotalDetail", EnergyQuery.total_detail(sn)),
+        ("getSummaryDetail", EnergyQuery.summary_detail(sn)),
+        ("getHourInfoList", EnergyQuery.hour_info(sn, target_day)),
+        ("getAllInfoList", EnergyQuery.all_info(sn, EnergyPeriod.DAY, daily_start, target_day)),
+        ("getAllInfoList:WEEK", EnergyQuery.all_info(sn, EnergyPeriod.WEEK, week_start, week_end)),
+        ("getAllInfoList:MONTH", EnergyQuery.all_info(sn, EnergyPeriod.MONTH, month_start, month_end)),
+        ("getAllInfoList:YEAR", EnergyQuery.all_info(sn, EnergyPeriod.YEAR, year_start, year_end)),
     )
     hosts_out: dict[str, dict[str, Any]] = {}
     for host in energy_client.hosts:
         host_results: dict[str, Any] = {}
-        for query in queries:
-            endpoint_name = query.endpoint.value
+        for result_key, query in queries:
             try:
                 resp = await coordinator.session.async_run_authenticated_coro(
                     partial(energy_client.async_fetch, query, host=host),
-                    reason=f"diagnostic energy schema ({endpoint_name})",
+                    reason=f"diagnostic energy schema ({result_key})",
                 )
             except EnergyCloudError as err:
-                host_results[endpoint_name] = {
+                host_results[result_key] = {
                     "ok": False,
                     "error_type": type(err).__name__,
                     "error_code": err.code,
                 }
             except Exception as err:
-                host_results[endpoint_name] = {
+                host_results[result_key] = {
                     "ok": False,
                     "error_type": type(err).__name__,
                     "error_code": None,
                 }
             else:
-                host_results[endpoint_name] = {
+                host_results[result_key] = {
                     "ok": True,
                     "shape": summarize_energy_shape(resp.data),
                 }
@@ -686,6 +698,9 @@ async def _run_energy_schema_probe(
         "region": region,
         "day": target_day.isoformat(),
         "daily_window": f"{daily_start.isoformat()}..{target_day.isoformat()}",
+        "week_window": f"{week_start.isoformat()}..{week_end.isoformat()}",
+        "month_window": f"{month_start.isoformat()}..{month_end.isoformat()}",
+        "year_window": f"{year_start.isoformat()}..{year_end.isoformat()}",
         "hosts": hosts_out,
     }
 
