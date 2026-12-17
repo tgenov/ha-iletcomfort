@@ -76,6 +76,7 @@ from .energy_cloud import (
     ENERGY_HOSTS,
     EnergyCloudClient,
     EnergyCloudError,
+    EnergyPeriod,
     EnergyRegionError,
     EnergySignatureError,
 )
@@ -87,6 +88,7 @@ from .energy_history import (
     RequestWindow,
     TimeRule,
     merge_results,
+    parse_daily,
     parse_hourly,
 )
 from .energy_policy import (
@@ -233,6 +235,10 @@ class EnergyClient(Protocol):
     async def async_get_start_date(self, sn: str) -> Any: ...
 
     async def async_get_hour_info_list(self, sn: str, day: date) -> Any: ...
+
+    async def async_get_all_info_list(
+        self, sn: str, period: EnergyPeriod, start: date, end: date,
+    ) -> Any: ...
 
 
 class _StopSync(Exception):
@@ -736,6 +742,42 @@ class EnergyHistorySync:
         range_start = windows[0].point_range(rule)[0]
         range_end = windows[-1].point_range(rule)[1]
         now = self._now()
+        today = self.today(rule)
+
+        # Past days whose hourly endpoint returned no imported points fall back
+        # to getAllInfoList (DAY), writing one point at first_instant_of_day
+        # without ever overwriting existing hourly rows (#529).
+        missing_past: list[tuple[date, RequestWindow]] = [
+            (day, window)
+            for day, window, result in zip(days, windows, results, strict=True)
+            if day < today and not any((p.metric, p.category) in _IMPORTED for p in result.points)
+        ]
+        fallback_windows: dict[datetime, tuple[datetime, datetime]] = {}
+        fallback_points: list[EnergyPoint] = []
+        if missing_past:
+            first_missing = missing_past[0][0]
+            last_missing = missing_past[-1][0]
+            daily_data = await self._async_request(
+                self._client.async_get_all_info_list,
+                serial,
+                EnergyPeriod.DAY,
+                first_missing,
+                last_missing,
+            )
+            daily_result = parse_daily(daily_data, first_missing, last_missing, rule)
+            self.status.parse_issues.update(kind.value for kind in daily_result.counts().elements())
+            fallback_windows = {
+                window.start_utc: (window.start_utc, window.end_utc)
+                for _, window in missing_past
+            }
+            fallback_points = [
+                point
+                for point in daily_result.points
+                if (point.metric, point.category) in _IMPORTED
+                and point.start_utc in fallback_windows
+                and point.start_utc + _HOUR <= now
+            ]
+
         grouped: dict[tuple[Metric, Category], list[EnergyPoint]] = {}
         for point in merged.points:
             key = (point.metric, point.category)
@@ -744,10 +786,22 @@ class EnergyHistorySync:
             if key not in _IMPORTED or point.start_utc + _HOUR > now:
                 continue
             grouped.setdefault(key, []).append(point)
+        for point in fallback_points:
+            grouped.setdefault((point.metric, point.category), []).append(point)
+
+        used_fallback_starts: set[datetime] = set()
         for key in IMPORTED_STATISTICS:
             points = grouped.get(key)
             if points:
-                await self._async_write(key, points, range_start, range_end)
+                used = await self._async_write(
+                    key,
+                    points,
+                    range_start,
+                    range_end,
+                    fallback_windows=fallback_windows,
+                )
+                used_fallback_starts.update(used)
+        self.status.daily_fallback_days += len(used_fallback_starts)
         self.status.days += len(days)
 
     async def _async_write(
@@ -756,12 +810,34 @@ class EnergyHistorySync:
         points: Sequence[EnergyPoint],
         range_start: datetime,
         range_end: datetime,
-    ) -> None:
+        *,
+        fallback_windows: Mapping[datetime, tuple[datetime, datetime]] | None = None,
+    ) -> set[datetime]:
         metric, category = key
         sid = statistic_id(self._host.appliance_code, metric, category)
         stored = await self._store.async_read(sid, range_start, range_end)
+        used_fallback_starts: set[datetime] = set()
+        effective_points: Sequence[EnergyPoint] = points
+        if fallback_windows:
+            filtered: list[EnergyPoint] = []
+            for point in points:
+                day_window = fallback_windows.get(point.start_utc)
+                if day_window is not None:
+                    day_start, day_end = day_window
+                    if any(
+                        day_start <= row.start < day_end and row.start != point.start_utc
+                        for row in stored.inside
+                    ):
+                        # Existing hourly rows are stored for this day: never
+                        # overwrite midnight or double-count against them.
+                        continue
+                    used_fallback_starts.add(point.start_utc)
+                filtered.append(point)
+            if not filtered:
+                return set()
+            effective_points = filtered
         plan = plan_reimport(
-            points,
+            effective_points,
             stored.baseline,
             stored.inside,
             (stored.first_after,) if stored.first_after is not None else (),
@@ -769,7 +845,7 @@ class EnergyHistorySync:
             range_end=range_end,
         )
         if plan.adjust_from is None and stored.matches(plan.rows_in_range):
-            return
+            return used_fallback_starts
         # Write the range and move the later rows with one adjust call. Do not
         # also write plan.rows_after: that would add the delta two times.
         await self._store.async_write(
@@ -780,6 +856,7 @@ class EnergyHistorySync:
         )
         self.status.rows_written += len(plan.rows_in_range)
         self.status.statistics.add(sid)
+        return used_fallback_starts
 
     # -- repairs -------------------------------------------------------------
 

@@ -218,8 +218,16 @@ recorder. The session rules are in AGENTS.md §3.
   "today" is today in that zone.
 - **Backfill.** From the start date to `today − LOOKBACK_DAYS`, one day per
   request, oldest first. The lookback pass of the same run covers the last
-  three days. `getAllInfoList` is not used: the hourly sums are equal to the
-  daily values (#281), so the daily fallback of the epic is not implemented.
+  three days.
+- **Daily fallback (#529).** If `getHourInfoList` returns no imported points
+  for one or more past days (`day < today`, e.g. `data: null` on EU Heiwa
+  units where the vendor only keeps hourly history for today), `energy_sync.py`
+  queries `getAllInfoList` (`type: DAY`) once for the missing past date span,
+  parses it with `parse_daily` (one point per day at `first_instant_of_day` in
+  `rule.tz`), and writes only to days that do not already have stored hourly
+  rows (so a day synced hourly while it was "today" is never overwritten or
+  double-counted when its hourly endpoint later turns `null`). `today` itself
+  never uses the daily fallback. Diagnostics report `counts.daily_fallback_days`.
 - **Progress.** The last completed day is in `entry.data`
   (`energy_backfill_day`). Reasons: the repository already keeps a latched
   observation there (`CONF_KJRH120L_ZONE1_CAPABLE`), Home Assistant saves

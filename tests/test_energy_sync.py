@@ -877,3 +877,245 @@ async def test_recorder_errors_never_skip_a_backfill_day(hass: HomeAssistant, er
     assert CONF_ENERGY_BACKFILL_FAILURES not in h.host.entry.data
     assert CONF_ENERGY_BACKFILL_SKIPPED not in h.host.entry.data
     assert h.sync.status.skipped_days == 0
+
+
+# --- daily fallback (#529) -------------------------------------------------------
+
+
+async def test_daily_fallback_imports_past_days_when_hourly_returns_null(
+    hass: HomeAssistant,
+) -> None:
+    """When getHourInfoList returns data: null for past days, fall back to getAllInfoList (DAY)."""
+    # Backfill 17 June, lookback 18..20 June (TODAY = 20 June).
+    # 17, 18, 19 have hourly=None; 20 (today) has normal hourly data.
+    h = _harness(
+        hass,
+        start_date="2026-06-17",
+        days={
+            date(2026, 6, 17): None,
+            date(2026, 6, 18): None,
+            date(2026, 6, 19): None,
+        },
+        daily={
+            date(2026, 6, 17): "12.50",
+            date(2026, 6, 18): "14.00",
+            date(2026, 6, 19): "9.25",
+            date(2026, 6, 20): "5.00",
+        },
+    )
+
+    await h.sync.async_run(initial=True)
+
+    # Backfill queried 17..17, lookback batched 18..19 in a single request.
+    assert h.client.daily_ranges == [
+        (date(2026, 6, 17), date(2026, 6, 17)),
+        (date(2026, 6, 18), date(2026, 6, 19)),
+    ]
+    series = h.store.series(SID_ALL)
+    # First three points are the daily fallback totals at local midnight (Warsaw).
+    assert series[0] == (datetime(2026, 6, 17, 0, tzinfo=WARSAW), Decimal("12.50"), Decimal("12.50"))
+    assert series[1] == (datetime(2026, 6, 18, 0, tzinfo=WARSAW), Decimal("14.00"), Decimal("26.50"))
+    assert series[2] == (datetime(2026, 6, 19, 0, tzinfo=WARSAW), Decimal("9.25"), Decimal("35.75"))
+    # Today (20 June) still has 12 complete hourly rows (00:00..11:00) continuing the sum.
+    assert series[3][0] == datetime(2026, 6, 20, 0, tzinfo=WARSAW)
+    assert series[-1][0] == datetime(2026, 6, 20, 11, tzinfo=WARSAW)
+    assert len(series) == 3 + 12
+    assert _sum_never_decreases(series)
+    assert h.sync.status.last_error is None
+    assert energy_sync.diagnostics_block(h.sync, h.host.entry)["counts"]["daily_fallback_days"] == 3
+
+
+async def test_daily_fallback_is_not_called_when_hourly_data_is_present(
+    hass: HomeAssistant,
+) -> None:
+    """Healthy hourly responses never issue extra getAllInfoList requests."""
+    h = _harness(hass, start_date="2026-06-18")
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.daily_ranges == []
+    assert h.sync.status.daily_fallback_days == 0
+    assert "daily_fallback_days" not in energy_sync.diagnostics_block(h.sync, h.host.entry)["counts"]
+
+
+async def test_daily_fallback_never_runs_for_today(hass: HomeAssistant) -> None:
+    """Today is still in progress: null hourly for today never writes a daily point."""
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={TODAY: None},
+        daily={TODAY: "8.00"},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.daily_ranges == []
+    starts = [s for s, _, _ in h.store.series(SID_ALL)]
+    assert all(s.astimezone(WARSAW).date() < TODAY for s in starts)
+
+
+async def test_daily_fallback_never_overwrites_or_double_counts_existing_hourly_rows(
+    hass: HomeAssistant,
+) -> None:
+    """When yesterday was synced hourly (as 'today') and hourly later turns null, keep hourly rows."""
+    h = _harness(hass, start_date="2026-06-18")
+    # Day 1: 18, 19, 20 June all return normal hourly data.
+    await h.sync.async_run(initial=True)
+    june_19_before = [
+        (s, state)
+        for s, state, _ in h.store.series(SID_ALL)
+        if s.astimezone(WARSAW).date() == date(2026, 6, 19)
+    ]
+    assert len(june_19_before) == 24
+
+    # Next run: hourly for 19 June disappears (vendor returns data: null),
+    # while getAllInfoList still has a daily total for 19 June.
+    h.client.days[date(2026, 6, 19)] = None
+    h.client.daily = {date(2026, 6, 19): "99.99"}
+    h.store.writes.clear()
+
+    await h.sync.async_run()
+
+    june_19_after = [
+        (s, state)
+        for s, state, _ in h.store.series(SID_ALL)
+        if s.astimezone(WARSAW).date() == date(2026, 6, 19)
+    ]
+    # All 24 hourly rows for 19 June are preserved verbatim (no 99.99 overwrite or double-count).
+    assert june_19_after == june_19_before
+    assert h.store.writes == []
+    assert h.sync.status.daily_fallback_days == 0
+    assert _sum_never_decreases(h.store.series(SID_ALL))
+
+
+async def test_daily_fallback_preserves_partial_hourly_day_after_midnight_rollover(
+    hass: HomeAssistant,
+) -> None:
+    """If yesterday had partial hourly rows (e.g. 00:00..22:00), daily fallback never overwrites them."""
+    h = _harness(
+        hass,
+        start_date="2026-06-19",
+        days={date(2026, 6, 19): hourly_data(date(2026, 6, 19), hours=range(23))},
+    )
+    await h.sync.async_run(initial=True)
+    june_19_before = [
+        (s, state)
+        for s, state, _ in h.store.series(SID_ALL)
+        if s.astimezone(WARSAW).date() == date(2026, 6, 19)
+    ]
+    assert len(june_19_before) == 23
+
+    h.client.days[date(2026, 6, 19)] = None
+    h.client.daily = {date(2026, 6, 19): "99.99"}
+    h.store.writes.clear()
+
+    await h.sync.async_run()
+
+    june_19_after = [
+        (s, state)
+        for s, state, _ in h.store.series(SID_ALL)
+        if s.astimezone(WARSAW).date() == date(2026, 6, 19)
+    ]
+    assert june_19_after == june_19_before
+    assert h.store.writes == []
+    assert h.sync.status.daily_fallback_days == 0
+
+
+async def test_daily_fallback_ignores_days_in_range_that_had_hourly_data(
+    hass: HomeAssistant,
+) -> None:
+    """If lookback has [missing, hourly, missing], daily response for the middle day is ignored."""
+    h = _harness(
+        hass,
+        start_date="2026-06-17",
+        days={
+            date(2026, 6, 17): None,
+            date(2026, 6, 19): None,
+        },
+        daily={
+            date(2026, 6, 17): "11.00",
+            date(2026, 6, 18): "88.00",  # 18 June HAS hourly data — must not be overwritten!
+            date(2026, 6, 19): "13.00",
+        },
+    )
+    # Run lookback directly over 17..19 (pretend today is 20 June, import 17..19 together).
+    await h.sync._async_import_days(
+        [date(2026, 6, 17), date(2026, 6, 18), date(2026, 6, 19)],
+        RULE,
+        SERIAL,
+    )
+
+    series = h.store.series(SID_ALL)
+    june_17 = [row for row in series if row[0].astimezone(WARSAW).date() == date(2026, 6, 17)]
+    june_18 = [row for row in series if row[0].astimezone(WARSAW).date() == date(2026, 6, 18)]
+    june_19 = [row for row in series if row[0].astimezone(WARSAW).date() == date(2026, 6, 19)]
+    assert len(june_17) == 1
+    assert june_17[0][1] == Decimal("11.00")
+    assert len(june_18) == 24
+    assert june_18[0][1] != Decimal("88.00")
+    assert len(june_19) == 1
+    assert june_19[0][1] == Decimal("13.00")
+    assert _sum_never_decreases(series)
+
+
+async def test_daily_fallback_reimport_is_idempotent_and_updates_changed_daily_total(
+    hass: HomeAssistant,
+) -> None:
+    """Second run with unchanged daily total does no write; updated daily total adjusts cleanly."""
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={date(2026, 6, 18): None, date(2026, 6, 19): None},
+        daily={date(2026, 6, 18): "10.00", date(2026, 6, 19): "12.00"},
+    )
+    await h.sync.async_run(initial=True)
+
+    # Identical second run: no writes.
+    h.store.writes.clear()
+    await h.sync.async_run()
+    assert h.store.writes == []
+
+    # Vendor updates 18 June daily total from 10.00 to 11.50: updates cleanly and shifts sums.
+    h.client.daily = {date(2026, 6, 18): "11.50", date(2026, 6, 19): "12.00"}
+    await h.sync.async_run()
+    series = h.store.series(SID_ALL)
+    assert series[0] == (datetime(2026, 6, 18, 0, tzinfo=WARSAW), Decimal("11.50"), Decimal("11.50"))
+    assert series[1] == (datetime(2026, 6, 19, 0, tzinfo=WARSAW), Decimal("12.00"), Decimal("23.50"))
+    assert _sum_never_decreases(series)
+
+
+async def test_daily_fallback_retryable_error_does_not_advance_backfill_progress(
+    hass: HomeAssistant,
+) -> None:
+    """If getAllInfoList fails transiently during backfill, progress does not advance."""
+    h = _harness(
+        hass,
+        start_date="2026-06-16",
+        days={date(2026, 6, 16): None},
+        daily=EnergyApiError("Energy service error (code=500)", code=500),
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert CONF_ENERGY_BACKFILL_DAY not in h.host.entry.data
+    assert h.sync.status.last_error == ("api", 500)
+
+
+async def test_manual_import_range_uses_daily_fallback_for_null_hourly_days(
+    hass: HomeAssistant,
+) -> None:
+    """Service-triggered import_range falls back to daily totals for past days with null hourly."""
+    h = _harness(
+        hass,
+        start_date="2026-06-10",
+        days={date(2026, 6, 14): None, date(2026, 6, 15): None},
+        daily={date(2026, 6, 14): "15.00", date(2026, 6, 15): "16.00"},
+    )
+
+    await h.sync.async_import_range(date(2026, 6, 14), date(2026, 6, 15))
+
+    series = h.store.series(SID_ALL)
+    assert series == [
+        (datetime(2026, 6, 14, 0, tzinfo=WARSAW), Decimal("15.00"), Decimal("15.00")),
+        (datetime(2026, 6, 15, 0, tzinfo=WARSAW), Decimal("16.00"), Decimal("31.00")),
+    ]
