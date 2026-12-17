@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.64.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.63.0...v0.64.0) (2026-12-17)
+
+
+### Features
+
+* **tools:** add ibuildinghvac.com plugin source and record Weex bundle audit ([#541](https://github.com/tgenov/ha-iletcomfort/issues/541)) ([d91b7c8](https://github.com/tgenov/ha-iletcomfort/commit/d91b7c8ec9b38f7c86a3075a98e624dfd2759f22))
+
 ## [0.63.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.62.0...v0.63.0) (2026-12-17)
 
 

@@ -42,6 +42,7 @@ import time
 import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import requests
 
@@ -59,6 +60,14 @@ from custom_components.iletcomfort.const import (
 )
 
 PLUGIN_PATH = "/v1/product/upgrade/plugin/get/latest"
+
+#: Unauthenticated ibuildinghvac.com plugin hosts used by iLetComfort iOS v1.7.3.
+IBUILDING_HOSTS: dict[str, str] = {
+    "eu": "https://eu.ibuildinghvac.com",
+    "us": "https://us.ibuildinghvac.com",
+}
+IBUILDING_DOWNLOAD_PATH = "/pluginInfo/download"
+IBUILDING_MODELS_PATH = "/api/apps-oem/v1/plugInfo/getModel"
 
 #: Placeholder written in place of any value that embeds a credential.
 REDACTED = "<redacted>"
@@ -258,6 +267,64 @@ def fetch_plugin_metadata(
     return response.json()
 
 
+def build_ibuilding_download_url(
+    model: str,
+    *,
+    region: str = "eu",
+    plugin_type: str = "0xC3",
+    app_version: str = "1.0.0",
+    client_type: str = "ios",
+) -> str:
+    """Build the unauthenticated ``ibuildinghvac.com`` Weex bundle download URL."""
+    host = IBUILDING_HOSTS.get(region)
+    if host is None:
+        raise PluginFetchError(f"Unsupported ibuilding region: {region!r}")
+    query = urlencode(
+        {
+            "appVersion": app_version,
+            "appClientType": client_type,
+            "deviceType": plugin_type,
+            "deviceSn8": model,
+        }
+    )
+    return f"{host}{IBUILDING_DOWNLOAD_PATH}?{query}"
+
+
+def fetch_ibuilding_models(
+    *,
+    region: str = "eu",
+    brand: str = "iLetComfort",
+    timeout: int = 30,
+    session: requests.Session | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch the ``iLetComfort`` model catalogue from ``ibuildinghvac.com`` (no login)."""
+    host = IBUILDING_HOSTS.get(region)
+    if host is None:
+        raise PluginFetchError(f"Unsupported ibuilding region: {region!r}")
+    http = session or requests.Session()
+    body_json = "{}"
+    signature, random_str = sign_v1(body_json)
+    headers = {
+        "Content-Type": "application/json",
+        "appid": APP_ID,
+        "random": random_str,
+        "sign": signature,
+    }
+    url = f"{host}{IBUILDING_MODELS_PATH}?{urlencode({'brand': brand})}"
+    response = http.post(url, data=body_json, headers=headers, timeout=timeout)
+    response.raise_for_status()
+    payload = response.json()
+    if (
+        not isinstance(payload, dict)
+        or payload.get("code") != 0
+        or not isinstance(payload.get("data"), list)
+    ):
+        code = payload.get("code") if isinstance(payload, dict) else None
+        msg = payload.get("msg") if isinstance(payload, dict) else type(payload).__name__
+        raise PluginNotAvailable(f"Model catalogue failed: code={code!r} msg={msg!r}")
+    return payload["data"]
+
+
 def download_bundle(
     url: str,
     destination: Path,
@@ -320,8 +387,22 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--source",
+        default="dollin",
+        choices=("dollin", "ibuilding"),
+        help=(
+            "plugin source: 'dollin' (authenticated /v1/product/upgrade/plugin/get/latest, "
+            "default) or 'ibuilding' (unauthenticated ibuildinghvac.com/pluginInfo/download, "
+            "works for 171H120F/17100003/17100007/17186T3A)"
+        ),
+    )
+    parser.add_argument(
+        "--list-models",
+        action="store_true",
+        help="list available iLetComfort models from ibuildinghvac.com (no login required)",
+    )
+    parser.add_argument(
         "--model",
-        required=True,
         help="sn8 model code to fetch, e.g. 17100007 (not a per-device serial)",
     )
     parser.add_argument(
@@ -427,9 +508,76 @@ def _authenticate(
     return None
 
 
+def _run_ibuilding(args: argparse.Namespace) -> int:
+    """Download a Weex bundle from the unauthenticated ``ibuildinghvac.com`` endpoint."""
+    if args.metadata_only:
+        print(
+            "ibuilding source streams the zip directly and has no separate metadata lookup; "
+            "use --list-models to inspect the model catalogue.",
+            file=sys.stderr,
+        )
+        return 2
+    destination: Path | None = None
+    try:
+        url = build_ibuilding_download_url(
+            args.model,
+            region=args.region,
+            plugin_type=args.plugin_type,
+        )
+        print(
+            f"Downloading the {args.plugin_type} plugin for model {args.model} "
+            f"from ibuildinghvac.com ({args.region})"
+        )
+        part_model = _sanitize_filename_part(args.model)
+        part_type = _sanitize_filename_part(args.plugin_type)
+        destination = args.out_dir / f"{part_model}_{part_type}_ibuilding.zip"
+        written = download_bundle(url, destination, timeout=max(args.timeout, 300))
+    except (PluginFetchError, requests.RequestException) as err:
+        if destination is not None:
+            destination.unlink(missing_ok=True)
+        print(f"Download failed: {err}", file=sys.stderr)
+        return 1
+
+    if not zipfile.is_zipfile(destination):
+        destination.unlink(missing_ok=True)
+        print(
+            f"Server response for {args.model} was not a valid zip archive "
+            f"({written} bytes); model may not exist in region {args.region}.",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(f"Saved {written} bytes to {destination}")
+    if args.unpack:
+        target = destination.with_suffix("")
+        try:
+            unpack_bundle(destination, target)
+        except (PluginFetchError, zipfile.BadZipFile) as err:
+            print(f"Unpack failed: {err}", file=sys.stderr)
+            return 1
+        print(f"Unpacked to {target}")
+    return 0
+
+
 def main(argv: list[str] | None = None, *, env: dict[str, str] | None = None) -> int:
     """Entry point. Returns a process exit code."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.list_models:
+        try:
+            models = fetch_ibuilding_models(region=args.region, timeout=args.timeout)
+        except (PluginFetchError, requests.RequestException) as err:
+            print(f"Model list failed: {err}", file=sys.stderr)
+            return 1
+        print(json.dumps(models, indent=2, ensure_ascii=False, sort_keys=True))
+        return 0
+
+    if not args.model:
+        parser.error("the following arguments are required: --model")
+
+    if args.source == "ibuilding":
+        return _run_ibuilding(args)
+
     environment = dict(os.environ if env is None else env)
     api_base = REGION_URLS[args.region]
 

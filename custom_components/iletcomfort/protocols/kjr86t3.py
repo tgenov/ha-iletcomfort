@@ -4,7 +4,8 @@ This wired controller ignores every standard C3 query: the cloud echoes the
 command back (the 1-byte ``aa,0b,c3,...,01,2e`` stub of #126). It answers
 "table" queries instead: message type 0x03 with a 16-byte body
 ``01 <table u16 BE>`` zero-padded. The official app reads tables
-0/100/400/500/600/610/900/1000 through ``luaQuery({"u16_table": N})``.
+0/100/200/400/500/600/610/700/800/810/900/1000 through ``luaQuery({"u16_table": N})``
+(where table 700 is ``error_info`` and 800/810 are ``energy_analysis``).
 
 Reply body (frame[10:-1]): ``[0]=00``, ``[1..2]`` table, ``[5]`` series
 (0x83), ``[11]`` period, then the table data. u16 values are big-endian and
