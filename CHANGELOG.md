@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.65.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.64.0...v0.65.0) (2026-12-17)
+
+
+### Features
+
+* **diagnostics:** probe KJR-86T3 table 700 (error_info) in capture_probe ([#543](https://github.com/tgenov/ha-iletcomfort/issues/543)) ([7a7fd13](https://github.com/tgenov/ha-iletcomfort/commit/7a7fd13503a3b5cb04fa81de00c89afb18e30968))
+
 ## [0.64.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.63.0...v0.64.0) (2026-12-17)
 
 
