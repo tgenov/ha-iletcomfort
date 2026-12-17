@@ -1051,3 +1051,45 @@ Traced from `OEMPlusDataKit.framework` (`UserDeviceResponseModel.downLoadRespons
        this endpoint still carries post-Dec-8 daily/weekly data for affected `171H120F` units before
        deciding on any recorder fallback.
 
+
+---
+
+### Multi-`sn8` Weex bundle audit (`171H120F`, `17100003`, `17100007`, `17186T3A`, 2026-12-18)
+
+Extracted from the four production bundles downloaded via `eu.ibuildinghvac.com/pluginInfo/download`:
+
+- **`171H120F` V1 vs V2 (`isNewProtocol`, #150 / #475 / #476 / #451):**
+  - `weex.js` computes `isNewProtocol = (protocol_newfunction_en === "on")` and
+    `getWireControlVersion = (isNewProtocol && isSysEnergyAnaEN) ? "V2" : "V1"`.
+  - The official app **only** queries `unit_para` (`0x10`) and `install` (`0x08`) when
+    `isNewProtocol` is true. On V1 wired controllers (`!isNewProtocol`), the app never sends
+    `0x10` (explaining why Dollin returns `code=1214` on V1 units) and hides room, water
+    (Zone 1/2), and outdoor temperatures on the home screen (only DHW tank temperature from
+    `0x01` is displayed). Note: do **not** use `body[24]` bits as an `isNewProtocol` gate —
+    as documented above (EcoSpar #141), a 27-byte `0x01` unit can answer `0x10` even with
+    `body[24] = 0x00`.
+  - `hmi_para` (`0x0A`) is queried unconditionally by the app regardless of `isNewProtocol`.
+- **`171H120F` Disinfect & TBH candidates (#190):**
+  - `oldProject/weex.js` (`basicControlParamSet`) encodes `0x01` SET byte 7 as
+    `(fastDHWState << 3) | (disinfectState << 2) | (zone2Curvestate << 1) | zone1Curvestate`
+    (bit 2 = `0x04` Disinfect, bit 3 = `0x08` Fast DHW), and `parseQueryMessage` decodes `0x01`
+    status `i[23]` bit 7 (`body[24] & 0x80`) as `TBHCtrlOn`.
+  - V2 `weex.js` controls **Turn on TBH** via `control_type=1` (`forcetbh_state: "on"|"off"`,
+    gated on `boostertbh_en`) and **Disinfect** via `control_type=9` (`disinfect_function_state`,
+    `disinfect_starthour`, `disinfect_startmin`, `disinfect_setweekday`, gated on `disinfectEnable`).
+  - Both remain vendor candidates until confirmed on live Dollin hardware (P4).
+- **`17186T3A` (`KJR-86T3`) `u16_table` catalogue & fault codes (#330):**
+  - `weex.js` declares `query_type` (`u16_table`): `product_info: 0`, `base: 100`,
+    `installation: 200`, `system: 400`, `user_setting: 500`, `schedule: 600`,
+    `schedule_weekly: 610`, `error_info: 700`, `energy_analysis: 800`, `energy_analysis1: 810`,
+    `change: 900`, `check_info: 1000`.
+  - Fault codes live in **`u16_table=700` (`error_info`)** (`u8_error_num`, `u16_error_unit_1..12`,
+    `a12_error_code_1..12` 12-byte ASCII fault code, `u32_error_timestamp_1..12`), not in table 100
+    (vendor-bundle candidate; byte offsets inside table 700 remain unverified until a live Dollin
+    fault capture confirms them, P4).
+- **`17100003` (`KJRH-120L`) vs `17100007` (`KJRH-120L2`) (#131 / #272 / #330):**
+  - `17100003` v1.0.135 and `17100007` v1.0.134 `weex.js` are byte-for-byte identical except for
+    `isQuintuple` (`false` vs `true`), `smartProductId` (`10006384` vs `10004830`), and version
+    strings.
+  - Both map fault codes via `error_code` / `error_code_str` / `error_new_code` using the exact
+    same numeric table as `171H120F` (100% of non-reserved codes are already in `error_codes.py`).
