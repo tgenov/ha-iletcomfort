@@ -133,6 +133,7 @@ class SyncStatus:
     last_error: tuple[str, int | None] | None = None
     requests: int = 0
     days: int = 0
+    daily_fallback_days: int = 0
     rows_written: int = 0
     skipped_days: int = 0
     statistics: set[str] = field(default_factory=set)
@@ -292,6 +293,16 @@ def build_diagnostics_block(
 ) -> dict[str, Any]:
     """Build the ``energy_history`` diagnostics block (no values, serials, or tokens)."""
     effective = status if status is not None else SyncStatus()
+    counts: dict[str, Any] = {
+        "requests": effective.requests,
+        "days": effective.days,
+        "rows_written": effective.rows_written,
+        "skipped_days": entry_data.get(CONF_ENERGY_BACKFILL_SKIPPED, 0),
+        "statistics": len(effective.statistics),
+        "parse_issues": dict(sorted(effective.parse_issues.items())),
+    }
+    if effective.daily_fallback_days:
+        counts["daily_fallback_days"] = effective.daily_fallback_days
     return {
         "enabled": enabled,
         "available": available,
@@ -311,14 +322,7 @@ def build_diagnostics_block(
             if effective.last_error is not None
             else None
         ),
-        "counts": {
-            "requests": effective.requests,
-            "days": effective.days,
-            "rows_written": effective.rows_written,
-            "skipped_days": entry_data.get(CONF_ENERGY_BACKFILL_SKIPPED, 0),
-            "statistics": len(effective.statistics),
-            "parse_issues": dict(sorted(effective.parse_issues.items())),
-        },
+        "counts": counts,
     }
 
 

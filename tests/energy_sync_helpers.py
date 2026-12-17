@@ -26,7 +26,7 @@ from custom_components.iletcomfort.const import (
     OPERATION_MODE_HA_PRIMARY,
     REGION_EU,
 )
-from custom_components.iletcomfort.energy_cloud import EnergyAuthError
+from custom_components.iletcomfort.energy_cloud import EnergyAuthError, EnergyPeriod
 from custom_components.iletcomfort.energy_history import TimeRule
 from custom_components.iletcomfort.energy_statistics import Baseline, RowPlan
 from custom_components.iletcomfort.energy_store import StoredRange
@@ -100,6 +100,53 @@ def hourly_data(
     return {"electricityInfoDTOS": electricity, "energyInfoListDTOS": thermal, "copInfoListDTOS": []}
 
 
+def default_daily_value(day: date) -> str:
+    """A small, distinct, synthetic daily kWh value for ``day``."""
+    return f"{(day.day % 7) + 10}.50"
+
+
+def daily_data(
+    days: Iterable[date],
+    *,
+    value: Callable[[date], str | None] = default_daily_value,
+) -> dict[str, Any]:
+    """Return a ``getAllInfoList`` (``DAY``) ``data`` object for ``days``."""
+    day_list = list(days)
+    electricity = [
+        {
+            "type": category,
+            "electricityInfoListDTOS": [
+                {
+                    "statisticalTime": day.isoformat(),
+                    "value": value(day),
+                    "unit": "kWh",
+                    "type": category,
+                }
+                for day in day_list
+            ],
+        }
+        for category in ELECTRICITY_CATEGORIES
+    ]
+    thermal = [
+        {
+            "type": category,
+            "energyInfoListDTOS": [
+                {
+                    "statisticalTime": day.isoformat(),
+                    "allEnergyProduce": value(day),
+                    "energyProduce": value(day),
+                    "energyReProduce": "0",
+                    "type": category,
+                    "unit": "kWh",
+                }
+                for day in day_list
+            ],
+        }
+        for category in THERMAL_CATEGORIES
+    ]
+    return {"electricityInfoDTOS": electricity, "energyInfoListDTOS": thermal, "copInfoListDTOS": []}
+
+
 class FakeDollinClient:
     """The account client of the coordinator: a token and a login counter."""
 
@@ -133,11 +180,13 @@ class FakeEnergyClient:
         *,
         start_date: Any = "2026-06-10",
         days: Mapping[date, Any] | None = None,
+        daily: Mapping[date, str | None] | Callable[[date, date], Any] | Exception | None = None,
         rejected_tokens: Iterable[str] = (),
     ) -> None:
         self._token_provider = token_provider
         self.start_date: Any = start_date
         self.days: dict[date, Any] = dict(days or {})
+        self.daily: Mapping[date, str | None] | Callable[[date, date], Any] | Exception | None = daily
         self.rejected_tokens = set(rejected_tokens)
         self.calls: list[tuple[str, Any, str | None]] = []
         self.active_host: str | None = None
@@ -156,6 +205,11 @@ class FakeEnergyClient:
 
     async def async_get_hour_info_list(self, sn: str, day: date) -> Any:
         return self.get_hour_info_list(sn, day)
+
+    async def async_get_all_info_list(
+        self, sn: str, period: EnergyPeriod, start: date, end: date,
+    ) -> Any:
+        return self.get_all_info_list(sn, period, start, end)
 
     def get_start_date(self, sn: str) -> Any:
         assert sn == SERIAL
@@ -176,12 +230,44 @@ class FakeEnergyClient:
         self.active_host = "https://eu.ibuildinghvac.com"
         return result
 
+    def get_all_info_list(
+        self, sn: str, period: EnergyPeriod, start: date, end: date,
+    ) -> Any:
+        assert sn == SERIAL
+        assert period is EnergyPeriod.DAY
+        self._check("all_info", (start, end))
+        if self.daily is None:
+            self.active_host = "https://eu.ibuildinghvac.com"
+            return None
+        if isinstance(self.daily, Exception):
+            raise self.daily
+        if callable(self.daily):
+            result = self.daily(start, end)
+            if isinstance(result, Exception):
+                raise result
+            self.active_host = "https://eu.ibuildinghvac.com"
+            return result
+        matching = [
+            day
+            for day in sorted(self.daily)
+            if start <= day <= end
+        ]
+        self.active_host = "https://eu.ibuildinghvac.com"
+        if not matching:
+            return None
+        daily_map = self.daily
+        return daily_data(matching, value=lambda d: daily_map[d])
+
     def close(self) -> None:
         self.closed = True
 
     @property
     def hour_days(self) -> list[date]:
         return [arg for name, arg, _ in self.calls if name == "hour"]
+
+    @property
+    def daily_ranges(self) -> list[tuple[date, date]]:
+        return [arg for name, arg, _ in self.calls if name == "all_info"]
 
 
 @dataclass
