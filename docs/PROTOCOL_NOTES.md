@@ -1068,7 +1068,12 @@ Extracted from the four production bundles downloaded via `eu.ibuildinghvac.com/
     `0x01` is displayed). Note: do **not** use `body[24]` bits as an `isNewProtocol` gate —
     as documented above (EcoSpar #141), a 27-byte `0x01` unit can answer `0x10` even with
     `body[24] = 0x00`.
-  - `hmi_para` (`0x0A`) is queried unconditionally by the app regardless of `isNewProtocol`.
+  - `hmi_para` (`0x0A`) is queried unconditionally by the app regardless of `isNewProtocol`,
+    **however** a live `mode: subtypes` probe on a V1 `171H120F` unit (Sinclair MSH-100IB-3/9,
+    #150, 2026-12-17) confirmed that **`0x0A` also returns `code=1214`** alongside `0x10`
+    (while `0x01` 25B, `0x02` 38B schedule, `0x05` 10B Silent, and `0x07` 6B ECO answered
+    normally — matching Rotenso #143 above). Keeping `0x0A` gated behind `0x10` therefore
+    has not missed extra telemetry on the V1 units observed so far.
 - **`171H120F` Disinfect & TBH candidates (#190):**
   - `oldProject/weex.js` (`basicControlParamSet`) encodes `0x01` SET byte 7 as
     `(fastDHWState << 3) | (disinfectState << 2) | (zone2Curvestate << 1) | zone1Curvestate`
