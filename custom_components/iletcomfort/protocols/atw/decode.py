@@ -354,8 +354,9 @@ def _atw_schedule_block_is_valid(raw_body: bytes, mask_offset: int) -> bool | No
             return None
         if is_idle:
             # Empty unconfigured slots (e.g. Kanion Ecospar 171H120F) encode 03 00 00 00 00 00,
+            # idle mode-0x05 slots (e.g. AIWA 171H120F #530) encode 05 18 00 00 00 00,
             # and disabled schedules can retain 3+ distinct per-slot temperatures (#508).
-            if tag not in _ATW_TEMPLATE_MODE_TAGS or not (0 <= val <= 0x50):
+            if not (0 <= val <= 0x50):
                 return None
         else:
             if not (0 < val <= 0x50):

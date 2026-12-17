@@ -128,6 +128,8 @@ _FIRST_BLOCK_120 = NORDIS_75_BYTE_SCHEDULE[:38]
             "three_idle_headers_block2",
             _with(_with(NORDIS_75_BYTE_SCHEDULE, 40, 0x20), 46, 0x19),
         ),
+        # Idle 0x05 slot in the second block (#530: idle slots can retain tag 0x05).
+        ("second_block_idle_05", _with(NORDIS_75_BYTE_SCHEDULE, 45, 0x05)),
     ],
 )
 def test_75_byte_active_schedule_variants_are_placeholders(
@@ -151,8 +153,6 @@ def test_75_byte_active_schedule_variants_are_placeholders(
         ("second_block_mask_0xff", _with(NORDIS_75_BYTE_SCHEDULE, 38, 0xFF)),
         # Disallowed slot tag (0x04) in the second block.
         ("second_block_bad_tag", _with(NORDIS_75_BYTE_SCHEDULE, 39, 0x04)),
-        # Idle 0x05 slot in the second block (idle slots are 02/03 only).
-        ("second_block_idle_05", _with(NORDIS_75_BYTE_SCHEDULE, 45, 0x05)),
         # Active slot with temperature 0 (empty idle 03 00 00 00 00 00 is valid,
         # e.g. Kanion Ecospar 171H120F, but an active slot must have val > 0).
         ("first_block_active_zero_temp", _with(NORDIS_75_BYTE_SCHEDULE, 3, 0x00)),
@@ -242,6 +242,31 @@ def test_issue508_york_75_byte_three_temp_idle_schedule_triggers_0x10_probe() ->
     status = adapter.decode_status(decode_its_status(bytearray(york_0x01)))
     probes = adapter.optional_probes(
         status, {0x01: york_0x01, 0x02: york_0x02}, zone1_latched=False
+    )
+    assert [p.subtype for p in probes] == [0x10, 0x0A, 0x05, 0x07]
+
+
+def test_issue530_aiwa_38_byte_idle_05_schedule_triggers_0x10_probe() -> None:
+    """Issue #530: AIWA 171H120F 38-byte schedule with idle 0x05 slots triggers 0x10/0x0A."""
+    aiwa_0x01 = _bytes(
+        "01,05,15,60,03,03,28,28,28,f6,37,19,19,05,3c,23,19,05,3c,22,3c,28,1e,00,80"
+    )
+    aiwa_0x02 = _bytes(
+        "02,00,05,2d,0a,00,12,00,05,18,00,00,00,00,05,18,00,00,00,00,"
+        "05,18,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00"
+    )
+    assert len(aiwa_0x02) == 38
+    assert atw_sensors_are_placeholder(aiwa_0x02) is True
+
+    adapter = get_adapter(ATW_SN8)
+    status = adapter.decode_status(decode_its_status(bytearray(aiwa_0x01)))
+    out = adapter.decode_sensors(decode_its_sensors(aiwa_0x02), status)
+    for field in ("twin_temp", "twout_temp", "t4_temp", "odu_voltage", "odu_current"):
+        assert getattr(out, field) is None, field
+    assert out.th_temp == 30.0
+
+    probes = adapter.optional_probes(
+        status, {0x01: aiwa_0x01, 0x02: aiwa_0x02}, zone1_latched=False
     )
     assert [p.subtype for p in probes] == [0x10, 0x0A, 0x05, 0x07]
 
