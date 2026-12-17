@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.59.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.59.0...v0.59.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **atw:** accept 0x05 mode tag in idle 0x02 schedule slots ([#530](https://github.com/tgenov/ha-iletcomfort/issues/530)) ([#531](https://github.com/tgenov/ha-iletcomfort/issues/531)) ([04eadeb](https://github.com/tgenov/ha-iletcomfort/commit/04eadeb833f857634ca0ba31af61e9757ceee9b9))
+
 ## [0.59.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.58.2...v0.59.0) (2026-12-16)
 
 
