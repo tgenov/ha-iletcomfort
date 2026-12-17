@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.61.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.60.0...v0.61.0) (2026-12-17)
+
+
+### Features
+
+* **energy:** fall back to daily totals when hourly history is empty ([#529](https://github.com/tgenov/ha-iletcomfort/issues/529)) ([#535](https://github.com/tgenov/ha-iletcomfort/issues/535)) ([fb46e30](https://github.com/tgenov/ha-iletcomfort/commit/fb46e300f07b78fbaf94b5957c4c088acc3dd607))
+
 ## [0.60.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.59.1...v0.60.0) (2026-12-17)
 
 
