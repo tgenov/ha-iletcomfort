@@ -32,7 +32,7 @@ stays app-only.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from ..commands import (
     HeatPumpCommand,
@@ -65,6 +65,7 @@ from .write import WriteContext, WritePlan, WriteRefused
 
 KJR86T3_TABLE_LIMITS = 100
 KJR86T3_TABLE_SETTINGS = 500
+KJR86T3_TABLE_ERROR_INFO = 700
 KJR86T3_TABLE_ICONS = 900
 KJR86T3_TABLE_PARAMS = 1000
 KJR86T3_QUERY_BODY_LEN = 16
@@ -378,6 +379,16 @@ def plan_kjr86t3_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan
     raise WriteRefused(KJR86T3_UNSUPPORTED_WRITE)
 
 
+def _classify_kjr86t3_table_reply(body: bytes, table: int) -> str:
+    """Classify a KJR-86T3 table-probe reply body as answered, echo, or other."""
+    if len(body) >= 3 and int.from_bytes(body[1:3], "big") == table:
+        if body[0] == 0x00:
+            return "answered"
+        if body[0] == 0x01:
+            return "echo"
+    return "other"
+
+
 class Kjr86t3Adapter(BaseProtocolAdapter):
     """Dialect adapter for the KJR-86T3 table-based controller (#126)."""
 
@@ -455,6 +466,20 @@ class Kjr86t3Adapter(BaseProtocolAdapter):
 
     def climate_view(self, status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         return kjr86t3_climate_view(status)
+
+    def diagnostic_table_probes(
+        self,
+    ) -> tuple[tuple[str, str, Callable[[bytes], str]], ...]:
+        # Table 700 (error_info) carries fault codes in the 17186T3A Weex bundle (#330).
+        return (
+            (
+                f"table_{KJR86T3_TABLE_ERROR_INFO}",
+                build_kjr86t3_table_query(KJR86T3_TABLE_ERROR_INFO),
+                lambda body: _classify_kjr86t3_table_reply(
+                    body, KJR86T3_TABLE_ERROR_INFO
+                ),
+            ),
+        )
 
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
         return plan_kjr86t3_write(command, ctx)

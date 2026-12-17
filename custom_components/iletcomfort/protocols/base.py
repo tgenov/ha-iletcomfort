@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
@@ -639,6 +639,11 @@ class ProtocolAdapter(Protocol):
     ) -> ClimateView:
         """Project the Zone-2 climate entity (pure, #192)."""
 
+    def diagnostic_table_probes(
+        self,
+    ) -> tuple[tuple[str, str, Callable[[bytes], str]], ...]:
+        """Return optional dialect-specific read-only table probes for diagnostics."""
+
     def plan_write(self, command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
         """Plan ``command`` as a wire write for this dialect (pure, no I/O, #113).
 
@@ -750,6 +755,11 @@ class BaseProtocolAdapter:
             silent_enabled=silent_enabled,
             dhw_target_temp=self._dhw_target_temp(status),
         )
+
+    def diagnostic_table_probes(
+        self,
+    ) -> tuple[tuple[str, str, Callable[[bytes], str]], ...]:
+        return ()
 
     def zone2_climate_view(
         self, status: ITSStatus | None, ctx: ViewContext
