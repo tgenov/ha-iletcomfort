@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -25,7 +26,7 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import CONF_REGION, DEFAULT_REGION, DOMAIN
 from .dollin_protocol import ApiError
-from .energy_cloud import EnergyCloudError
+from .energy_cloud import EnergyCloudError, EnergyPeriod, EnergyQuery
 from .protocols import build_page_query, get_adapter, page_reply_matches
 from .protocols.codecs import extract_c3_body, parse_hex_response
 from .protocols.redact import (
@@ -46,11 +47,13 @@ PROBE_MODE_SNAPSHOT = "snapshot"
 PROBE_MODE_PAGES = "pages"
 PROBE_MODE_SUBTYPES = "subtypes"
 PROBE_MODE_ENERGY_TEMP_PROFILE = "energy_temp_profile"
+PROBE_MODE_ENERGY_SCHEMA = "energy_schema"
 PROBE_MODES = (
     PROBE_MODE_SNAPSHOT,
     PROBE_MODE_PAGES,
     PROBE_MODE_SUBTYPES,
     PROBE_MODE_ENERGY_TEMP_PROFILE,
+    PROBE_MODE_ENERGY_SCHEMA,
 )
 PROBE_SLOTS = ("a", "b")
 
@@ -68,6 +71,243 @@ _KNOWN_ENERGY_DATA_KEYS = frozenset(
 )
 _TEMP_UNITS = frozenset({"°C", "℃", "°F", "℉"})
 _HOUR_FORMAT = "%Y-%m-%d %H:%M:%S"
+_SCHEMA_ENUM_KEYS = frozenset({"type", "unit", "yunit", "energyType", "dataType"})
+_SCHEMA_DATE_RE = re.compile(
+    r"^(?:\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|\d{4}-\d{2}|\d{2}:\d{2}(?::\d{2})?)$"
+)
+_SCHEMA_NUM_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$")
+_SCHEMA_LONG_DIGITS_RE = re.compile(r"\d{6,}")
+_SCHEMA_WHITESPACE_RE = re.compile(r"\s")
+_SCHEMA_TOKEN_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{16,}$")
+_SCHEMA_MAX_KEY_LEN = 48
+_SCHEMA_MAX_DEPTH = 6
+_SCHEMA_MAX_KEYS = 32
+_SCHEMA_MAX_ITEMS = 64
+_SCHEMA_MAX_ENUMS = 16
+_SCHEMA_MAX_FORMATS = 8
+
+
+def _looks_sensitive_token(text: str) -> bool:
+    if "@" in text or _SCHEMA_LONG_DIGITS_RE.search(text):
+        return True
+    return bool(
+        _SCHEMA_TOKEN_KEY_RE.match(text)
+        and sum(ch.isdigit() for ch in text) >= 4
+    )
+
+
+def _safe_schema_key(key: Any) -> str:
+    text = str(key)
+    if (
+        len(text) > _SCHEMA_MAX_KEY_LEN
+        or _SCHEMA_WHITESPACE_RE.search(text)
+        or _looks_sensitive_token(text)
+    ):
+        return "<redacted>"
+    return text
+
+
+class _ShapeNode:
+    """Mutable accumulator for privacy-safe JSON structure summarization."""
+
+    __slots__ = (
+        "kinds",
+        "children",
+        "dropped_keys",
+        "item",
+        "min_len",
+        "max_len",
+        "truncated",
+        "depth_limited",
+        "enums",
+        "formats",
+        "numbers",
+        "nonzero",
+    )
+
+    def __init__(self) -> None:
+        self.kinds: set[str] = set()
+        self.children: dict[str, _ShapeNode] = {}
+        self.dropped_keys: int = 0
+        self.item: _ShapeNode | None = None
+        self.min_len: int | None = None
+        self.max_len: int | None = None
+        self.truncated: bool = False
+        self.depth_limited: bool = False
+        self.enums: set[str] = set()
+        self.formats: set[str] = set()
+        self.numbers: int = 0
+        self.nonzero: int = 0
+
+    def record_number(self, num: float) -> None:
+        self.kinds.add("number")
+        self.numbers += 1
+        if not math.isfinite(num) or num != 0.0:
+            self.nonzero += 1
+
+    def to_dict(self) -> Any:
+        if (
+            self.kinds == {"null"}
+            and not self.children
+            and self.item is None
+            and not self.depth_limited
+        ):
+            return "null"
+        if (
+            self.kinds == {"bool"}
+            and not self.children
+            and self.item is None
+            and not self.depth_limited
+        ):
+            return "bool"
+        if (
+            self.kinds == {"str"}
+            and not self.enums
+            and not self.formats
+            and not self.children
+            and self.item is None
+            and not self.depth_limited
+        ):
+            return "str"
+
+        out: dict[str, Any] = {}
+        ordered_kinds = sorted(self.kinds)
+        out["type"] = ordered_kinds[0] if len(ordered_kinds) == 1 else ordered_kinds
+        if self.numbers:
+            out["count"] = self.numbers
+            out["all_zero"] = self.nonzero == 0
+        if self.enums:
+            out["values"] = sorted(self.enums)
+        if self.formats:
+            out["formats"] = sorted(self.formats)
+        if self.min_len is not None and self.max_len is not None:
+            if self.min_len == self.max_len:
+                out["len"] = self.min_len
+            else:
+                out["min_len"] = self.min_len
+                out["max_len"] = self.max_len
+        if self.truncated:
+            out["truncated"] = True
+        if self.children:
+            out["keys"] = {k: v.to_dict() for k, v in self.children.items()}
+        if self.dropped_keys:
+            out["dropped_keys"] = self.dropped_keys
+        if self.item is not None and (self.item.kinds or self.item.depth_limited):
+            out["item"] = self.item.to_dict()
+        if self.depth_limited:
+            out["depth_limited"] = True
+        return out
+
+
+def _walk_shape(
+    value: Any,
+    node: _ShapeNode,
+    parent_key: str | None,
+    depth: int,
+    *,
+    max_depth: int,
+    max_keys: int,
+    max_items: int,
+) -> None:
+    if value is None:
+        node.kinds.add("null")
+        return
+    if isinstance(value, bool):
+        node.kinds.add("bool")
+        return
+    if isinstance(value, (int, float)):
+        node.record_number(float(value))
+        return
+    if isinstance(value, str):
+        stripped = value.strip()
+        if _SCHEMA_NUM_RE.match(stripped):
+            try:
+                node.record_number(float(stripped))
+                return
+            except ValueError:
+                pass
+        node.kinds.add("str")
+        if _SCHEMA_DATE_RE.match(stripped):
+            if len(node.formats) < _SCHEMA_MAX_FORMATS:
+                node.formats.add(re.sub(r"\d", "9", stripped))
+            return
+        if (
+            parent_key in _SCHEMA_ENUM_KEYS
+            and 0 < len(stripped) <= 24
+            and not _looks_sensitive_token(stripped)
+            and len(node.enums) < _SCHEMA_MAX_ENUMS
+        ):
+            node.enums.add(stripped)
+        return
+    if depth >= max_depth:
+        node.depth_limited = True
+        return
+    if isinstance(value, dict):
+        node.kinds.add("dict")
+        for raw_key, child_val in value.items():
+            safe_key = _safe_schema_key(raw_key)
+            if safe_key not in node.children:
+                if len(node.children) >= max_keys:
+                    node.dropped_keys += 1
+                    continue
+                node.children[safe_key] = _ShapeNode()
+            _walk_shape(
+                child_val,
+                node.children[safe_key],
+                safe_key,
+                depth + 1,
+                max_depth=max_depth,
+                max_keys=max_keys,
+                max_items=max_items,
+            )
+        return
+    if isinstance(value, list):
+        node.kinds.add("list")
+        length = len(value)
+        node.min_len = length if node.min_len is None else min(node.min_len, length)
+        node.max_len = length if node.max_len is None else max(node.max_len, length)
+        if length > max_items:
+            node.truncated = True
+        if node.item is None:
+            node.item = _ShapeNode()
+        for item in value[:max_items]:
+            _walk_shape(
+                item,
+                node.item,
+                None,
+                depth + 1,
+                max_depth=max_depth,
+                max_keys=max_keys,
+                max_items=max_items,
+            )
+        return
+    node.kinds.add(type(value).__name__)
+
+
+def summarize_energy_shape(
+    value: Any,
+    *,
+    max_depth: int = _SCHEMA_MAX_DEPTH,
+    max_keys: int = _SCHEMA_MAX_KEYS,
+    max_items: int = _SCHEMA_MAX_ITEMS,
+) -> Any:
+    """Summarize an energy-cloud JSON payload without leaking values or serials.
+
+    Preserves dictionary keys (redacting serial-like keys), list lengths, leaf
+    types, allowlisted enum strings (``type``/``unit``/``yunit``), masked date
+    formats (``9999-99-99``), and whether numeric leaves are all zero.
+    """
+    root = _ShapeNode()
+    _walk_shape(
+        value,
+        root,
+        None,
+        0,
+        max_depth=max_depth,
+        max_keys=max_keys,
+        max_items=max_items,
+    )
+    return root.to_dict()
 
 SERVICE_SCHEMA = vol.Schema(
     {
@@ -378,6 +618,78 @@ async def _run_energy_temp_profile_probe(
     }
 
 
+async def _run_energy_schema_probe(
+    coordinator: ILetComfortCoordinator,
+    *,
+    target_day: date,
+    label: str | None,
+    captured_at: datetime,
+) -> dict[str, Any]:
+    meta = coordinator.appliance_meta
+    sn = meta.get("sn") if isinstance(meta, dict) else None
+    if not isinstance(sn, str) or not sn:
+        raise HomeAssistantError(
+            "Appliance serial is not available yet; wait for the integration to finish setup.",
+            translation_domain=DOMAIN,
+            translation_key="probe_serial_unavailable",
+        )
+    entry = coordinator.config_entry
+    region = (
+        entry.data.get(CONF_REGION, DEFAULT_REGION)
+        if entry is not None
+        else DEFAULT_REGION
+    )
+    energy_client = coordinator.get_energy_client()
+    daily_start = target_day - timedelta(days=6)
+    queries = (
+        EnergyQuery.start_date(sn),
+        EnergyQuery.energy_latest(sn),
+        EnergyQuery.total_detail(sn),
+        EnergyQuery.summary_detail(sn),
+        EnergyQuery.hour_info(sn, target_day),
+        EnergyQuery.all_info(sn, EnergyPeriod.DAY, daily_start, target_day),
+    )
+    hosts_out: dict[str, dict[str, Any]] = {}
+    for host in energy_client.hosts:
+        host_results: dict[str, Any] = {}
+        for query in queries:
+            endpoint_name = query.endpoint.value
+            try:
+                resp = await coordinator.session.async_run_authenticated_coro(
+                    partial(energy_client.async_fetch, query, host=host),
+                    reason=f"diagnostic energy schema ({endpoint_name})",
+                )
+            except EnergyCloudError as err:
+                host_results[endpoint_name] = {
+                    "ok": False,
+                    "error_type": type(err).__name__,
+                    "error_code": err.code,
+                }
+            except Exception as err:
+                host_results[endpoint_name] = {
+                    "ok": False,
+                    "error_type": type(err).__name__,
+                    "error_code": None,
+                }
+            else:
+                host_results[endpoint_name] = {
+                    "ok": True,
+                    "shape": summarize_energy_shape(resp.data),
+                }
+        hosts_out[host] = host_results
+
+    return {
+        "mode": PROBE_MODE_ENERGY_SCHEMA,
+        "label": label,
+        "captured_at": captured_at.isoformat(),
+        "sn8": coordinator.sn8,
+        "region": region,
+        "day": target_day.isoformat(),
+        "daily_window": f"{daily_start.isoformat()}..{target_day.isoformat()}",
+        "hosts": hosts_out,
+    }
+
+
 async def async_run_probe(
     coordinator: ILetComfortCoordinator,
     *,
@@ -428,6 +740,16 @@ async def async_run_probe(
             captured_at=captured_at,
         )
         coordinator.probe_captures[PROBE_MODE_ENERGY_TEMP_PROFILE] = payload
+        return payload
+    if mode == PROBE_MODE_ENERGY_SCHEMA:
+        target_day = day or (date.today() - timedelta(days=1))
+        payload = await _run_energy_schema_probe(
+            coordinator,
+            target_day=target_day,
+            label=label,
+            captured_at=captured_at,
+        )
+        coordinator.probe_captures[PROBE_MODE_ENERGY_SCHEMA] = payload
         return payload
     raise HomeAssistantError(
         f"Unsupported probe mode: {mode}",

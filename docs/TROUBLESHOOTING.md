@@ -484,13 +484,18 @@ disable Home Assistant. You can run everything remotely from **Settings → Tool
    - `energy_temp_profile` — fetches 1–14 consecutive days of hourly outdoor
      temperatures starting at `day` (outdoor temperatures only, never energy values)
      to help settle vendor time-zone / DST questions.
+   - `energy_schema` — probes all configured energy-service hosts for your region
+     (e.g. both EU hosts) for `day` (defaults to yesterday) and returns only a
+     privacy-safe structural summary (keys, list lengths, types, units, and masked
+     date formats — never energy values, serials, or tokens). Use this to diagnose
+     missing or changed cloud energy history without running CLI scripts.
 3. Click **Perform Action**. All captures are serial-redacted automatically and kept
    in memory until restart/reload.
 4. Go to **Settings → Devices & Services → iLetComfort → ⋮ → Download diagnostics**
    and attach the downloaded JSON (your captures appear under `probe_captures`).
 
 > **Note for phone app coexistence mode:** Only `snapshot` is allowed in phone app
-> mode; cloud-query modes (`pages`, `subtypes`, `energy_temp_profile`) are blocked so
+> mode; cloud-query modes (`pages`, `subtypes`, `energy_temp_profile`, `energy_schema`) are blocked so
 > Home Assistant never disturbs the mobile app session.
 
 ---

@@ -23,7 +23,12 @@ from custom_components.iletcomfort.const import (
 from custom_components.iletcomfort.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.iletcomfort.energy_cloud import (
+    EnergyApiError,
+    EnergyResponse,
+)
 from custom_components.iletcomfort.probe_capture import (
+    PROBE_MODE_ENERGY_SCHEMA,
     PROBE_MODE_ENERGY_TEMP_PROFILE,
     PROBE_MODE_PAGES,
     PROBE_MODE_SNAPSHOT,
@@ -32,6 +37,7 @@ from custom_components.iletcomfort.probe_capture import (
     extract_hourly_temperatures,
     redact_probe_body,
     redact_probe_frame,
+    summarize_energy_shape,
     summarize_temp_profile,
 )
 from custom_components.iletcomfort.protocols.codecs import build_c3_frame
@@ -321,6 +327,161 @@ async def test_capture_probe_energy_temp_profile(hass) -> None:
         assert PLANTED_SERIAL not in json.dumps(resp)
 
 
+def test_summarize_energy_shape_strips_values_and_serials() -> None:
+    payload = {
+        "deviceSn": PLANTED_SERIAL,
+        "deviceName": "My Secret Heat Pump",
+        PLANTED_SERIAL: {"nested": 1},
+        "electricityInfoDTOS": [
+            {
+                "type": "all",
+                "unit": "kWh",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-15 04:00:00", "value": "42.7", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-15 05:00:00", "value": "0.0", "unit": "kWh"},
+                ],
+            }
+        ],
+        "zeroSeries": [
+            {"value": 0, "yunit": "kW"},
+            {"value": "0.00", "yunit": "kW"},
+        ],
+        "unexpectedKey": None,
+    }
+    shape = summarize_energy_shape(payload)
+    dumped = json.dumps(shape)
+    assert PLANTED_SERIAL not in dumped
+    assert "My Secret Heat Pump" not in dumped
+    assert "42.7" not in dumped
+    assert "unexpectedKey" in shape["keys"]
+    assert shape["keys"]["unexpectedKey"] == "null"
+    assert shape["keys"]["deviceSn"] == "str"
+    assert shape["keys"]["deviceName"] == "str"
+    assert "<redacted>" in shape["keys"]
+    elec_item = shape["keys"]["electricityInfoDTOS"]["item"]
+    assert elec_item["keys"]["type"]["values"] == ["all"]
+    assert elec_item["keys"]["unit"]["values"] == ["kWh"]
+    pt_item = elec_item["keys"]["electricityInfoListDTOS"]["item"]
+    assert pt_item["keys"]["statisticalTime"]["formats"] == ["9999-99-99 99:99:99"]
+    assert pt_item["keys"]["value"]["all_zero"] is False
+    assert shape["keys"]["zeroSeries"]["item"]["keys"]["value"]["all_zero"] is True
+
+
+def test_summarize_energy_shape_redacts_sensitive_keys_enums_and_enforces_limits() -> None:
+    payload = {
+        "user@example.com": 1,
+        "550e8400-e29b-41d4-a716-4466a54400b0": 2,
+        "SN1A2B3C4D5E6F7G": 3,
+        "My Heat Pump Name": 4,
+        "type": "a@b.co",
+        "sci": "1.5e-3",
+        "nan_val": float("nan"),
+        "nested": [[1, 2], [3, 4, 5, 6]],
+        "deep": {"a": {"b": {"c": {"d": 1}}}},
+    }
+    shape = summarize_energy_shape(payload, max_depth=3, max_keys=6, max_items=3)
+    dumped = json.dumps(shape)
+    assert "user@example.com" not in dumped
+    assert "550e8400-e29b-41d4-a716-4466a54400b0" not in dumped
+    assert "SN1A2B3C4D5E6F7G" not in dumped
+    assert "My Heat Pump Name" not in dumped
+    assert "a@b.co" not in dumped
+    assert shape["keys"]["type"] == "str"
+    assert shape["keys"]["sci"] == {"type": "number", "count": 1, "all_zero": False}
+    assert shape["keys"]["nan_val"] == {"type": "number", "count": 1, "all_zero": False}
+    assert summarize_energy_shape({f"k{i}": i for i in range(6)}, max_keys=4)["dropped_keys"] == 2
+    deep_shape = summarize_energy_shape({"a": {"b": {"c": 1}}}, max_depth=2)
+    assert deep_shape["keys"]["a"]["keys"]["b"]["depth_limited"] is True
+    nested_shape = summarize_energy_shape([[1, 2], [3, 4, 5, 6]], max_items=3)
+    assert nested_shape["item"]["min_len"] == 2
+    assert nested_shape["item"]["max_len"] == 4
+    assert nested_shape["item"]["truncated"] is True
+
+
+async def test_capture_probe_energy_schema_queries_all_region_hosts(hass) -> None:
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+        patch("custom_components.iletcomfort.coordinator.EnergyCloudClient") as e_cls,
+    ):
+        client = cls.return_value
+        client.access_token = "tok-secret"
+        client.async_login = AsyncMock(return_value={"accessToken": "tok-secret"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[
+                {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+            ]
+        )
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
+        )
+        client.async_query_sensors = AsyncMock(
+            return_value=decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        )
+
+        hosts = ("https://eu.ibuildinghvac.com", "https://hbtapp-prod.mideaibp.com")
+        energy_client = MagicMock()
+        energy_client.hosts = hosts
+        energy_client.active_host = hosts[0]
+
+        async def _fake_fetch(query, *, host=None):
+            used_host = host or hosts[0]
+            if used_host == hosts[0] and query.endpoint.value == "getTotalDetail":
+                raise EnergyApiError("boom", code=500)
+            if used_host == hosts[0] and query.endpoint.value == "getHourInfoList":
+                return EnergyResponse(
+                    data={"newVendorField": [{"value": "42.7", "unit": "kWh"}]},
+                )
+            return EnergyResponse(
+                data={
+                    "sn": PLANTED_SERIAL,
+                    "electricityInfoDTOS": [
+                        {"type": "all", "value": "12.34", "statisticalTime": "2026-12-15"}
+                    ],
+                },
+            )
+
+        energy_client.async_fetch = AsyncMock(side_effect=_fake_fetch)
+        e_cls.return_value = energy_client
+
+        entry = await _setup_entry(hass)
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {
+                "config_entry_id": entry.entry_id,
+                "mode": PROBE_MODE_ENERGY_SCHEMA,
+                "day": "2026-12-15",
+                "label": "after-dec-8",
+            },
+            blocking=True,
+            return_response=True,
+        )
+        assert resp["mode"] == PROBE_MODE_ENERGY_SCHEMA
+        assert resp["day"] == "2026-12-15"
+        assert resp["label"] == "after-dec-8"
+        assert set(resp["hosts"].keys()) == set(hosts)
+        host0 = resp["hosts"][hosts[0]]
+        assert host0["getTotalDetail"] == {
+            "ok": False,
+            "error_type": "EnergyApiError",
+            "error_code": 500,
+        }
+        assert host0["getHourInfoList"]["ok"] is True
+        assert "newVendorField" in host0["getHourInfoList"]["shape"]["keys"]
+        assert resp["hosts"][hosts[1]]["getHourInfoList"]["ok"] is True
+
+        dumped = json.dumps(resp)
+        assert PLANTED_SERIAL not in dumped
+        assert "42.7" not in dumped
+        assert "12.34" not in dumped
+        assert "tok-secret" not in dumped
+
+        diag = await async_get_config_entry_diagnostics(hass, entry)
+        assert "energy_schema" in diag["probe_captures"]
+        assert PLANTED_SERIAL not in json.dumps(diag["probe_captures"]["energy_schema"])
+
+
 async def test_phone_app_mode_allows_snapshot_but_refuses_cloud_probes(hass) -> None:
     with (
         patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
@@ -360,7 +521,12 @@ async def test_phone_app_mode_allows_snapshot_but_refuses_cloud_probes(hass) -> 
         )
         assert snap["mode"] == PROBE_MODE_SNAPSHOT
         # Cloud probes are refused so phone app session is never disturbed.
-        for mode in (PROBE_MODE_PAGES, PROBE_MODE_SUBTYPES, PROBE_MODE_ENERGY_TEMP_PROFILE):
+        for mode in (
+            PROBE_MODE_PAGES,
+            PROBE_MODE_SUBTYPES,
+            PROBE_MODE_ENERGY_TEMP_PROFILE,
+            PROBE_MODE_ENERGY_SCHEMA,
+        ):
             with pytest.raises(HomeAssistantError, match="phone app"):
                 await hass.services.async_call(
                     DOMAIN,
