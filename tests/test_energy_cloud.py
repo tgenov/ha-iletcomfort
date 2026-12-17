@@ -576,6 +576,39 @@ def test_unknown_region_is_rejected() -> None:
         _client(FakeSession(), "cn")
 
 
+async def test_async_fetch_explicit_host_does_not_mutate_active_host() -> None:
+    session = FakeSession({
+        EU_HOST_1: [_envelope(data={"host": 1})],
+        EU_HOST_2: [_envelope(data={"host": 2})],
+    })
+    client = _client(session, REGION_EU)
+    await client.async_get_energy_latest(SERIAL)
+    assert client.active_host == EU_HOST_1
+
+    resp = await client.async_fetch(EnergyQuery.energy_latest(SERIAL), host=EU_HOST_2)
+    assert resp.data == {"host": 2}
+    assert client.active_host == EU_HOST_1
+    assert session.hosts_called() == [EU_HOST_1, EU_HOST_2]
+
+
+async def test_async_fetch_rejects_unconfigured_host() -> None:
+    client = _client(FakeSession(), REGION_EU)
+    with pytest.raises(ValueError, match="not configured"):
+        await client.async_fetch(EnergyQuery.energy_latest(SERIAL), host="https://evil.example")
+
+
+async def test_async_fetch_explicit_host_does_not_fall_back_on_error() -> None:
+    session = FakeSession({
+        EU_HOST_1: [_envelope(3114016)],
+        EU_HOST_2: [_envelope(data={"ok": True})],
+    })
+    client = _client(session, REGION_EU)
+    with pytest.raises(EnergyRegionError):
+        await client.async_fetch(EnergyQuery.energy_latest(SERIAL), host=EU_HOST_1)
+    assert session.hosts_called() == [EU_HOST_1]
+    assert client.active_host is None
+
+
 # ---------------------------------------------------------------------------
 # Client: token handling and auth
 # ---------------------------------------------------------------------------

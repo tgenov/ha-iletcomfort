@@ -443,8 +443,13 @@ class EnergyCloudClient:
     async def async_get_start_date(self, sn: str) -> Any:
         return (await self.async_fetch(EnergyQuery.start_date(sn))).data
 
-    async def async_fetch(self, query: EnergyQuery) -> EnergyResponse:
+    async def async_fetch(
+        self, query: EnergyQuery, *, host: str | None = None
+    ) -> EnergyResponse:
         """Send ``query`` asynchronously and return the good envelope.
+
+        When ``host`` is given, queries only that configured region host without
+        changing :attr:`active_host` (used by diagnostic schema probes).
 
         Raises an :class:`EnergyCloudError` subclass. :class:`EnergyAuthError`
         is also a :class:`session.AuthError`.
@@ -452,23 +457,29 @@ class EnergyCloudClient:
         path, body_text = build_request(query)
         name = query.endpoint.value
         last_transport: EnergyTransportError | None = None
-        hosts = self._host_order()
-        for host in hosts:
+        if host is not None:
+            if host not in self._hosts:
+                raise ValueError(f"Host {host!r} is not configured for this region")
+            hosts = [host]
+        else:
+            hosts = self._host_order()
+        for target_host in hosts:
             try:
-                response = await self._async_post_once(host, path, body_text, name)
+                response = await self._async_post_once(target_host, path, body_text, name)
             except EnergyRegionError:
                 _LOGGER.debug(
                     "Energy host %s does not accept this region's token for %s",
-                    host, name,
+                    target_host, name,
                 )
                 continue
             except _RetryableTransportError as err:
                 last_transport = err.error
-                _LOGGER.debug("Energy host %s is not reachable for %s", host, name)
+                _LOGGER.debug("Energy host %s is not reachable for %s", target_host, name)
                 continue
-            if self._active_host != host:
-                _LOGGER.debug("Energy host %s selected", host)
-            self._active_host = host
+            if host is None:
+                if self._active_host != target_host:
+                    _LOGGER.debug("Energy host %s selected", target_host)
+                self._active_host = target_host
             return response
         if last_transport is not None:
             raise last_transport

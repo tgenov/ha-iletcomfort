@@ -32,6 +32,7 @@ capture_probe:
             - pages
             - subtypes
             - energy_temp_profile
+            - energy_schema
     slot:
       required: false
       default: a
