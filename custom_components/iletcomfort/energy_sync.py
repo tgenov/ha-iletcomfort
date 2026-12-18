@@ -48,7 +48,7 @@ import functools
 import logging
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final, Protocol, TypeVar, cast
 
 import aiohttp
@@ -83,6 +83,7 @@ from .energy_cloud import (
 from .energy_history import (
     Category,
     EnergyPoint,
+    IssueKind,
     Metric,
     ParseResult,
     RequestWindow,
@@ -90,6 +91,7 @@ from .energy_history import (
     merge_results,
     parse_daily,
     parse_hourly,
+    parse_thermal_analysis_hourly,
 )
 from .energy_policy import (
     CANDIDATE_RULE_EUROPE_WARSAW as CANDIDATE_RULE_EUROPE_WARSAW,
@@ -239,6 +241,8 @@ class EnergyClient(Protocol):
     async def async_get_all_info_list(
         self, sn: str, period: EnergyPeriod, start: date, end: date,
     ) -> Any: ...
+
+    async def async_get_thermal_analysis(self, sn: str, day: date) -> Any: ...
 
 
 class _StopSync(Exception):
@@ -722,6 +726,31 @@ class EnergyHistorySync:
             except (EnergySignatureError, EnergyRegionError) as err:
                 raise self._permanent(err) from None
 
+    async def _async_request_thermal_fallback(self, serial: str, day: date) -> Any:
+        """Best-effort rate-limited read from ``/thermal/analysis/result`` (#529).
+
+        Never uses Dollin re-auth and never fails the sync pass on transport,
+        HTTP, or JSON errors so unaffected models/regions are never impacted.
+        """
+        fetcher = getattr(self._client, "async_get_thermal_analysis", None)
+        if fetcher is None or not getattr(self._client, "supports_thermal_analysis", True):
+            return None
+        async with self._request_lock:
+            if self._last_request_at is not None:
+                wait = self._delay - (time.monotonic() - self._last_request_at)
+                if wait > 0:
+                    await self._sleep(wait)
+            self._last_request_at = time.monotonic()
+            self.status.requests += 1
+            try:
+                return await fetcher(serial, day)
+            except (EnergyCloudError, aiohttp.ClientError, TimeoutError) as err:
+                _LOGGER.debug(
+                    "Thermal analysis fallback request failed (%s); ignoring",
+                    type(err).__name__,
+                )
+                return None
+
     def _permanent(self, err: EnergyCloudError) -> _StopSync:
         if isinstance(err, EnergySignatureError):
             return _StopSync("signature", err.code, REPAIR_SIGNATURE)
@@ -777,31 +806,92 @@ class EnergyHistorySync:
                 and point.start_utc in fallback_windows
                 and point.start_utc + _HOUR <= now
             ]
+            daily_ok_starts = {point.start_utc for point in fallback_points}
+            fallback_windows = {
+                start: bounds
+                for start, bounds in fallback_windows.items()
+                if start in daily_ok_starts
+            }
+        else:
+            daily_ok_starts = set()
 
-        grouped: dict[tuple[Metric, Category], list[EnergyPoint]] = {}
+        # Days where both v3 hourly and (for past days) v3 daily returned no
+        # imported points fall back to /thermal/analysis/result (DAY) totals (#529).
+        # Skip days whose first UTC hour has not ended yet (e.g. 23:00Z..01:00Z).
+        hourly_ok_days = {
+            day
+            for day, result in zip(days, results, strict=True)
+            if any((p.metric, p.category) in _IMPORTED for p in result.points)
+        }
+        still_missing_days = [
+            day
+            for day, window in zip(days, windows, strict=True)
+            if day not in hourly_ok_days
+            and window.start_utc not in daily_ok_starts
+            and datetime(day.year, day.month, day.day, tzinfo=UTC) + _HOUR <= now
+        ]
+        thermal_points: list[EnergyPoint] = []
+        for day in still_missing_days:
+            thermal_data = await self._async_request_thermal_fallback(serial, day)
+            if thermal_data is None:
+                continue
+            thermal_result = parse_thermal_analysis_hourly(thermal_data, day)
+            self.status.parse_issues.update(
+                kind.value
+                for kind in thermal_result.counts().elements()
+                if kind is not IssueKind.NO_DATA
+            )
+            eligible = [
+                point
+                for point in thermal_result.points
+                if (point.metric, point.category) in _IMPORTED
+                and point.start_utc + _HOUR <= now
+            ]
+            thermal_points.extend(eligible)
+
+        # Deduplicate per statistic by start_utc with precedence:
+        # v3 hourly > v3 daily > thermal analysis fallback.
+        grouped: dict[tuple[Metric, Category], dict[datetime, EnergyPoint]] = {}
         for point in merged.points:
             key = (point.metric, point.category)
             # Provisional metrics and unknown pairs are never written; an hour
             # that has not ended yet is written by a later run.
             if key not in _IMPORTED or point.start_utc + _HOUR > now:
                 continue
-            grouped.setdefault(key, []).append(point)
+            grouped.setdefault(key, {})[point.start_utc] = point
         for point in fallback_points:
-            grouped.setdefault((point.metric, point.category), []).append(point)
+            key = (point.metric, point.category)
+            grouped.setdefault(key, {}).setdefault(point.start_utc, point)
+        thermal_starts_by_key: dict[tuple[Metric, Category], set[datetime]] = {}
+        for point in thermal_points:
+            key = (point.metric, point.category)
+            bucket = grouped.setdefault(key, {})
+            if point.start_utc in bucket:
+                continue
+            bucket[point.start_utc] = point
+            thermal_starts_by_key.setdefault(key, set()).add(point.start_utc)
+            if point.start_utc < range_start:
+                range_start = point.start_utc
+            if point.start_utc >= range_end:
+                range_end = point.start_utc + _HOUR
 
         used_fallback_starts: set[datetime] = set()
+        used_thermal_days: set[date] = set()
         for key in IMPORTED_STATISTICS:
-            points = grouped.get(key)
-            if points:
-                used = await self._async_write(
+            stat_bucket = grouped.get(key)
+            if stat_bucket:
+                used_daily, used_thermal = await self._async_write(
                     key,
-                    points,
+                    list(stat_bucket.values()),
                     range_start,
                     range_end,
                     fallback_windows=fallback_windows,
+                    thermal_starts=thermal_starts_by_key.get(key),
                 )
-                used_fallback_starts.update(used)
+                used_fallback_starts.update(used_daily)
+                used_thermal_days.update(used_thermal)
         self.status.daily_fallback_days += len(used_fallback_starts)
+        self.status.thermal_fallback_days += len(used_thermal_days)
         self.status.days += len(days)
 
     async def _async_write(
@@ -812,16 +902,27 @@ class EnergyHistorySync:
         range_end: datetime,
         *,
         fallback_windows: Mapping[datetime, tuple[datetime, datetime]] | None = None,
-    ) -> set[datetime]:
+        thermal_starts: set[datetime] | None = None,
+    ) -> tuple[set[datetime], set[date]]:
         metric, category = key
         sid = statistic_id(self._host.appliance_code, metric, category)
         stored = await self._store.async_read(sid, range_start, range_end)
         used_fallback_starts: set[datetime] = set()
+        used_thermal_days: set[date] = set()
         effective_points: Sequence[EnergyPoint] = points
-        if fallback_windows:
+        if fallback_windows or thermal_starts:
+            stored_starts = {row.start for row in stored.inside}
             filtered: list[EnergyPoint] = []
             for point in points:
-                day_window = fallback_windows.get(point.start_utc)
+                if thermal_starts and point.start_utc in thermal_starts:
+                    # Never overwrite pre-existing stored rows (e.g. v3 hourly)
+                    # with thermal fallback values; only fill missing hours.
+                    if point.start_utc in stored_starts:
+                        continue
+                    used_thermal_days.add(point.start_utc.date())
+                    filtered.append(point)
+                    continue
+                day_window = fallback_windows.get(point.start_utc) if fallback_windows else None
                 if day_window is not None:
                     day_start, day_end = day_window
                     if any(
@@ -834,7 +935,7 @@ class EnergyHistorySync:
                     used_fallback_starts.add(point.start_utc)
                 filtered.append(point)
             if not filtered:
-                return set()
+                return set(), set()
             effective_points = filtered
         plan = plan_reimport(
             effective_points,
@@ -845,7 +946,7 @@ class EnergyHistorySync:
             range_end=range_end,
         )
         if plan.adjust_from is None and stored.matches(plan.rows_in_range):
-            return used_fallback_starts
+            return used_fallback_starts, used_thermal_days
         # Write the range and move the later rows with one adjust call. Do not
         # also write plan.rows_after: that would add the delta two times.
         await self._store.async_write(
@@ -856,7 +957,7 @@ class EnergyHistorySync:
         )
         self.status.rows_written += len(plan.rows_in_range)
         self.status.statistics.add(sid)
-        return used_fallback_starts
+        return used_fallback_starts, used_thermal_days
 
     # -- repairs -------------------------------------------------------------
 

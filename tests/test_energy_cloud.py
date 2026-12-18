@@ -760,6 +760,78 @@ async def test_typed_methods_send_the_expected_queries() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Thermal analysis fallback endpoint (#529)
+# ---------------------------------------------------------------------------
+
+THERMAL_HOST = "https://hbtapp-prod.midea.com"
+
+
+def test_build_thermal_analysis_request_format_and_validation() -> None:
+    from custom_components.iletcomfort.energy_cloud import (
+        THERMAL_ANALYSIS_URLS,
+        build_thermal_analysis_request,
+    )
+
+    assert THERMAL_ANALYSIS_URLS[REGION_EU] == f"{THERMAL_HOST}/thermal/analysis/result"
+    assert REGION_US not in THERMAL_ANALYSIS_URLS
+
+    body = build_thermal_analysis_request(SERIAL, DAY)
+    assert json.loads(body) == {
+        "sn": SERIAL,
+        "reportTimeType": "DAY",
+        "startTime": f"{DAY.isoformat()} 00:00:00",
+        "endTime": f"{DAY.isoformat()} 23:59:59",
+        "deviceNumber": 0,
+    }
+    with pytest.raises(ValueError):
+        build_thermal_analysis_request("", DAY)
+    with pytest.raises(ValueError):
+        build_thermal_analysis_request(SERIAL, datetime(2026, 6, 15))  # type: ignore[arg-type]
+
+
+async def test_async_get_thermal_analysis_eu_success_and_us_noop() -> None:
+    payload = {"totalPowerReport": {"powerReportList": []}}
+    eu_session = FakeSession({THERMAL_HOST: [FakeResponse(200, content=json.dumps(payload).encode())]})
+    eu_client = _client(eu_session, REGION_EU)
+    assert eu_client.supports_thermal_analysis is True
+
+    result = await eu_client.async_get_thermal_analysis(SERIAL, DAY)
+
+    assert result == payload
+    assert len(eu_session.calls) == 1
+    url, kwargs = eu_session.calls[0]
+    assert url == f"{THERMAL_HOST}/thermal/analysis/result"
+    assert kwargs["headers"] == {"Content-Type": "application/json"}
+    assert "accessToken" not in kwargs["headers"]
+    assert json.loads(kwargs["data"].decode("utf-8"))["reportTimeType"] == "DAY"
+
+    us_session = FakeSession({})
+    us_client = _client(us_session, REGION_US)
+    assert us_client.supports_thermal_analysis is False
+    assert await us_client.async_get_thermal_analysis(SERIAL, DAY) is None
+    assert us_session.calls == []
+
+
+async def test_async_get_thermal_analysis_errors_do_not_leak_secrets() -> None:
+    for response in (
+        FakeResponse(502, content=f"bad gateway {SERIAL}".encode()),
+        FakeResponse(200, content=b"not json"),
+        FakeResponse(200, content=b"[1, 2, 3]"),
+        FakeResponse(200, content=b"x" * 2048, headers={"Content-Length": "2048"}),
+    ):
+        session = FakeSession({THERMAL_HOST: [response]})
+        client = _client(session, REGION_EU, max_response_bytes=1024)
+        with pytest.raises(EnergyResponseError) as exc_info:
+            await client.async_get_thermal_analysis(SERIAL, DAY)
+        assert SERIAL not in str(exc_info.value)
+
+    net_session = FakeSession({THERMAL_HOST: [aiohttp.ClientConnectionError(SERIAL)]})
+    with pytest.raises(EnergyTransportError) as net_exc:
+        await _client(net_session, REGION_EU).async_get_thermal_analysis(SERIAL, DAY)
+    assert SERIAL not in str(net_exc.value)
+
+
+# ---------------------------------------------------------------------------
 # Secrets
 # ---------------------------------------------------------------------------
 

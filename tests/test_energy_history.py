@@ -817,3 +817,157 @@ def test_parsed_points_fit_the_reimport_range(fixture: str, day: date, make_rule
                 points, None, [], [], range_start=range_start, range_end=range_end
             )
             assert len(plan.rows) == len(points)
+
+
+# --- Thermal analysis (/thermal/analysis/result) parser (#529) -----------------
+
+
+def test_parse_thermal_analysis_hourly_totals_only_and_utc_floor() -> None:
+    from custom_components.iletcomfort.energy_history import parse_thermal_analysis_hourly
+
+    payload = {
+        "version": "v2",
+        "totalPowerReport": {
+            "powerReportList": [
+                {
+                    "periodOfTime": "2026-12-04 00:06:14",
+                    "theHeatingPower": 1.25,
+                    "theHotWaterPower": 0.50,
+                    "theRefrigerationPower": 0.0,
+                    "theNoPatternPower": 0.05,
+                    "theHeatingThermal": 4.00,
+                    "theHotWaterThermal": 1.50,
+                    "theRefrigerationThermal": None,
+                    "theNoPatternThermal": 0.10,
+                },
+                {
+                    "periodOfTime": "2026-12-04 23:02:45",
+                    "theHeatingPower": "0.80",
+                    "theHotWaterPower": None,
+                    "theRefrigerationPower": None,
+                    "theNoPatternPower": None,
+                    "theHeatingThermal": "2.40",
+                    "theHotWaterThermal": None,
+                    "theRefrigerationThermal": None,
+                    "theNoPatternThermal": None,
+                },
+            ]
+        },
+        # TBH is already included in the raw power sum on Dec 4 (1.0000 vs 1.1664);
+        # auxiliaryRunningTimeReportList must NOT be added on top or emitted as TBH.
+        "totalAuxiliaryRunningReport": {
+            "auxiliaryRunningTimeReportList": [
+                {
+                    "periodOfTime": "2026-12-04 00:06:14",
+                    "tbhElectricity": 0.50,
+                    "ibhElectricity": 0.25,
+                }
+            ]
+        },
+    }
+
+    result = parse_thermal_analysis_hourly(payload, date(2026, 12, 4))
+
+    assert result.issues == ()
+    assert {(p.metric, p.category) for p in result.points} == {
+        (Metric.ELECTRICITY, Category.ALL),
+        (Metric.THERMAL_ALL_PRODUCE, Category.ALL),
+    }
+    elec = _series(result, Metric.ELECTRICITY, Category.ALL)
+    assert [(p.start_utc, p.kwh) for p in elec] == [
+        (datetime(2026, 12, 4, 0, tzinfo=UTC), Decimal("1.80")),
+        (datetime(2026, 12, 4, 23, tzinfo=UTC), Decimal("0.80")),
+    ]
+    thermal = _series(result, Metric.THERMAL_ALL_PRODUCE, Category.ALL)
+    assert [(p.start_utc, p.kwh) for p in thermal] == [
+        (datetime(2026, 12, 4, 0, tzinfo=UTC), Decimal("5.60")),
+        (datetime(2026, 12, 4, 23, tzinfo=UTC), Decimal("2.40")),
+    ]
+
+
+def test_parse_thermal_analysis_hourly_unwraps_data_and_handles_edge_cases() -> None:
+    from custom_components.iletcomfort.energy_history import parse_thermal_analysis_hourly
+
+    # Nested under "data", time-only periodOfTime, wrong-day, bad-label, all-missing,
+    # negative component, sentinel/over-limit, and duplicate hour (last wins).
+    payload = {
+        "data": {
+            "totalPowerReport": {
+                "powerReportList": [
+                    {
+                        "periodOfTime": "01:04:10",
+                        "theHeatingPower": 1.0,
+                        "theHeatingThermal": 3.0,
+                    },
+                    {
+                        "periodOfTime": "2026-12-04 01:09:00",
+                        "theHeatingPower": 1.5,
+                        "theHeatingThermal": 4.5,
+                    },
+                    {
+                        "periodOfTime": "2026-12-05 00:05:00",
+                        "theHeatingPower": 2.0,
+                    },
+                    {
+                        "periodOfTime": "not-a-time",
+                        "theHeatingPower": 2.0,
+                    },
+                    {
+                        # All electricity & thermal components missing -> no point (not zero)
+                        "periodOfTime": "2026-12-04 02:05:00",
+                    },
+                    {
+                        # Negative component drops the electricity total for this hour
+                        "periodOfTime": "2026-12-04 03:05:00",
+                        "theHeatingPower": 1.0,
+                        "theHotWaterPower": -0.5,
+                        "theHeatingThermal": 2.0,
+                    },
+                    {
+                        # Sum exceeding MAX_HOURLY_KWH drops the hour total
+                        "periodOfTime": "2026-12-04 04:05:00",
+                        "theHeatingPower": 60.0,
+                        "theHotWaterPower": 50.0,
+                    },
+                ]
+            }
+        }
+    }
+
+    result = parse_thermal_analysis_hourly(payload, date(2026, 12, 4))
+
+    elec = _series(result, Metric.ELECTRICITY, Category.ALL)
+    assert [(p.start_utc, p.kwh) for p in elec] == [
+        (datetime(2026, 12, 4, 1, tzinfo=UTC), Decimal("1.5")),
+    ]
+    thermal = _series(result, Metric.THERMAL_ALL_PRODUCE, Category.ALL)
+    assert [(p.start_utc, p.kwh) for p in thermal] == [
+        (datetime(2026, 12, 4, 1, tzinfo=UTC), Decimal("4.5")),
+        (datetime(2026, 12, 4, 3, tzinfo=UTC), Decimal("2.0")),
+    ]
+    counts = result.counts()
+    assert counts[IssueKind.DUPLICATE] == 2  # elec + thermal at 01:00
+    assert counts[IssueKind.WRONG_DAY] == 1
+    assert counts[IssueKind.BAD_LABEL] == 1
+    assert counts[IssueKind.NEGATIVE_VALUE] == 1
+    assert counts[IssueKind.INVALID_VALUE] == 1
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected_issue"),
+    [
+        (None, IssueKind.NO_DATA),
+        ([], IssueKind.MALFORMED),
+        ({"success": False, "errorCode": 500}, IssueKind.NO_DATA),
+        ({"totalPowerReport": {"powerReportList": []}}, IssueKind.NO_DATA),
+        ({"totalPowerReport": {"powerReportList": "bad"}}, IssueKind.MALFORMED),
+    ],
+)
+def test_parse_thermal_analysis_hourly_empty_or_malformed(
+    payload: Any, expected_issue: IssueKind
+) -> None:
+    from custom_components.iletcomfort.energy_history import parse_thermal_analysis_hourly
+
+    result = parse_thermal_analysis_hourly(payload, date(2026, 12, 4))
+    assert result.points == ()
+    assert expected_issue in _kinds(result)

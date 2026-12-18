@@ -52,6 +52,13 @@ ENERGY_HOSTS: Mapping[str, tuple[str, ...]] = {
     REGION_EU: ("https://eu.ibuildinghvac.com", "https://hbtapp-prod.mideaibp.com"),
 }
 
+#: Legacy ``/thermal/analysis/result`` fallback URL per region (#529).
+#: Used only when both v3 ``getHourInfoList`` and ``getAllInfoList (DAY)``
+#: return no imported data.
+THERMAL_ANALYSIS_URLS: Mapping[str, str] = {
+    REGION_EU: "https://hbtapp-prod.midea.com/thermal/analysis/result",
+}
+
 API_PREFIX = "/api/apps-oem"
 #: Every request body has ``"app": APP_NAME``, as the app sends it.
 APP_NAME = "iLetComfort"
@@ -250,6 +257,24 @@ def build_request(query: EnergyQuery) -> tuple[str, str]:
     return query.endpoint.path, json.dumps(query.body(), separators=(",", ":"))
 
 
+def build_thermal_analysis_request(sn: str, day: date) -> str:
+    """Return compact JSON body for ``/thermal/analysis/result`` (DAY) (#529)."""
+    if not isinstance(sn, str) or not sn.strip():
+        raise ValueError("sn must be a non-empty string")
+    if not _is_plain_date(day):
+        raise ValueError("day must be a datetime.date")
+    return json.dumps(
+        {
+            "sn": sn,
+            "reportTimeType": "DAY",
+            "startTime": f"{day.isoformat()} 00:00:00",
+            "endTime": f"{day.isoformat()} 23:59:59",
+            "deviceNumber": 0,
+        },
+        separators=(",", ":"),
+    )
+
+
 def build_headers(
     body_text: str,
     token: str,
@@ -395,6 +420,7 @@ class EnergyCloudClient:
         timeout: float = DEFAULT_TIMEOUT,
         max_response_bytes: int = MAX_RESPONSE_BYTES,
     ) -> None:
+        self._region = region
         self._hosts = energy_hosts(region)
         if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be a positive finite number")
@@ -415,6 +441,11 @@ class EnergyCloudClient:
     def active_host(self) -> str | None:
         """Return the host of the last good response, or ``None``."""
         return self._active_host
+
+    @property
+    def supports_thermal_analysis(self) -> bool:
+        """Return True when this region has a configured thermal-analysis fallback URL."""
+        return self._region in THERMAL_ANALYSIS_URLS
 
     def _host_order(self) -> list[str]:
         if self._active_host is None:
@@ -442,6 +473,73 @@ class EnergyCloudClient:
 
     async def async_get_start_date(self, sn: str) -> Any:
         return (await self.async_fetch(EnergyQuery.start_date(sn))).data
+
+    async def async_get_thermal_analysis(self, sn: str, day: date) -> Any:
+        """Fetch one day from ``/thermal/analysis/result`` for supported regions (#529).
+
+        Returns ``None`` when the account region has no configured thermal-analysis
+        endpoint. Raises :class:`EnergyResponseError` or :class:`EnergyTransportError`
+        without exposing serial numbers or raw response text.
+        """
+        url = THERMAL_ANALYSIS_URLS.get(self._region)
+        if url is None:
+            return None
+        import aiohttp
+
+        body_text = build_thermal_analysis_request(sn, day)
+        _LOGGER.debug("Energy thermal analysis request to %s", url)
+        timeout = aiohttp.ClientTimeout(total=self._timeout)
+        try:
+            async with self._websession.post(
+                url,
+                data=body_text.encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                timeout=timeout,
+                allow_redirects=False,
+            ) as response:
+                status = int(response.status)
+                if status != 200:
+                    raise EnergyResponseError(
+                        f"Thermal analysis service returned HTTP {status}",
+                        http_status=status,
+                    )
+                length = _content_length(response.headers.get("Content-Length"))
+                if length is not None and length > self._max_bytes:
+                    raise EnergyResponseError(
+                        "Thermal analysis response is too large",
+                        http_status=status,
+                    )
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in response.content.iter_chunked(_READ_CHUNK_BYTES):
+                    total += len(chunk)
+                    if total > self._max_bytes:
+                        raise EnergyResponseError(
+                            "Thermal analysis response is too large",
+                            http_status=status,
+                        )
+                    chunks.append(chunk)
+                body = b"".join(chunks)
+        except EnergyCloudError:
+            raise
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise EnergyTransportError(
+                f"Thermal analysis request failed: {type(err).__name__}"
+            ) from None
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            raise EnergyResponseError(
+                "Thermal analysis response is not JSON",
+                http_status=status,
+            ) from None
+        if not isinstance(payload, dict):
+            raise EnergyResponseError(
+                "Thermal analysis response is not a JSON object",
+                http_status=status,
+            )
+        _LOGGER.debug("Energy thermal analysis response from %s: ok", url)
+        return payload
 
     async def async_fetch(
         self, query: EnergyQuery, *, host: str | None = None
@@ -575,6 +673,7 @@ __all__ = [
     "ENERGY_HOSTS",
     "MAX_RESPONSE_BYTES",
     "OK_ERROR_CODE",
+    "THERMAL_ANALYSIS_URLS",
     "EnergyApiError",
     "EnergyAuthError",
     "EnergyCloudClient",
@@ -590,6 +689,7 @@ __all__ = [
     "EnergyTransportError",
     "build_headers",
     "build_request",
+    "build_thermal_analysis_request",
     "energy_hosts",
     "parse_envelope",
 ]

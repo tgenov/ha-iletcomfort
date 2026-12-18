@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import date, datetime, timedelta
+from collections.abc import Iterable
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -1119,3 +1120,289 @@ async def test_manual_import_range_uses_daily_fallback_for_null_hourly_days(
         (datetime(2026, 6, 14, 0, tzinfo=WARSAW), Decimal("15.00"), Decimal("15.00")),
         (datetime(2026, 6, 15, 0, tzinfo=WARSAW), Decimal("16.00"), Decimal("31.00")),
     ]
+
+
+# --- Thermal analysis (/thermal/analysis/result) fallback (#529) ----------------
+
+
+def _thermal_day_payload(
+    day: date,
+    hours: Iterable[int],
+    *,
+    heat_elec: float = 1.0,
+    dhw_elec: float = 0.25,
+    heat_thermal: float = 3.0,
+    dhw_thermal: float = 0.75,
+) -> dict[str, Any]:
+    return {
+        "version": "v2",
+        "totalPowerReport": {
+            "powerReportList": [
+                {
+                    "periodOfTime": f"{day.isoformat()} {hour:02d}:04:15",
+                    "theHeatingPower": heat_elec,
+                    "theHotWaterPower": dhw_elec,
+                    "theRefrigerationPower": 0.0,
+                    "theNoPatternPower": 0.0,
+                    "theHeatingThermal": heat_thermal,
+                    "theHotWaterThermal": dhw_thermal,
+                    "theRefrigerationThermal": 0.0,
+                    "theNoPatternThermal": 0.0,
+                }
+                for hour in hours
+            ]
+        },
+        "totalAuxiliaryRunningReport": {
+            "auxiliaryRunningTimeReportList": [
+                {"periodOfTime": f"{day.isoformat()} 00:04:15", "tbhElectricity": 0.5}
+            ]
+        },
+    }
+
+
+async def test_thermal_fallback_imports_totals_only_when_v3_hourly_and_daily_are_null(
+    hass: HomeAssistant,
+) -> None:
+    """When both v3 hourly and v3 daily return null, fall back to /thermal/analysis/result totals."""
+    from custom_components.iletcomfort.energy_statistics import statistic_id
+    from tests.energy_sync_helpers import APPLIANCE_CODE
+
+    # Lookback: 18, 19, 20 June (TODAY = 20 June, NOW = 12:30 UTC+2 = 10:30 UTC).
+    # 18 & 19 have null v3 hourly + null v3 daily; 20 (today) has null v3 hourly.
+    # Include hour 23 UTC on 19 June to verify range_end expands cleanly for Etc/GMT-1 / Warsaw!
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={
+            date(2026, 6, 18): None,
+            date(2026, 6, 19): None,
+            date(2026, 6, 20): None,
+        },
+        daily=None,
+        thermal={
+            date(2026, 6, 18): _thermal_day_payload(date(2026, 6, 18), [0, 1]),
+            date(2026, 6, 19): _thermal_day_payload(date(2026, 6, 19), [0, 23]),
+            # Today (20 June): hours 0..10 UTC; NOW is 10:30 UTC, so hour 10 is incomplete and skipped!
+            date(2026, 6, 20): _thermal_day_payload(date(2026, 6, 20), [0, 9, 10]),
+        },
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.thermal_days == [date(2026, 6, 18), date(2026, 6, 19), date(2026, 6, 20)]
+    sid_elec_all = statistic_id(APPLIANCE_CODE, Metric.ELECTRICITY, Category.ALL)
+    sid_thermal_all = statistic_id(APPLIANCE_CODE, Metric.THERMAL_ALL_PRODUCE, Category.ALL)
+    sid_elec_heat = statistic_id(APPLIANCE_CODE, Metric.ELECTRICITY, Category.HEAT)
+    sid_elec_dhw = statistic_id(APPLIANCE_CODE, Metric.ELECTRICITY, Category.DHW)
+    sid_elec_tbh = statistic_id(APPLIANCE_CODE, Metric.ELECTRICITY, Category.TBH)
+
+    # Only ALL electricity and ALL thermal are written (no per-category series).
+    assert h.store.series(sid_elec_heat) == []
+    assert h.store.series(sid_elec_dhw) == []
+    assert h.store.series(sid_elec_tbh) == []
+
+    elec = h.store.series(sid_elec_all)
+    assert [s for s, _, _ in elec] == [
+        datetime(2026, 6, 18, 0, tzinfo=UTC),
+        datetime(2026, 6, 18, 1, tzinfo=UTC),
+        datetime(2026, 6, 19, 0, tzinfo=UTC),
+        datetime(2026, 6, 19, 23, tzinfo=UTC),
+        datetime(2026, 6, 20, 0, tzinfo=UTC),
+        datetime(2026, 6, 20, 9, tzinfo=UTC),
+    ]
+    assert all(state == Decimal("1.25") for _, state, _ in elec)
+    assert _sum_never_decreases(elec)
+
+    thermal = h.store.series(sid_thermal_all)
+    assert len(thermal) == 6
+    assert all(state == Decimal("3.75") for _, state, _ in thermal)
+    assert _sum_never_decreases(thermal)
+
+    assert h.sync.status.last_error is None
+    assert h.sync.status.thermal_fallback_days == 3
+    diag = energy_sync.diagnostics_block(h.sync, h.host.entry)["counts"]
+    assert diag["thermal_fallback_days"] == 3
+
+
+async def test_thermal_fallback_is_not_called_when_v3_hourly_or_daily_succeeds(
+    hass: HomeAssistant,
+) -> None:
+    """Healthy v3 hourly or daily responses never trigger /thermal/analysis/result."""
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={date(2026, 6, 18): None},
+        daily={date(2026, 6, 18): "10.00"},
+        thermal={date(2026, 6, 18): _thermal_day_payload(date(2026, 6, 18), [0, 1])},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.thermal_days == []
+    assert h.sync.status.thermal_fallback_days == 0
+    assert "thermal_fallback_days" not in energy_sync.diagnostics_block(h.sync, h.host.entry)["counts"]
+
+
+async def test_thermal_fallback_error_is_best_effort_and_never_fails_sync(
+    hass: HomeAssistant,
+) -> None:
+    """If /thermal/analysis/result fails (network/HTTP), sync still succeeds cleanly."""
+    from custom_components.iletcomfort.energy_cloud import EnergyTransportError
+
+    h = _harness(
+        hass,
+        start_date="2026-06-17",
+        days={date(2026, 6, 17): None},
+        daily=None,
+        thermal=EnergyTransportError("thermal endpoint unreachable"),
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.thermal_days == [date(2026, 6, 17)]
+    assert h.sync.status.last_error is None
+    assert h.host.entry.data[CONF_ENERGY_BACKFILL_DAY] == "2026-06-17"
+    assert h.sync.status.thermal_fallback_days == 0
+
+
+async def test_thermal_fallback_reimport_is_idempotent_and_handles_hour_23_on_last_day(
+    hass: HomeAssistant,
+) -> None:
+    """Repeated runs with identical thermal data perform zero writes; hour 23 on last day works."""
+    h = _harness(
+        hass,
+        start_date="2026-06-10",
+        days={date(2026, 6, 15): None},
+        daily=None,
+        thermal={date(2026, 6, 15): _thermal_day_payload(date(2026, 6, 15), [0, 23])},
+    )
+
+    await h.sync.async_import_range(date(2026, 6, 15), date(2026, 6, 15))
+    assert len(h.store.series(SID_ALL)) == 2
+    assert h.store.series(SID_ALL)[-1][0] == datetime(2026, 6, 15, 23, tzinfo=UTC)
+
+    h.store.writes.clear()
+    await h.sync.async_import_range(date(2026, 6, 15), date(2026, 6, 15))
+    assert h.store.writes == []
+
+
+async def test_thermal_fallback_mixed_with_v3_deduplicates_hour_23_in_favor_of_v3(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In Etc/GMT-1, day D's v3 00:00 (= D-1 23:00Z) wins over day D-1's thermal 23:00Z."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    # 19 June uses thermal fallback (including 23:00Z = 1.25 kWh);
+    # 20 June has normal v3 hourly data (00:00 UTC+1 = 19 June 23:00Z = 0.01 kWh).
+    h = _harness(
+        hass,
+        start_date="2026-06-19",
+        days={date(2026, 6, 19): None},
+        daily=None,
+        thermal={date(2026, 6, 19): _thermal_day_payload(date(2026, 6, 19), [0, 23])},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.sync.status.last_error is None
+    by_start = {s: state for s, state, _ in h.store.series(SID_ALL)}
+    # 19 June 00:00Z comes from thermal (1.25); 19 June 23:00Z comes from v3 (7.00), no ValueError.
+    assert by_start[datetime(2026, 6, 19, 0, tzinfo=UTC)] == Decimal("1.25")
+    assert by_start[datetime(2026, 6, 19, 23, tzinfo=UTC)] == Decimal("7.00")
+
+
+async def test_thermal_fallback_adjacent_missing_past_days_hour_23_does_not_collide_with_daily(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Adjacent missing_past days with thermal 23:00Z never trigger daily_fallback_days or drops."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={date(2026, 6, 18): None, date(2026, 6, 19): None, date(2026, 6, 20): None},
+        daily=None,
+        thermal={
+            date(2026, 6, 18): _thermal_day_payload(date(2026, 6, 18), [0, 23]),
+            date(2026, 6, 19): _thermal_day_payload(date(2026, 6, 19), [0, 23]),
+            date(2026, 6, 20): _thermal_day_payload(date(2026, 6, 20), [0]),
+        },
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.sync.status.daily_fallback_days == 0
+    assert h.sync.status.thermal_fallback_days == 3
+    starts = [s for s, _, _ in h.store.series(SID_ALL)]
+    assert datetime(2026, 6, 18, 23, tzinfo=UTC) in starts
+    assert datetime(2026, 6, 19, 23, tzinfo=UTC) in starts
+
+    # Re-import must preserve 18 June 23:00Z and perform zero writes.
+    h.store.writes.clear()
+    await h.sync.async_run()
+    assert h.store.writes == []
+    assert datetime(2026, 6, 18, 23, tzinfo=UTC) in [s for s, _, _ in h.store.series(SID_ALL)]
+
+
+async def test_thermal_fallback_does_not_overwrite_existing_v3_hourly_rows(
+    hass: HomeAssistant,
+) -> None:
+    """If v3 hourly later turns null for a day already stored from v3, thermal never overwrites it."""
+    h = _harness(hass, start_date="2026-06-18")
+    await h.sync.async_run(initial=True)
+    before = {s: state for s, state, _ in h.store.series(SID_ALL)}
+
+    h.client.days[date(2026, 6, 19)] = None
+    h.client.daily = None
+    h.client.thermal = {
+        date(2026, 6, 19): _thermal_day_payload(date(2026, 6, 19), range(24), heat_elec=9.99)
+    }
+    h.store.writes.clear()
+
+    await h.sync.async_run()
+
+    after = {s: state for s, state, _ in h.store.series(SID_ALL)}
+    assert after == before
+    assert h.store.writes == []
+    assert h.sync.status.thermal_fallback_days == 0
+
+
+async def test_thermal_fallback_skips_clients_without_support_or_method(
+    hass: HomeAssistant,
+) -> None:
+    """Clients with supports_thermal_analysis=False or no method incur zero sleep or request bumps."""
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={date(2026, 6, 18): None},
+        daily=None,
+    )
+    h.client.supports_thermal_analysis = False  # type: ignore[attr-defined]
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.thermal_days == []
+    assert h.sync.status.last_error is None
+    # Calls: start + 3 hourly + 1 daily = 5 (no thermal call)
+    assert h.sync.status.requests == 5
+
+
+async def test_thermal_fallback_skips_today_before_first_utc_hour_completes(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Between 23:00Z and 01:00Z, today has no complete UTC hour yet so thermal is not queried."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={date(2026, 6, 20): None},
+        daily=None,
+        thermal={date(2026, 6, 20): _thermal_day_payload(date(2026, 6, 20), [0])},
+    )
+    # 00:30 UTC on 20 June (= 01:30 UTC+1, so today is 20 June, but 00:00Z..01:00Z is not done).
+    h.now = datetime(2026, 6, 20, 0, 30, tzinfo=UTC)
+
+    await h.sync.async_run(initial=True)
+
+    assert h.client.thermal_days == []
