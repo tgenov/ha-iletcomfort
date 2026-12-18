@@ -181,12 +181,14 @@ class FakeEnergyClient:
         start_date: Any = "2026-06-10",
         days: Mapping[date, Any] | None = None,
         daily: Mapping[date, str | None] | Callable[[date, date], Any] | Exception | None = None,
+        thermal: Mapping[date, Any] | Exception | None = None,
         rejected_tokens: Iterable[str] = (),
     ) -> None:
         self._token_provider = token_provider
         self.start_date: Any = start_date
         self.days: dict[date, Any] = dict(days or {})
         self.daily: Mapping[date, str | None] | Callable[[date, date], Any] | Exception | None = daily
+        self.thermal: Mapping[date, Any] | Exception | None = thermal
         self.rejected_tokens = set(rejected_tokens)
         self.calls: list[tuple[str, Any, str | None]] = []
         self.active_host: str | None = None
@@ -210,6 +212,18 @@ class FakeEnergyClient:
         self, sn: str, period: EnergyPeriod, start: date, end: date,
     ) -> Any:
         return self.get_all_info_list(sn, period, start, end)
+
+    async def async_get_thermal_analysis(self, sn: str, day: date) -> Any:
+        assert sn == SERIAL
+        self.calls.append(("thermal", day, None))
+        if isinstance(self.thermal, Exception):
+            raise self.thermal
+        if self.thermal is None:
+            return None
+        result = self.thermal.get(day)
+        if isinstance(result, Exception):
+            raise result
+        return result
 
     def get_start_date(self, sn: str) -> Any:
         assert sn == SERIAL
@@ -268,6 +282,10 @@ class FakeEnergyClient:
     @property
     def daily_ranges(self) -> list[tuple[date, date]]:
         return [arg for name, arg, _ in self.calls if name == "all_info"]
+
+    @property
+    def thermal_days(self) -> list[date]:
+        return [arg for name, arg, _ in self.calls if name == "thermal"]
 
 
 @dataclass

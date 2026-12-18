@@ -637,3 +637,136 @@ def parse_energy_latest(data: Any) -> LatestEnergyPower | None:
         electrical_power_kw=electrical,
         thermal_power_kw=thermal,
     )
+
+
+# ---------------------------------------------------------------------------
+# Legacy /thermal/analysis/result hourly fallback parser (#529)
+# ---------------------------------------------------------------------------
+
+# Verified on EU Heiwa 171H120F across 2026-12-04 (with TBH) and 2026-12-07
+# (without TBH):
+# - Daily totals match v3 1.0000 for electricity (raw sum WITHOUT adding
+#   auxiliaryRunningTimeReportList, which is already included in the raw sum)
+#   and 1.0000 for thermal (including theNoPatternThermal).
+# - Per-category heat/DHW splits diverge in opposite directions vs. v3 across
+#   days, so only Category.ALL totals are emitted (AGENTS.md P1/P2).
+# - Electricity hourly overlap aligns at shift = 0 (periodOfTime floored to
+#   UTC hour start).
+_THERMAL_ELEC_FIELDS: tuple[str, ...] = (
+    "theHeatingPower",
+    "theHotWaterPower",
+    "theRefrigerationPower",
+    "theNoPatternPower",
+)
+_THERMAL_HEAT_FIELDS: tuple[str, ...] = (
+    "theHeatingThermal",
+    "theHotWaterThermal",
+    "theRefrigerationThermal",
+    "theNoPatternThermal",
+)
+_THERMAL_HOURLY_SENTINELS: frozenset[Decimal] = SENTINEL_VALUES | SCALED_SENTINEL_VALUES
+
+
+def _parse_thermal_hour_utc(raw: Any, day: date) -> tuple[datetime | None, IssueKind | None]:
+    """Parse ``periodOfTime`` and floor to a UTC hour on ``day`` (shift = 0)."""
+    if not isinstance(raw, str):
+        return None, IssueKind.BAD_LABEL
+    text = raw.strip()
+    if not text:
+        return None, IssueKind.BAD_LABEL
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            parsed = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        if parsed.date() != day:
+            return None, IssueKind.WRONG_DAY
+        return datetime(day.year, day.month, day.day, parsed.hour, tzinfo=UTC), None
+    for fmt in ("%H:%M:%S", "%H:%M"):
+        try:
+            parsed = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        return datetime(day.year, day.month, day.day, parsed.hour, tzinfo=UTC), None
+    return None, IssueKind.BAD_LABEL
+
+
+def _sum_thermal_components(
+    entry: dict[str, Any], field_names: tuple[str, ...]
+) -> Decimal | IssueKind | None:
+    """Sum present non-negative kWh components; return None if all are missing."""
+    total = Decimal(0)
+    has_any = False
+    for name in field_names:
+        parsed = _parse_value(entry.get(name), MAX_HOURLY_KWH, _THERMAL_HOURLY_SENTINELS)
+        if parsed is IssueKind.MISSING_VALUE:
+            continue
+        if isinstance(parsed, IssueKind):
+            return parsed
+        total += parsed
+        has_any = True
+    if not has_any:
+        return None
+    if total > MAX_HOURLY_KWH or total in _THERMAL_HOURLY_SENTINELS:
+        return IssueKind.INVALID_VALUE
+    return total
+
+
+def parse_thermal_analysis_hourly(data: Any, day: date) -> ParseResult:
+    """Parse a ``/thermal/analysis/result`` (``DAY``) payload into hourly total points (#529).
+
+    Emits only ``(Metric.ELECTRICITY, Category.ALL)`` and
+    ``(Metric.THERMAL_ALL_PRODUCE, Category.ALL)`` at UTC hour-start boundaries
+    (``shift = 0``). Never raises on malformed data.
+    """
+    if data is None:
+        return ParseResult((), (ParseIssue(IssueKind.NO_DATA),))
+    if not isinstance(data, dict):
+        return ParseResult((), (ParseIssue(IssueKind.MALFORMED),))
+    if "totalPowerReport" not in data and isinstance(data.get("data"), dict):
+        data = data["data"]
+    if data.get("success") is False and "totalPowerReport" not in data:
+        return ParseResult((), (ParseIssue(IssueKind.NO_DATA),))
+
+    power_report = data.get("totalPowerReport")
+    if power_report is None:
+        return ParseResult((), (ParseIssue(IssueKind.NO_DATA),))
+    if not isinstance(power_report, dict):
+        return ParseResult((), (ParseIssue(IssueKind.MALFORMED),))
+
+    raw_list = power_report.get("powerReportList")
+    if raw_list is None:
+        return ParseResult((), (ParseIssue(IssueKind.NO_DATA),))
+    if not isinstance(raw_list, list):
+        return ParseResult((), (ParseIssue(IssueKind.MALFORMED),))
+    if not raw_list:
+        return ParseResult((), (ParseIssue(IssueKind.NO_DATA),))
+
+    points: dict[tuple[Metric, Category, datetime], EnergyPoint] = {}
+    issues: list[ParseIssue] = []
+    specs: tuple[tuple[Metric, tuple[str, ...]], ...] = (
+        (Metric.ELECTRICITY, _THERMAL_ELEC_FIELDS),
+        (Metric.THERMAL_ALL_PRODUCE, _THERMAL_HEAT_FIELDS),
+    )
+
+    for index, entry in enumerate(raw_list):
+        if not isinstance(entry, dict):
+            issues.append(ParseIssue(IssueKind.MALFORMED, index=index))
+            continue
+        start_utc, label_issue = _parse_thermal_hour_utc(entry.get("periodOfTime"), day)
+        if label_issue is not None or start_utc is None:
+            issues.append(ParseIssue(label_issue or IssueKind.BAD_LABEL, index=index))
+            continue
+        for metric, field_names in specs:
+            total = _sum_thermal_components(entry, field_names)
+            if total is None:
+                continue
+            if isinstance(total, IssueKind):
+                issues.append(ParseIssue(total, metric, Category.ALL, index))
+                continue
+            key = (metric, Category.ALL, start_utc)
+            if key in points:
+                issues.append(ParseIssue(IssueKind.DUPLICATE, metric, Category.ALL, index))
+            points[key] = EnergyPoint(start_utc, metric, Category.ALL, total)
+
+    return ParseResult(_sorted_points(points.values()), tuple(issues))

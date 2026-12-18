@@ -134,6 +134,7 @@ class SyncStatus:
     requests: int = 0
     days: int = 0
     daily_fallback_days: int = 0
+    thermal_fallback_days: int = 0
     rows_written: int = 0
     skipped_days: int = 0
     statistics: set[str] = field(default_factory=set)
@@ -303,6 +304,8 @@ def build_diagnostics_block(
     }
     if effective.daily_fallback_days:
         counts["daily_fallback_days"] = effective.daily_fallback_days
+    if effective.thermal_fallback_days:
+        counts["thermal_fallback_days"] = effective.thermal_fallback_days
     return {
         "enabled": enabled,
         "available": available,
