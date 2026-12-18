@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.66.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.65.0...v0.66.0) (2026-12-18)
+
+
+### Features
+
+* **diagnostics:** add privacy-safe v3 cross-check for /thermal/analysis/result ([#529](https://github.com/tgenov/ha-iletcomfort/issues/529)) ([#547](https://github.com/tgenov/ha-iletcomfort/issues/547)) ([ea91185](https://github.com/tgenov/ha-iletcomfort/commit/ea91185dbcc9dd51a82e3d64c7fa47e52e44ec58))
+
 ## [0.65.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.64.0...v0.65.0) (2026-12-17)
 
 
