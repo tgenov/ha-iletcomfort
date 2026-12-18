@@ -1445,3 +1445,111 @@ async def test_energy_schema_probe_skips_empty_host0_hourly_for_thermal_comparis
         assert comp["v3_overlap"]["category_ratios"]["elec_raw_sum_vs_v3_all"] == 1.0
         assert "3.5" not in json.dumps(resp)
         assert PLANTED_SERIAL not in json.dumps(resp)
+
+
+def test_compare_thermal_analysis_matches_non_round_hour_timestamps() -> None:
+    """Jittered /thermal/analysis/result timestamps (e.g. 00:04:45) align to v3 hour buckets (#529)."""
+    from custom_components.iletcomfort.probe_capture import (
+        compare_thermal_analysis_vs_v3,
+    )
+
+    thermal_day = {
+        "version": "v2",
+        "totalPowerReport": {
+            "totalAverageHeatingPower": 5.0,
+            "totalAverageHotWaterPower": 1.0,
+            "totalHeatingThermal": 15.0,
+            "totalHotWaterThermal": 3.0,
+            "powerReportList": [
+                {
+                    "periodOfTime": "2026-12-07 00:04:45",
+                    "theHeatingPower": 2.0,
+                    "theHotWaterPower": 1.0,
+                    "theHeatingThermal": 6.0,
+                    "theHotWaterThermal": 3.0,
+                },
+                {
+                    # Second entry in the same hour accumulates rather than overwriting
+                    "periodOfTime": "2026-12-07 00:55:10",
+                    "theHeatingPower": 0.5,
+                    "theHotWaterPower": 0.0,
+                    "theHeatingThermal": 1.5,
+                    "theHotWaterThermal": 0.0,
+                },
+                {
+                    "periodOfTime": "2026-12-07 01:01:34",
+                    "theHeatingPower": 2.5,
+                    "theHotWaterPower": 0.0,
+                    "theHeatingThermal": 7.5,
+                    "theHotWaterThermal": 0.0,
+                },
+            ],
+        },
+        "totalAuxiliaryRunningReport": {
+            "auxiliaryRunningTimeReportList": [
+                {
+                    # Slightly different MM:SS within hour 00 still joins power_by_hour[00:00]
+                    "periodOfTime": "2026-12-07 00:05:12",
+                    "tbhElectricity": 0.5,
+                    "ibhElectricity": 0.0,
+                    "ibh2Electricity": 0.0,
+                },
+            ],
+        },
+    }
+    # v3 hourly in Etc/GMT-1 (+01:00): 01:00+01 == 00:00Z, 02:00+01 == 01:00Z
+    v3_hourly = {
+        "electricityInfoDTOS": [
+            {
+                "type": "all",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "3.5", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "2.5", "unit": "kWh"},
+                ],
+            },
+            {
+                "type": "tbh",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "0.5", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "0.0", "unit": "kWh"},
+                ],
+            },
+        ],
+        "energyInfoListDTOS": [
+            {
+                "type": "all",
+                "energyInfoListDTOS": [
+                    {
+                        "statisticalTime": "2026-12-07 01:00:00",
+                        "allEnergyProduce": "10.5",
+                        "unit": "kWh",
+                    },
+                    {
+                        "statisticalTime": "2026-12-07 02:00:00",
+                        "allEnergyProduce": "7.5",
+                        "unit": "kWh",
+                    },
+                ],
+            },
+        ],
+    }
+
+    comp = compare_thermal_analysis_vs_v3(thermal_day, v3_hourly, date(2026, 12, 7))
+    assert comp is not None
+    assert comp["hours_count"] == 2
+    assert comp["aux_hours_count"] == 1
+    # Preserves raw sub-hour bounds for diagnostic visibility
+    assert comp["time_range_utc"] == "00:04:45..01:01:34"
+    assert comp["list_vs_summary_ratios"]["heating_power"] == 1.0
+    assert comp["list_vs_summary_ratios"]["heating_thermal"] == 1.0
+
+    overlap = comp["v3_overlap"]
+    assert overlap is not None
+    assert overlap["best_shift_hours"] == 0
+    assert overlap["shifts"]["0"]["matched_hours"] == 2
+    assert overlap["shifts"]["0"]["within_5pct"] == 2
+    assert overlap["shifts"]["0"]["median_ratio"] == 1.0
+    assert overlap["category_ratios"]["elec_raw_sum_vs_v3_all"] == 1.0
+    assert overlap["category_ratios"]["aux_tbh_vs_v3_tbh"] == 1.0
+    assert overlap["category_ratios"]["thermal_sum_vs_v3_all_produce"] == 1.0
+
