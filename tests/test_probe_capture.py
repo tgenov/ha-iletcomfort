@@ -1027,3 +1027,421 @@ async def test_subtypes_probe_classifies_kjr86t3_table_700_echo() -> None:
     )
 
     assert result["tables"]["table_700"]["outcome"] == "echo"
+
+
+def test_summarize_energy_shape_preserves_safe_version_enum_only() -> None:
+    shape = summarize_energy_shape(
+        {"version": "v2", "nested": {"version": PLANTED_SERIAL}}
+    )
+    assert shape["keys"]["version"] == {"type": "str", "values": ["v2"]}
+    assert shape["keys"]["nested"]["keys"]["version"] == "str"
+    assert PLANTED_SERIAL not in json.dumps(shape)
+
+
+def test_compare_thermal_analysis_vs_v3_overlap_ratios_and_privacy() -> None:
+    from custom_components.iletcomfort.probe_capture import (
+        compare_thermal_analysis_vs_v3,
+    )
+
+    # Target day 2026-12-07 in Etc/GMT-1:
+    #   2026-12-07 01:00:00 (+01:00) == 2026-12-07 00:00:00Z
+    #   2026-12-07 02:00:00 (+01:00) == 2026-12-07 01:00:00Z
+    #   2026-12-07 03:00:00 (+01:00) == 2026-12-07 02:00:00Z
+    # Suppose thermal_analysis is v2 where raw theHeatingPower (3.73) and
+    # theHotWaterPower (1.27) ALREADY include TBH (1.0), and thermal_analysis
+    # periodOfTime is UTC hour-start.
+    thermal_day = {
+        "version": "v2",
+        "sn": PLANTED_SERIAL,
+        "totalPowerReport": {
+            "totalAverageHeatingPower": 7.46,
+            "totalAverageHotWaterPower": 2.54,
+            "totalAverageNoPatternPower": 0.42,
+            "totalHeatingThermal": 21.15,
+            "totalHotWaterThermal": 6.33,
+            "totalNoPatternThermal": 0.0,
+            "powerReportList": [
+                {
+                    "periodOfTime": "2026-12-07 00:00:00",
+                    "theHeatingPower": 3.73,
+                    "theHotWaterPower": 1.27,
+                    "theNoPatternPower": 0.21,
+                    "theHeatingThermal": 10.575,
+                    "theHotWaterThermal": 3.165,
+                    "theNoPatternThermal": 0.0,
+                },
+                {
+                    "periodOfTime": "2026-12-07 01:00:00",
+                    "theHeatingPower": 3.73,
+                    "theHotWaterPower": 1.27,
+                    "theNoPatternPower": 0.21,
+                    "theHeatingThermal": 10.575,
+                    "theHotWaterThermal": 3.165,
+                    "theNoPatternThermal": 0.0,
+                },
+            ],
+        },
+        "totalAuxiliaryRunningReport": {
+            "auxiliaryRunningTimeReportList": [
+                {
+                    "periodOfTime": "2026-12-07 00:00:00",
+                    "tbhElectricity": 1.0,
+                    "ibhElectricity": 0.0,
+                    "ibh2Electricity": 0.0,
+                },
+            ],
+        },
+    }
+    # v3 hourly in Etc/GMT-1 (+01:00): 01:00+01 == 00:00Z, 02:00+01 == 01:00Z
+    # Total electricity per hour = 3.73 + 1.27 + 0.21 = 5.21 kWh
+    v3_hourly = {
+        "electricityInfoDTOS": [
+            {
+                "type": "all",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "5.21", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "5.21", "unit": "kWh"},
+                ],
+            },
+            {
+                "type": "heat",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "3.73", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "3.73", "unit": "kWh"},
+                ],
+            },
+            {
+                "type": "dhw",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "1.27", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "1.27", "unit": "kWh"},
+                ],
+            },
+            {
+                "type": "others",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "0.21", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "0.21", "unit": "kWh"},
+                ],
+            },
+            {
+                "type": "tbh",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "1.0", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "0.0", "unit": "kWh"},
+                ],
+            },
+        ],
+        "energyInfoListDTOS": [
+            {
+                "type": "all",
+                "energyInfoListDTOS": [
+                    {
+                        "statisticalTime": "2026-12-07 01:00:00",
+                        "allEnergyProduce": "13.74",
+                        "energyProduce": "10.00",
+                        "energyReProduce": "3.74",
+                        "unit": "kWh",
+                    },
+                    {
+                        "statisticalTime": "2026-12-07 02:00:00",
+                        "allEnergyProduce": "13.74",
+                        "energyProduce": "10.00",
+                        "energyReProduce": "3.74",
+                        "unit": "kWh",
+                    },
+                ],
+            },
+            {
+                "type": "heat",
+                "energyInfoListDTOS": [
+                    {
+                        "statisticalTime": "2026-12-07 01:00:00",
+                        "allEnergyProduce": "10.575",
+                        "energyProduce": "8.00",
+                        "energyReProduce": "2.575",
+                        "unit": "kWh",
+                    },
+                    {
+                        "statisticalTime": "2026-12-07 02:00:00",
+                        "allEnergyProduce": "10.575",
+                        "energyProduce": "8.00",
+                        "energyReProduce": "2.575",
+                        "unit": "kWh",
+                    },
+                ],
+            },
+            {
+                "type": "dhw",
+                "energyInfoListDTOS": [
+                    {
+                        "statisticalTime": "2026-12-07 01:00:00",
+                        "allEnergyProduce": "3.165",
+                        "energyProduce": "2.00",
+                        "energyReProduce": "1.165",
+                        "unit": "kWh",
+                    },
+                    {
+                        "statisticalTime": "2026-12-07 02:00:00",
+                        "allEnergyProduce": "3.165",
+                        "energyProduce": "2.00",
+                        "energyReProduce": "1.165",
+                        "unit": "kWh",
+                    },
+                ],
+            },
+        ],
+    }
+
+    comp = compare_thermal_analysis_vs_v3(thermal_day, v3_hourly, date(2026, 12, 7))
+    assert comp is not None
+    assert comp["version"] == "v2"
+    assert comp["hours_count"] == 2
+    assert comp["time_range_utc"] == "00:00:00..01:00:00"
+    assert comp["elec_total_bucket"] == "1..100"
+    assert comp["thermal_total_bucket"] == "1..100"
+    assert comp["list_vs_summary_ratios"]["heating_power"] == 1.0
+    assert comp["list_vs_summary_ratios"]["heating_thermal"] == 1.0
+
+    overlap = comp["v3_overlap"]
+    assert overlap is not None
+    assert overlap["best_shift_hours"] == 0
+    assert overlap["shifts"]["0"]["matched_hours"] == 2
+    assert overlap["shifts"]["0"]["median_ratio"] == 1.0
+    assert overlap["shifts"]["0"]["within_5pct"] == 2
+
+    ratios = overlap["category_ratios"]
+    assert ratios["elec_raw_sum_vs_v3_all"] == 1.0
+    assert ratios["elec_raw_plus_aux_vs_v3_all"] > 1.05
+    assert ratios["elec_heat_raw_vs_v3_heat"] == 1.0
+    assert ratios["elec_heat_v2_vs_v3_heat"] < 0.95
+    assert ratios["elec_dhw_raw_vs_v3_dhw"] == 1.0
+    assert ratios["elec_no_pattern_vs_v3_others"] == 1.0
+    assert ratios["aux_tbh_vs_v3_tbh"] == 1.0
+    assert ratios["thermal_heat_vs_all_produce"] == 1.0
+    assert ratios["thermal_dhw_vs_all_produce"] == 1.0
+    assert ratios["thermal_sum_vs_v3_all_produce"] == 1.0
+
+    # Privacy: zero raw energy numbers, dates, or serials in output
+    dumped = json.dumps(comp)
+    for forbidden in (PLANTED_SERIAL, "3.73", "1.27", "5.21", "10.575", "13.74", "2026-12-07"):
+        assert forbidden not in dumped
+
+
+def test_compare_thermal_analysis_detects_hour_shift_and_handles_missing_v3() -> None:
+    from custom_components.iletcomfort.probe_capture import (
+        compare_thermal_analysis_vs_v3,
+    )
+
+    # Thermal timestamps shifted +1h (e.g., hour-end labeling)
+    thermal_day = {
+        "version": "v1",
+        "totalPowerReport": {
+            "powerReportList": [
+                {"periodOfTime": "2026-12-07 01:00:00", "theHeatingPower": 4.5},
+                {"periodOfTime": "2026-12-07 02:00:00", "theHeatingPower": 1.5},
+                {"periodOfTime": "2026-12-07 03:00:00", "theHeatingPower": 8.0},
+            ],
+        },
+    }
+    v3_hourly = {
+        "electricityInfoDTOS": [
+            {
+                "type": "all",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "4.5", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "1.5", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 03:00:00", "value": "8.0", "unit": "kWh"},
+                ],
+            }
+        ],
+    }
+
+    comp = compare_thermal_analysis_vs_v3(thermal_day, v3_hourly, date(2026, 12, 7))
+    assert comp is not None
+    assert comp["v3_overlap"]["best_shift_hours"] == -1
+    assert comp["v3_overlap"]["shifts"]["-1"]["within_5pct"] == 3
+
+    # Post-Dec-8 day where v3 is None
+    comp_no_v3 = compare_thermal_analysis_vs_v3(thermal_day, None, date(2026, 12, 16))
+    assert comp_no_v3 is not None
+    assert comp_no_v3["version"] == "v1"
+    assert comp_no_v3["hours_count"] == 3
+    assert comp_no_v3["elec_total_bucket"] == "1..100"
+    assert comp_no_v3["v3_overlap"] is None
+    assert "4.5" not in json.dumps(comp_no_v3)
+
+
+def test_compare_thermal_analysis_wh_scale_shift_zero_overlap_and_edge_cases() -> None:
+    from custom_components.iletcomfort.probe_capture import (
+        compare_thermal_analysis_vs_v3,
+    )
+
+    # Wh scale (1000x) + +1h shift + wrapped in {"data": ...} + date-like version rejected
+    thermal_wh = {
+        "data": {
+            "version": "2026-12-07",
+            "totalPowerReport": {
+                "powerReportList": [
+                    {"periodOfTime": "2026-12-07T01:00:00", "theHeatingPower": 4500},
+                    {"periodOfTime": "2026-12-07 02:00", "theHeatingPower": 1500},
+                    {"periodOfTime": "03:00:00", "theHeatingPower": 8000},
+                    {"periodOfTime": "2026-12-07 04:00:00", "theHeatingPower": float("nan")},
+                    {"periodOfTime": "2026-12-07 05:00:00", "theHeatingPower": True},
+                ],
+            },
+        }
+    }
+    v3_hourly = {
+        "electricityInfoDTOS": [
+            {
+                "type": "all",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "4.5", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "1.5", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 03:00:00", "value": "8.0", "unit": "kWh"},
+                ],
+            }
+        ],
+    }
+
+    comp = compare_thermal_analysis_vs_v3(thermal_wh, v3_hourly, date(2026, 12, 7))
+    assert comp is not None
+    assert comp["version"] is None  # date string rejected
+    assert comp["elec_total_bucket"] == ">=10000"
+    assert comp["v3_overlap"]["best_shift_hours"] == -1
+    assert comp["v3_overlap"]["shifts"]["-1"]["scale_consistent"] == 3
+    assert comp["v3_overlap"]["shifts"]["-1"]["median_ratio"] == 1000.0
+    assert comp["v3_overlap"]["category_ratios"]["elec_raw_sum_vs_v3_all"] == 1000.0
+
+    # Zero overlap across -2..+2 shifts returns best_shift_hours=None and category_ratios=None
+    thermal_wrong_day = {
+        "version": "v2",
+        "totalPowerReport": {
+            "powerReportList": [
+                {"periodOfTime": "2026-12-05 00:00:00", "theHeatingPower": 5.0},
+            ]
+        },
+    }
+    comp_none = compare_thermal_analysis_vs_v3(thermal_wrong_day, v3_hourly, date(2026, 12, 7))
+    assert comp_none is not None
+    assert comp_none["v3_overlap"]["best_shift_hours"] is None
+    assert comp_none["v3_overlap"]["category_ratios"] is None
+
+    # Non-dict returns None
+    assert compare_thermal_analysis_vs_v3(None, v3_hourly, date(2026, 12, 7)) is None
+    assert compare_thermal_analysis_vs_v3([], v3_hourly, date(2026, 12, 7)) is None
+
+
+async def test_energy_schema_probe_skips_empty_host0_hourly_for_thermal_comparison(hass) -> None:
+    """Host 0 returning an empty dict for getHourInfoList falls back to host 1 for comparison."""
+
+    class _FakeResp:
+        def __init__(self, body: bytes) -> None:
+            self.status = 200
+            self.headers = {"Content-Length": str(len(body))}
+            self._body = body
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        class _Content:
+            def __init__(self, data: bytes) -> None:
+                self._data = data
+
+            async def iter_chunked(self, _size: int):
+                yield self._data
+
+        @property
+        def content(self):
+            return self._Content(self._body)
+
+    class _FakeWebSession:
+        def post(self, url, *, data=None, headers=None, timeout=None, allow_redirects=None):
+            body = json.dumps(
+                {
+                    "version": "v2",
+                    "totalPowerReport": {
+                        "powerReportList": [
+                            {"periodOfTime": "2026-12-07 00:00:00", "theHeatingPower": 3.5},
+                        ]
+                    },
+                }
+            ).encode("utf-8")
+            return _FakeResp(body)
+
+    with (
+        patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls,
+        patch("custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()),
+        patch("custom_components.iletcomfort.coordinator.EnergyCloudClient") as e_cls,
+        patch(
+            "custom_components.iletcomfort.probe_capture.async_get_clientsession",
+            return_value=_FakeWebSession(),
+        ),
+    ):
+        client = cls.return_value
+        client.access_token = "tok-secret"
+        client.async_login = AsyncMock(return_value={"accessToken": "tok-secret"})
+        client.async_list_appliances = AsyncMock(
+            return_value=[
+                {"applianceCode": "APPL1", "sn8": KJRH120L2_SN8, "sn": PLANTED_SERIAL}
+            ]
+        )
+        client.async_query_status = AsyncMock(
+            return_value=decode_kjrh120l2_status(KJRH120L2_CONFIG, KJRH120L2_ENERGY)
+        )
+        client.async_query_sensors = AsyncMock(
+            return_value=decode_kjrh120l2_sensors(KJRH120L2_TELEMETRY)
+        )
+
+        hosts = ("https://eu.ibuildinghvac.com", "https://hbtapp-prod.mideaibp.com")
+        energy_client = MagicMock()
+        energy_client.hosts = hosts
+        energy_client.active_host = hosts[0]
+
+        async def _fake_fetch(query, *, host=None):
+            if query.endpoint.value == "getHourInfoList":
+                if host == hosts[0]:
+                    return EnergyResponse(data={"electricityInfoDTOS": []})
+                return EnergyResponse(
+                    data={
+                        "electricityInfoDTOS": [
+                            {
+                                "type": "all",
+                                "electricityInfoListDTOS": [
+                                    {
+                                        "statisticalTime": "2026-12-07 01:00:00",
+                                        "value": "3.5",
+                                        "unit": "kWh",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                )
+            return EnergyResponse(data=None)
+
+        energy_client.async_fetch = AsyncMock(side_effect=_fake_fetch)
+        e_cls.return_value = energy_client
+
+        entry = await _setup_entry(hass)
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_CAPTURE_PROBE,
+            {
+                "config_entry_id": entry.entry_id,
+                "mode": PROBE_MODE_ENERGY_SCHEMA,
+                "day": "2026-12-07",
+            },
+            blocking=True,
+            return_response=True,
+        )
+        comp = resp["thermal_analysis"]["comparison"]
+        assert comp["version"] == "v2"
+        assert comp["v3_overlap"]["best_shift_hours"] == 0
+        assert comp["v3_overlap"]["category_ratios"]["elec_raw_sum_vs_v3_all"] == 1.0
+        assert "3.5" not in json.dumps(resp)
+        assert PLANTED_SERIAL not in json.dumps(resp)

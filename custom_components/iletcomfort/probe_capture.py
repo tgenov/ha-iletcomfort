@@ -19,6 +19,7 @@ import re
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
+from statistics import median
 from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
@@ -37,6 +38,8 @@ from .energy_cloud import (
     EnergyPeriod,
     EnergyQuery,
 )
+from .energy_history import Category, Metric, RequestWindow, parse_hourly
+from .energy_policy import CANDIDATE_RULE_FIXED_UTC1
 from .protocols import build_page_query, get_adapter, page_reply_matches
 from .protocols.codecs import extract_c3_body, parse_hex_response
 from .protocols.redact import (
@@ -84,7 +87,9 @@ _KNOWN_ENERGY_DATA_KEYS = frozenset(
 )
 _TEMP_UNITS = frozenset({"°C", "℃", "°F", "℉"})
 _HOUR_FORMAT = "%Y-%m-%d %H:%M:%S"
-_SCHEMA_ENUM_KEYS = frozenset({"type", "unit", "yunit", "energyType", "dataType"})
+_SCHEMA_ENUM_KEYS = frozenset(
+    {"type", "unit", "yunit", "energyType", "dataType", "version"}
+)
 _SCHEMA_DATE_RE = re.compile(
     r"^(?:\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|\d{4}-\d{2}|\d{2}:\d{2}(?::\d{2})?)$"
 )
@@ -637,6 +642,444 @@ async def _run_energy_temp_profile_probe(
     }
 
 
+def _safe_nonneg_float(value: Any) -> float:
+    if isinstance(value, bool) or value is None:
+        return 0.0
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(num) or num < 0.0:
+        return 0.0
+    return num
+
+
+def _magnitude_bucket(value: float) -> str:
+    if value <= 0.0:
+        return "0"
+    if value < 1.0:
+        return "<1"
+    if value < 100.0:
+        return "1..100"
+    if value < 10000.0:
+        return "100..10000"
+    return ">=10000"
+
+
+def _ratio_or_tag(
+    num: float,
+    den: float,
+    *,
+    num_zero: str = "thermal_zero",
+    den_zero: str = "v3_zero",
+) -> float | str:
+    if num == 0.0 and den == 0.0:
+        return "both_zero"
+    if den == 0.0:
+        return den_zero
+    if num == 0.0:
+        return num_zero
+    return round(num / den, 4)
+
+
+def _parse_thermal_timestamp(raw: Any, target_day: date) -> datetime | None:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+    for fmt in ("%H:%M:%S", "%H:%M"):
+        try:
+            parsed = datetime.strptime(text, fmt)
+            return datetime(
+                target_day.year,
+                target_day.month,
+                target_day.day,
+                parsed.hour,
+                parsed.minute,
+                parsed.second,
+                tzinfo=UTC,
+            )
+        except ValueError:
+            continue
+    return None
+
+
+def compare_thermal_analysis_vs_v3(
+    thermal_day: Any,
+    v3_hourly: Any,
+    target_day: date,
+) -> dict[str, Any] | None:
+    """Compute a privacy-safe numeric cross-check between ``/thermal/analysis/result`` and v3.
+
+    Never emits raw energy values, serial numbers, or dates — only dimensionless
+    ratios, match counts, time-of-day bounds, version enum, and coarse magnitude
+    buckets (#529).
+    """
+    if not isinstance(thermal_day, dict):
+        return None
+    if "totalPowerReport" not in thermal_day and isinstance(thermal_day.get("data"), dict):
+        thermal_day = thermal_day["data"]
+
+    raw_version = thermal_day.get("version")
+    version: str | None = None
+    if isinstance(raw_version, str):
+        stripped = raw_version.strip()
+        if (
+            0 < len(stripped) <= 24
+            and not _SCHEMA_WHITESPACE_RE.search(stripped)
+            and not _SCHEMA_DATE_RE.match(stripped)
+            and not _looks_sensitive_token(stripped)
+        ):
+            version = stripped
+
+    power_report = thermal_day.get("totalPowerReport")
+    raw_power_list = (
+        power_report.get("powerReportList")
+        if isinstance(power_report, dict)
+        else None
+    )
+    power_by_hour: dict[datetime, dict[str, float]] = {}
+    if isinstance(raw_power_list, list):
+        for entry in raw_power_list:
+            if not isinstance(entry, dict):
+                continue
+            ts = _parse_thermal_timestamp(entry.get("periodOfTime"), target_day)
+            if ts is None:
+                continue
+            power_by_hour[ts] = {
+                "heat": _safe_nonneg_float(entry.get("theHeatingPower")),
+                "dhw": _safe_nonneg_float(entry.get("theHotWaterPower")),
+                "cool": _safe_nonneg_float(entry.get("theRefrigerationPower")),
+                "no_pattern": _safe_nonneg_float(entry.get("theNoPatternPower")),
+                "heat_th": _safe_nonneg_float(entry.get("theHeatingThermal")),
+                "dhw_th": _safe_nonneg_float(entry.get("theHotWaterThermal")),
+                "cool_th": _safe_nonneg_float(entry.get("theRefrigerationThermal")),
+                "no_pattern_th": _safe_nonneg_float(entry.get("theNoPatternThermal")),
+            }
+
+    aux_report = thermal_day.get("totalAuxiliaryRunningReport")
+    raw_aux_list = (
+        aux_report.get("auxiliaryRunningTimeReportList")
+        if isinstance(aux_report, dict)
+        else None
+    )
+    aux_by_hour: dict[datetime, dict[str, float]] = {}
+    if isinstance(raw_aux_list, list):
+        for entry in raw_aux_list:
+            if not isinstance(entry, dict):
+                continue
+            ts = _parse_thermal_timestamp(entry.get("periodOfTime"), target_day)
+            if ts is None:
+                continue
+            aux_by_hour[ts] = {
+                "tbh": _safe_nonneg_float(entry.get("tbhElectricity")),
+                "ibh": (
+                    _safe_nonneg_float(entry.get("ibhElectricity"))
+                    + _safe_nonneg_float(entry.get("ibh2Electricity"))
+                ),
+            }
+
+    sorted_hours = sorted(power_by_hour)
+    time_range_utc = (
+        f"{sorted_hours[0].strftime('%H:%M:%S')}..{sorted_hours[-1].strftime('%H:%M:%S')}"
+        if sorted_hours
+        else None
+    )
+
+    sum_heat = sum(r["heat"] for r in power_by_hour.values())
+    sum_dhw = sum(r["dhw"] for r in power_by_hour.values())
+    sum_cool = sum(r["cool"] for r in power_by_hour.values())
+    sum_no_pattern = sum(r["no_pattern"] for r in power_by_hour.values())
+    sum_heat_th = sum(r["heat_th"] for r in power_by_hour.values())
+    sum_dhw_th = sum(r["dhw_th"] for r in power_by_hour.values())
+    sum_cool_th = sum(r["cool_th"] for r in power_by_hour.values())
+    sum_no_pattern_th = sum(r["no_pattern_th"] for r in power_by_hour.values())
+
+    list_vs_summary: dict[str, float | str] = {}
+    if isinstance(power_report, dict):
+        summary_specs = (
+            (
+                "heating_power",
+                sum_heat,
+                (
+                    "totalHighPriceHeatingPower",
+                    "totalLowerPriceHeatingPower",
+                    "totalAverageHeatingPower",
+                ),
+            ),
+            (
+                "hot_water_power",
+                sum_dhw,
+                (
+                    "totalHighPriceHotWaterPower",
+                    "totalLowerPriceHotWaterPower",
+                    "totalAverageHotWaterPower",
+                ),
+            ),
+            (
+                "refrigeration_power",
+                sum_cool,
+                (
+                    "totalHighPriceRefrigerationPower",
+                    "totalLowerPriceRefrigerationPower",
+                    "totalAverageRefrigerationPower",
+                ),
+            ),
+            (
+                "no_pattern_power",
+                sum_no_pattern,
+                (
+                    "totalHighPriceNoPatternPower",
+                    "totalLowerPriceNoPatternPower",
+                    "totalAverageNoPatternPower",
+                ),
+            ),
+            ("heating_thermal", sum_heat_th, ("totalHeatingThermal",)),
+            ("hot_water_thermal", sum_dhw_th, ("totalHotWaterThermal",)),
+            ("refrigeration_thermal", sum_cool_th, ("totalRefrigerationThermal",)),
+            ("no_pattern_thermal", sum_no_pattern_th, ("totalNoPatternThermal",)),
+        )
+        for label, list_sum, summary_keys in summary_specs:
+            if any(k in power_report for k in summary_keys):
+                summary_sum = sum(_safe_nonneg_float(power_report.get(k)) for k in summary_keys)
+                list_vs_summary[label] = _ratio_or_tag(
+                    list_sum,
+                    summary_sum,
+                    num_zero="list_zero",
+                    den_zero="summary_zero",
+                )
+
+    v3_overlap: dict[str, Any] | None = None
+    if v3_hourly is not None and power_by_hour:
+        parsed_v3 = parse_hourly(
+            v3_hourly,
+            RequestWindow.local_day(target_day, CANDIDATE_RULE_FIXED_UTC1.tz),
+            CANDIDATE_RULE_FIXED_UTC1,
+        )
+        v3_by_key: dict[tuple[Metric, Category], dict[datetime, float]] = {}
+        for point in parsed_v3.points:
+            v3_by_key.setdefault((point.metric, point.category), {})[point.start_utc] = float(
+                point.kwh
+            )
+
+        v3_all_elec = dict(v3_by_key.get((Metric.ELECTRICITY, Category.ALL), {}))
+        if not v3_all_elec:
+            for cat in (Category.HEAT, Category.DHW, Category.COOL, Category.OTHERS):
+                for ts, val in v3_by_key.get((Metric.ELECTRICITY, cat), {}).items():
+                    v3_all_elec[ts] = v3_all_elec.get(ts, 0.0) + val
+
+        if v3_all_elec:
+            shifts_out: dict[str, dict[str, Any]] = {}
+            best_shift: int | None = None
+            best_score: tuple[int, int, int, int, int] = (-1, -1, -1, -1, -999)
+            for shift in (-2, -1, 0, 1, 2):
+                delta = timedelta(hours=shift)
+                matched_vals: list[tuple[float, float]] = []
+                within_5pct = 0
+                exact_0_05 = 0
+                ratios: list[float] = []
+                for ts, row in power_by_hour.items():
+                    v3_ts = ts + delta
+                    if v3_ts not in v3_all_elec:
+                        continue
+                    t_val = row["heat"] + row["dhw"] + row["cool"] + row["no_pattern"]
+                    v_val = v3_all_elec[v3_ts]
+                    matched_vals.append((t_val, v_val))
+                    if abs(t_val - v_val) <= 0.05:
+                        exact_0_05 += 1
+                    if v_val > 0.0:
+                        ratios.append(t_val / v_val)
+                        if abs(t_val - v_val) / v_val <= 0.05:
+                            within_5pct += 1
+                    elif t_val <= 0.01:
+                        within_5pct += 1
+                med_ratio = median(ratios) if ratios else None
+                scale_consistent = 0
+                for t_val, v_val in matched_vals:
+                    if v_val > 0.0:
+                        if med_ratio is not None and med_ratio > 0.0:
+                            if abs((t_val / v_val) - med_ratio) / med_ratio <= 0.05:
+                                scale_consistent += 1
+                    elif t_val <= 0.01:
+                        scale_consistent += 1
+                matched_hours = len(matched_vals)
+                shifts_out[str(shift)] = {
+                    "matched_hours": matched_hours,
+                    "scale_consistent": scale_consistent,
+                    "within_5pct": within_5pct,
+                    "exact_within_0_05": exact_0_05,
+                    "median_ratio": round(med_ratio, 4) if med_ratio is not None else None,
+                }
+                if matched_hours > 0:
+                    score = (
+                        scale_consistent,
+                        within_5pct,
+                        exact_0_05,
+                        matched_hours,
+                        -abs(shift),
+                    )
+                    if score > best_score:
+                        best_score = score
+                        best_shift = shift
+
+            matched_pairs = (
+                [
+                    (ts, ts + timedelta(hours=best_shift))
+                    for ts in sorted_hours
+                    if (ts + timedelta(hours=best_shift)) in v3_all_elec
+                ]
+                if best_shift is not None
+                else []
+            )
+            if not matched_pairs:
+                v3_overlap = {
+                    "best_shift_hours": None,
+                    "shifts": shifts_out,
+                    "category_ratios": None,
+                }
+            else:
+                def _v3_sum(metric: Metric, category: Category) -> float:
+                    series = v3_by_key.get((metric, category), {})
+                    return sum(series.get(v3_ts, 0.0) for _, v3_ts in matched_pairs)
+
+                m_heat = 0.0
+                m_dhw = 0.0
+                m_cool = 0.0
+                m_no_pattern = 0.0
+                m_tbh = 0.0
+                m_ibh = 0.0
+                m_v2_heat = 0.0
+                m_v2_dhw = 0.0
+                m_v2_cool = 0.0
+                m_heat_th = 0.0
+                m_dhw_th = 0.0
+                m_cool_th = 0.0
+                m_no_pattern_th = 0.0
+                for ts, _ in matched_pairs:
+                    row = power_by_hour[ts]
+                    aux = aux_by_hour.get(ts, {})
+                    h_val = row["heat"]
+                    d_val = row["dhw"]
+                    c_val = row["cool"]
+                    np_val = row["no_pattern"]
+                    tbh_val = aux.get("tbh", 0.0)
+                    ibh_val = aux.get("ibh", 0.0)
+                    m_heat += h_val
+                    m_dhw += d_val
+                    m_cool += c_val
+                    m_no_pattern += np_val
+                    m_tbh += tbh_val
+                    m_ibh += ibh_val
+                    total_4 = h_val + d_val + c_val + np_val
+                    heat_dhw = h_val + d_val
+                    m_v2_cool += max(
+                        0.0, c_val - (c_val / total_4 * tbh_val if total_4 > 0.0 else 0.0)
+                    )
+                    m_v2_heat += max(
+                        0.0,
+                        h_val
+                        - (h_val / total_4 * tbh_val if total_4 > 0.0 else 0.0)
+                        - (h_val / heat_dhw * ibh_val if heat_dhw > 0.0 else 0.0),
+                    )
+                    m_v2_dhw += max(
+                        0.0,
+                        d_val
+                        - (d_val / total_4 * tbh_val if total_4 > 0.0 else 0.0)
+                        - (d_val / heat_dhw * ibh_val if heat_dhw > 0.0 else 0.0),
+                    )
+                    m_heat_th += row["heat_th"]
+                    m_dhw_th += row["dhw_th"]
+                    m_cool_th += row["cool_th"]
+                    m_no_pattern_th += row["no_pattern_th"]
+
+                raw_elec_sum = m_heat + m_dhw + m_cool + m_no_pattern
+                v3_all_sum = sum(v3_all_elec[v3_ts] for _, v3_ts in matched_pairs)
+                category_ratios: dict[str, float | str] = {
+                    "elec_raw_sum_vs_v3_all": _ratio_or_tag(raw_elec_sum, v3_all_sum),
+                    "elec_raw_plus_aux_vs_v3_all": _ratio_or_tag(
+                        raw_elec_sum + m_tbh + m_ibh, v3_all_sum
+                    ),
+                    "elec_heat_raw_vs_v3_heat": _ratio_or_tag(
+                        m_heat, _v3_sum(Metric.ELECTRICITY, Category.HEAT)
+                    ),
+                    "elec_heat_v2_vs_v3_heat": _ratio_or_tag(
+                        m_v2_heat, _v3_sum(Metric.ELECTRICITY, Category.HEAT)
+                    ),
+                    "elec_dhw_raw_vs_v3_dhw": _ratio_or_tag(
+                        m_dhw, _v3_sum(Metric.ELECTRICITY, Category.DHW)
+                    ),
+                    "elec_dhw_v2_vs_v3_dhw": _ratio_or_tag(
+                        m_v2_dhw, _v3_sum(Metric.ELECTRICITY, Category.DHW)
+                    ),
+                    "elec_cool_raw_vs_v3_cool": _ratio_or_tag(
+                        m_cool, _v3_sum(Metric.ELECTRICITY, Category.COOL)
+                    ),
+                    "elec_cool_v2_vs_v3_cool": _ratio_or_tag(
+                        m_v2_cool, _v3_sum(Metric.ELECTRICITY, Category.COOL)
+                    ),
+                    "elec_no_pattern_vs_v3_others": _ratio_or_tag(
+                        m_no_pattern, _v3_sum(Metric.ELECTRICITY, Category.OTHERS)
+                    ),
+                    "aux_tbh_vs_v3_tbh": _ratio_or_tag(
+                        m_tbh, _v3_sum(Metric.ELECTRICITY, Category.TBH)
+                    ),
+                    "aux_ibh_vs_v3_ibh": _ratio_or_tag(
+                        m_ibh, _v3_sum(Metric.ELECTRICITY, Category.IBH)
+                    ),
+                    "thermal_heat_vs_all_produce": _ratio_or_tag(
+                        m_heat_th, _v3_sum(Metric.THERMAL_ALL_PRODUCE, Category.HEAT)
+                    ),
+                    "thermal_heat_vs_produce": _ratio_or_tag(
+                        m_heat_th, _v3_sum(Metric.THERMAL_PRODUCE, Category.HEAT)
+                    ),
+                    "thermal_heat_vs_reproduce": _ratio_or_tag(
+                        m_heat_th, _v3_sum(Metric.THERMAL_REPRODUCE, Category.HEAT)
+                    ),
+                    "thermal_dhw_vs_all_produce": _ratio_or_tag(
+                        m_dhw_th, _v3_sum(Metric.THERMAL_ALL_PRODUCE, Category.DHW)
+                    ),
+                    "thermal_dhw_vs_produce": _ratio_or_tag(
+                        m_dhw_th, _v3_sum(Metric.THERMAL_PRODUCE, Category.DHW)
+                    ),
+                    "thermal_dhw_vs_reproduce": _ratio_or_tag(
+                        m_dhw_th, _v3_sum(Metric.THERMAL_REPRODUCE, Category.DHW)
+                    ),
+                    "thermal_cool_vs_all_produce": _ratio_or_tag(
+                        m_cool_th, _v3_sum(Metric.THERMAL_ALL_PRODUCE, Category.COOL)
+                    ),
+                    "thermal_sum_vs_v3_all_produce": _ratio_or_tag(
+                        m_heat_th + m_dhw_th + m_cool_th + m_no_pattern_th,
+                        _v3_sum(Metric.THERMAL_ALL_PRODUCE, Category.ALL),
+                    ),
+                    "thermal_sum_no_standby_vs_v3_all_produce": _ratio_or_tag(
+                        m_heat_th + m_dhw_th + m_cool_th,
+                        _v3_sum(Metric.THERMAL_ALL_PRODUCE, Category.ALL),
+                    ),
+                }
+                v3_overlap = {
+                    "best_shift_hours": best_shift,
+                    "shifts": shifts_out,
+                    "category_ratios": category_ratios,
+                }
+
+    return {
+        "version": version,
+        "hours_count": len(power_by_hour),
+        "aux_hours_count": len(aux_by_hour),
+        "time_range_utc": time_range_utc,
+        "elec_total_bucket": _magnitude_bucket(sum_heat + sum_dhw + sum_cool + sum_no_pattern),
+        "thermal_total_bucket": _magnitude_bucket(
+            sum_heat_th + sum_dhw_th + sum_cool_th + sum_no_pattern_th
+        ),
+        "list_vs_summary_ratios": list_vs_summary,
+        "v3_overlap": v3_overlap,
+    }
+
+
 async def _async_probe_thermal_analysis(
     websession: Any,
     sn: str,
@@ -644,6 +1087,7 @@ async def _async_probe_thermal_analysis(
     target_day: date,
     week_start: date,
     week_end: date,
+    v3_hourly: Any = None,
 ) -> dict[str, Any]:
     """Probe the legacy 171H120F ``/thermal/analysis/result`` endpoint (#529).
 
@@ -656,6 +1100,7 @@ async def _async_probe_thermal_analysis(
     )
     timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT)
     results: dict[str, Any] = {}
+    day_parsed: Any = None
     for report_type, start_ts, end_ts in windows:
         body_bytes = json.dumps(
             {
@@ -721,15 +1166,21 @@ async def _async_probe_thermal_analysis(
                 "error_type": type(err).__name__,
             }
         else:
+            if report_type == "DAY":
+                day_parsed = parsed
             results[report_type] = {
                 "ok": True,
                 "http_status": status,
                 "shape": summarize_energy_shape(parsed),
             }
-    return {
+    out: dict[str, Any] = {
         "url": THERMAL_ANALYSIS_URL,
         "results": results,
     }
+    comparison = compare_thermal_analysis_vs_v3(day_parsed, v3_hourly, target_day)
+    if comparison is not None:
+        out["comparison"] = comparison
+    return out
 
 
 async def _run_energy_schema_probe(
@@ -776,6 +1227,7 @@ async def _run_energy_schema_probe(
         ("getAllInfoList:YEAR", EnergyQuery.all_info(sn, EnergyPeriod.YEAR, year_start, year_end)),
     )
     hosts_out: dict[str, dict[str, Any]] = {}
+    v3_hourly_data: Any = None
     for host in energy_client.hosts:
         host_results: dict[str, Any] = {}
         for result_key, query in queries:
@@ -797,6 +1249,17 @@ async def _run_energy_schema_probe(
                     "error_code": None,
                 }
             else:
+                if (
+                    result_key == "getHourInfoList"
+                    and v3_hourly_data is None
+                    and resp.data is not None
+                    and parse_hourly(
+                        resp.data,
+                        RequestWindow.local_day(target_day, CANDIDATE_RULE_FIXED_UTC1.tz),
+                        CANDIDATE_RULE_FIXED_UTC1,
+                    ).points
+                ):
+                    v3_hourly_data = resp.data
                 host_results[result_key] = {
                     "ok": True,
                     "shape": summarize_energy_shape(resp.data),
@@ -809,6 +1272,7 @@ async def _run_energy_schema_probe(
         target_day=target_day,
         week_start=week_start,
         week_end=week_end,
+        v3_hourly=v3_hourly_data,
     )
 
     return {
