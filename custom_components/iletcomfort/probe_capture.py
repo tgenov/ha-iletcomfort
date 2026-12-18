@@ -743,6 +743,7 @@ def compare_thermal_analysis_vs_v3(
         else None
     )
     power_by_hour: dict[datetime, dict[str, float]] = {}
+    raw_timestamps: list[datetime] = []
     if isinstance(raw_power_list, list):
         for entry in raw_power_list:
             if not isinstance(entry, dict):
@@ -750,16 +751,29 @@ def compare_thermal_analysis_vs_v3(
             ts = _parse_thermal_timestamp(entry.get("periodOfTime"), target_day)
             if ts is None:
                 continue
-            power_by_hour[ts] = {
-                "heat": _safe_nonneg_float(entry.get("theHeatingPower")),
-                "dhw": _safe_nonneg_float(entry.get("theHotWaterPower")),
-                "cool": _safe_nonneg_float(entry.get("theRefrigerationPower")),
-                "no_pattern": _safe_nonneg_float(entry.get("theNoPatternPower")),
-                "heat_th": _safe_nonneg_float(entry.get("theHeatingThermal")),
-                "dhw_th": _safe_nonneg_float(entry.get("theHotWaterThermal")),
-                "cool_th": _safe_nonneg_float(entry.get("theRefrigerationThermal")),
-                "no_pattern_th": _safe_nonneg_float(entry.get("theNoPatternThermal")),
-            }
+            raw_timestamps.append(ts)
+            hour_ts = ts.replace(minute=0, second=0, microsecond=0)
+            bucket = power_by_hour.setdefault(
+                hour_ts,
+                {
+                    "heat": 0.0,
+                    "dhw": 0.0,
+                    "cool": 0.0,
+                    "no_pattern": 0.0,
+                    "heat_th": 0.0,
+                    "dhw_th": 0.0,
+                    "cool_th": 0.0,
+                    "no_pattern_th": 0.0,
+                },
+            )
+            bucket["heat"] += _safe_nonneg_float(entry.get("theHeatingPower"))
+            bucket["dhw"] += _safe_nonneg_float(entry.get("theHotWaterPower"))
+            bucket["cool"] += _safe_nonneg_float(entry.get("theRefrigerationPower"))
+            bucket["no_pattern"] += _safe_nonneg_float(entry.get("theNoPatternPower"))
+            bucket["heat_th"] += _safe_nonneg_float(entry.get("theHeatingThermal"))
+            bucket["dhw_th"] += _safe_nonneg_float(entry.get("theHotWaterThermal"))
+            bucket["cool_th"] += _safe_nonneg_float(entry.get("theRefrigerationThermal"))
+            bucket["no_pattern_th"] += _safe_nonneg_float(entry.get("theNoPatternThermal"))
 
     aux_report = thermal_day.get("totalAuxiliaryRunningReport")
     raw_aux_list = (
@@ -775,18 +789,18 @@ def compare_thermal_analysis_vs_v3(
             ts = _parse_thermal_timestamp(entry.get("periodOfTime"), target_day)
             if ts is None:
                 continue
-            aux_by_hour[ts] = {
-                "tbh": _safe_nonneg_float(entry.get("tbhElectricity")),
-                "ibh": (
-                    _safe_nonneg_float(entry.get("ibhElectricity"))
-                    + _safe_nonneg_float(entry.get("ibh2Electricity"))
-                ),
-            }
+            hour_ts = ts.replace(minute=0, second=0, microsecond=0)
+            aux_bucket = aux_by_hour.setdefault(hour_ts, {"tbh": 0.0, "ibh": 0.0})
+            aux_bucket["tbh"] += _safe_nonneg_float(entry.get("tbhElectricity"))
+            aux_bucket["ibh"] += _safe_nonneg_float(
+                entry.get("ibhElectricity")
+            ) + _safe_nonneg_float(entry.get("ibh2Electricity"))
 
     sorted_hours = sorted(power_by_hour)
+    sorted_raw_timestamps = sorted(raw_timestamps)
     time_range_utc = (
-        f"{sorted_hours[0].strftime('%H:%M:%S')}..{sorted_hours[-1].strftime('%H:%M:%S')}"
-        if sorted_hours
+        f"{sorted_raw_timestamps[0].strftime('%H:%M:%S')}..{sorted_raw_timestamps[-1].strftime('%H:%M:%S')}"
+        if sorted_raw_timestamps
         else None
     )
 
