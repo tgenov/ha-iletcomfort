@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.68.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.67.0...v0.68.0) (2026-12-18)
+
+
+### Features
+
+* **energy:** fall back to /thermal/analysis/result hourly totals when v3 is empty ([#529](https://github.com/tgenov/ha-iletcomfort/issues/529)) ([#553](https://github.com/tgenov/ha-iletcomfort/issues/553)) ([4e132b4](https://github.com/tgenov/ha-iletcomfort/commit/4e132b4a8dc11dd6eb84fcdc13b9bcb0a1c1daef))
+
 ## [0.67.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.66.1...v0.67.0) (2026-12-18)
 
 
