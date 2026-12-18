@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.67.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.66.1...v0.67.0) (2026-12-18)
+
+
+### Features
+
+* **diagnostics:** add T4 outdoor-temperature overlap check to thermal analysis probe ([#529](https://github.com/tgenov/ha-iletcomfort/issues/529)) ([#551](https://github.com/tgenov/ha-iletcomfort/issues/551)) ([b455aa1](https://github.com/tgenov/ha-iletcomfort/commit/b455aa1ec0597c1f3e7a06f3752fb7dfa4f0ab99))
+
 ## [0.66.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.66.0...v0.66.1) (2026-12-18)
 
 
