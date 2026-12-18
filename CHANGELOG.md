@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.66.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.66.0...v0.66.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **diagnostics:** floor /thermal/analysis/result timestamps to hour buckets for v3 overlap ([#529](https://github.com/tgenov/ha-iletcomfort/issues/529)) ([#549](https://github.com/tgenov/ha-iletcomfort/issues/549)) ([5006337](https://github.com/tgenov/ha-iletcomfort/commit/500633757d6e6c9bc8d79ba5c8f368c95e5c2d1e))
+
 ## [0.66.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.65.0...v0.66.0) (2026-12-18)
 
 
