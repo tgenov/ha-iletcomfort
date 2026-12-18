@@ -1552,4 +1552,194 @@ def test_compare_thermal_analysis_matches_non_round_hour_timestamps() -> None:
     assert overlap["category_ratios"]["elec_raw_sum_vs_v3_all"] == 1.0
     assert overlap["category_ratios"]["aux_tbh_vs_v3_tbh"] == 1.0
     assert overlap["category_ratios"]["thermal_sum_vs_v3_all_produce"] == 1.0
+    assert overlap["temperature_overlap"] is None
+    assert comp["temp_hours_count"] == 0
+    assert comp["temp_time_range_utc"] is None
+
+
+def test_compare_thermal_analysis_temperature_overlap_disambiguates_shift() -> None:
+    """Outdoor T4 temperature cross-check disambiguates shift 0 vs -1 without leaking values (#529)."""
+    from custom_components.iletcomfort.probe_capture import (
+        compare_thermal_analysis_vs_v3,
+    )
+
+    # Identical hourly electricity makes power shift 0 and -1 tie, while a
+    # changing outdoor temperature curve (including negative °C) uniquely pins
+    # shift = -1 (thermal timestamps in UTC+1 matching v3 statisticalTime).
+    thermal_day = {
+        "version": "v2",
+        "totalPowerReport": {
+            "powerReportList": [
+                {"periodOfTime": "2026-12-07 01:04:10", "theHeatingPower": 2.0},
+                {"periodOfTime": "2026-12-07 02:03:20", "theHeatingPower": 2.0},
+                {"periodOfTime": "2026-12-07 03:02:30", "theHeatingPower": 2.0},
+                {"periodOfTime": "2026-12-07 04:01:40", "theHeatingPower": 2.0},
+            ],
+        },
+        "temperatureReportList": [
+            # Hour 00 crosses UTC day boundary relative to 00:00+01 (23:00Z prev day)
+            {"periodOfTime": "2026-12-07 00:04:10", "t4TimePeriodAverage": "-5.0"},
+            {"periodOfTime": "2026-12-07 01:04:10", "t4TimePeriodAverage": -4.0},
+            # Second entry in hour 01 averages with -4.0 -> -3.5
+            {"periodOfTime": "2026-12-07 01:34:10", "t4TimePeriodAverage": -3.0},
+            {"periodOfTime": "2026-12-07 02:03:20", "t4TimePeriodAverage": -1.2},
+            {"periodOfTime": "2026-12-07 03:02:30", "t4TimePeriodAverage": 2.4},
+            {"periodOfTime": "2026-12-07 04:01:40", "t4TimePeriodAverage": 6.8},
+            # Invalid entries are ignored
+            {"periodOfTime": "2026-12-07 05:00:00", "t4TimePeriodAverage": True},
+            {"periodOfTime": "2026-12-07 06:00:00", "t4TimePeriodAverage": float("nan")},
+            {"periodOfTime": "2026-12-07 07:00:00", "t4TimePeriodAverage": 999.0},
+            {"periodOfTime": "2026-12-07 08:00:00", "t4TimePeriodAverage": -99.0},
+            {"periodOfTime": "2026-12-07 09:00:00", "t4TimePeriodAverage": float("inf")},
+            {"periodOfTime": "2026-12-07 10:00:00", "t4TimePeriodAverage": None},
+        ],
+    }
+    # v3 in Etc/GMT-1 (+01:00): 00:00+01 == 23:00Z prev day, 01:00+01 == 00:00Z, ...
+    v3_hourly = {
+        "electricityInfoDTOS": [
+            {
+                "type": "all",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "2.0", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "2.0", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 03:00:00", "value": "2.0", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 04:00:00", "value": "2.0", "unit": "kWh"},
+                ],
+            }
+        ],
+        "temp4InfoListDTOS": [
+            {"statisticalTime": "2026-12-07 00:00:00", "value": "-5.0", "unit": "℃"},
+            {"statisticalTime": "2026-12-07 01:00:00", "value": "-3.5", "unit": "℃"},
+            {"statisticalTime": "2026-12-07 02:00:00", "value": "-1.2", "unit": "℃"},
+            {"statisticalTime": "2026-12-07 03:00:00", "value": "2.4", "unit": "℃"},
+            {"statisticalTime": "2026-12-07 04:00:00", "value": "6.8", "unit": "℃"},
+        ],
+    }
+
+    comp = compare_thermal_analysis_vs_v3(thermal_day, v3_hourly, date(2026, 12, 7))
+    assert comp is not None
+    assert comp["temp_hours_count"] == 5
+    assert comp["temp_time_range_utc"] == "00:04:10..04:01:40"
+
+    temp_overlap = comp["v3_overlap"]["temperature_overlap"]
+    assert temp_overlap is not None
+    assert temp_overlap["best_shift_hours"] == -1
+    assert temp_overlap["shifts"]["-1"]["matched_hours"] == 5
+    assert temp_overlap["shifts"]["-1"]["within_0_5c"] == 5
+    assert temp_overlap["shifts"]["-1"]["within_1_0c"] == 5
+    assert temp_overlap["shifts"]["-1"]["mae"] == 0.0
+    assert temp_overlap["shifts"]["-1"]["max_abs_diff"] == 0.0
+    assert temp_overlap["shifts"]["0"]["within_0_5c"] == 0
+    assert temp_overlap["shifts"]["0"]["mae"] > 1.5
+
+    # Privacy: no raw outdoor temperatures or dates in serialized output
+    dumped = json.dumps(comp)
+    for forbidden in ("-5.0", "-4.0", "-3.5", "-3.0", "-1.2", "2.4", "6.8", "2026-12-07"):
+        assert forbidden not in dumped
+
+
+def test_compare_thermal_analysis_temperature_overlap_fahrenheit_and_temp_only() -> None:
+    """Fahrenheit v3 temps are skipped cleanly; temp-only payloads still report temperature_overlap (#529)."""
+    from custom_components.iletcomfort.probe_capture import (
+        compare_thermal_analysis_vs_v3,
+    )
+
+    thermal_temp_only = {
+        "version": "v2",
+        "temperatureReportList": [
+            {"periodOfTime": "2026-12-07 00:05:00", "t4TimePeriodAverage": 1.6},
+            {"periodOfTime": "2026-12-07 01:05:00", "t4TimePeriodAverage": 5.0},
+        ],
+    }
+    # Fahrenheit v3 should be skipped (mixed units) -> v3_overlap is None
+    v3_fahrenheit = {
+        "temp4InfoListDTOS": [
+            {"statisticalTime": "2026-12-07 01:00:00", "value": "34.0", "unit": "°F"},
+            {"statisticalTime": "2026-12-07 02:00:00", "value": "41.0", "unit": "°F"},
+        ],
+    }
+    comp_f = compare_thermal_analysis_vs_v3(thermal_temp_only, v3_fahrenheit, date(2026, 12, 7))
+    assert comp_f is not None
+    assert comp_f["v3_overlap"] is None
+
+    # Celsius v3 with no electricity data still populates temperature_overlap
+    # Note: abs(1.6 - 1.1) == 0.5000000000000001 in float; must count as within_0_5c
+    v3_celsius = {
+        "temp4InfoListDTOS": [
+            {"statisticalTime": "2026-12-07 01:00:00", "value": "1.1", "unit": "°C"},
+            {"statisticalTime": "2026-12-07 02:00:00", "value": "5.0", "unit": "°C"},
+        ],
+    }
+    comp_c = compare_thermal_analysis_vs_v3(thermal_temp_only, v3_celsius, date(2026, 12, 7))
+    assert comp_c is not None
+    assert comp_c["v3_overlap"] is not None
+    assert comp_c["v3_overlap"]["best_shift_hours"] is None
+    assert comp_c["v3_overlap"]["category_ratios"] is None
+    temp_overlap = comp_c["v3_overlap"]["temperature_overlap"]
+    assert temp_overlap is not None
+    assert temp_overlap["best_shift_hours"] == 0
+    assert temp_overlap["shifts"]["0"]["within_0_5c"] == 2
+
+
+def test_compare_thermal_analysis_temperature_overlap_shift_zero_and_no_overlap() -> None:
+    """Temperature cross-check detects shift=0 (UTC labels) and handles disjoint days (#529)."""
+    from custom_components.iletcomfort.probe_capture import (
+        compare_thermal_analysis_vs_v3,
+    )
+
+    thermal_day = {
+        "version": "v2",
+        "totalPowerReport": {
+            "powerReportList": [
+                {"periodOfTime": "2026-12-07 00:05:00", "theHeatingPower": 1.0},
+                {"periodOfTime": "2026-12-07 01:05:00", "theHeatingPower": 1.0},
+                {"periodOfTime": "2026-12-07 02:05:00", "theHeatingPower": 1.0},
+            ],
+        },
+        "temperatureReportList": [
+            {"periodOfTime": "2026-12-07 00:05:00", "t4TimePeriodAverage": 1.0},
+            {"periodOfTime": "2026-12-07 01:05:00", "t4TimePeriodAverage": 4.2},
+            {"periodOfTime": "2026-12-07 02:05:00", "t4TimePeriodAverage": 8.6},
+        ],
+    }
+    v3_hourly = {
+        "electricityInfoDTOS": [
+            {
+                "type": "all",
+                "electricityInfoListDTOS": [
+                    {"statisticalTime": "2026-12-07 01:00:00", "value": "1.0", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 02:00:00", "value": "1.0", "unit": "kWh"},
+                    {"statisticalTime": "2026-12-07 03:00:00", "value": "1.0", "unit": "kWh"},
+                ],
+            }
+        ],
+        "temp4InfoListDTOS": [
+            {"statisticalTime": "2026-12-07 01:00:00", "value": "1.1", "unit": "℃"},
+            {"statisticalTime": "2026-12-07 02:00:00", "value": "4.0", "unit": "℃"},
+            {"statisticalTime": "2026-12-07 03:00:00", "value": "8.8", "unit": "℃"},
+        ],
+    }
+
+    comp = compare_thermal_analysis_vs_v3(thermal_day, v3_hourly, date(2026, 12, 7))
+    assert comp is not None
+    temp_overlap = comp["v3_overlap"]["temperature_overlap"]
+    assert temp_overlap is not None
+    assert temp_overlap["best_shift_hours"] == 0
+    assert temp_overlap["shifts"]["0"]["matched_hours"] == 3
+    assert temp_overlap["shifts"]["0"]["within_0_5c"] == 3
+    assert temp_overlap["shifts"]["0"]["mae"] <= 0.2
+
+    # Disjoint temperature timestamps (wrong day) -> best_shift_hours is None
+    thermal_disjoint = {
+        **thermal_day,
+        "temperatureReportList": [
+            {"periodOfTime": "2026-12-05 00:05:00", "t4TimePeriodAverage": 1.0},
+        ],
+    }
+    comp_disjoint = compare_thermal_analysis_vs_v3(
+        thermal_disjoint, v3_hourly, date(2026, 12, 7)
+    )
+    assert comp_disjoint is not None
+    assert comp_disjoint["v3_overlap"]["temperature_overlap"]["best_shift_hours"] is None
+
 

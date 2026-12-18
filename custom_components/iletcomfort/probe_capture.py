@@ -86,6 +86,7 @@ _KNOWN_ENERGY_DATA_KEYS = frozenset(
     {"electricityInfoDTOS", "energyInfoListDTOS", "copInfoListDTOS"}
 )
 _TEMP_UNITS = frozenset({"°C", "℃", "°F", "℉"})
+_CELSIUS_UNITS = frozenset({"°C", "℃"})
 _HOUR_FORMAT = "%Y-%m-%d %H:%M:%S"
 _SCHEMA_ENUM_KEYS = frozenset(
     {"type", "unit", "yunit", "energyType", "dataType", "version"}
@@ -654,6 +655,97 @@ def _safe_nonneg_float(value: Any) -> float:
     return num
 
 
+def _safe_temp_float(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(num) or not -60.0 <= num <= 80.0:
+        return None
+    return num
+
+
+def _extract_v3_hourly_t4(v3_hourly: Any, window: RequestWindow) -> dict[datetime, float]:
+    """Extract v3 ``temp4InfoListDTOS`` keyed by UTC hour start (fixed UTC+1, °C only)."""
+    if not isinstance(v3_hourly, dict):
+        return {}
+    raw_list = v3_hourly.get("temp4InfoListDTOS")
+    if not isinstance(raw_list, list):
+        return {}
+    by_hour: dict[datetime, float] = {}
+    for point in raw_list:
+        if not isinstance(point, dict):
+            continue
+        unit = point.get("unit")
+        if unit is not None and (not isinstance(unit, str) or unit not in _CELSIUS_UNITS):
+            continue
+        stamp_raw = point.get("statisticalTime")
+        if not isinstance(stamp_raw, str):
+            continue
+        try:
+            naive = datetime.strptime(stamp_raw.strip(), _HOUR_FORMAT)
+        except ValueError:
+            continue
+        start_utc = naive.replace(tzinfo=CANDIDATE_RULE_FIXED_UTC1.tz).astimezone(UTC)
+        if start_utc.minute or start_utc.second or start_utc.microsecond:
+            continue
+        if not (window.start_utc <= start_utc < window.end_utc):
+            continue
+        temp = _safe_temp_float(point.get("value"))
+        if temp is None:
+            continue
+        by_hour[start_utc] = temp
+    return by_hour
+
+
+def _compare_temperature_overlap(
+    temp_by_hour: dict[datetime, float],
+    v3_temp: dict[datetime, float],
+) -> dict[str, Any] | None:
+    """Compute privacy-safe hourly temperature shift metrics (no raw values)."""
+    if not temp_by_hour or not v3_temp:
+        return None
+    shifts_out: dict[str, dict[str, Any]] = {}
+    best_shift: int | None = None
+    best_score: tuple[int, int, int, int, int] = (-1, -1, -999_999_999, -1, -999)
+    for shift in (-2, -1, 0, 1, 2):
+        delta = timedelta(hours=shift)
+        abs_diffs = [
+            abs(t_val - v3_temp[ts + delta])
+            for ts, t_val in temp_by_hour.items()
+            if (ts + delta) in v3_temp
+        ]
+        matched_hours = len(abs_diffs)
+        within_0_5c = sum(1 for d in abs_diffs if d <= 0.5 + 1e-9)
+        within_1_0c = sum(1 for d in abs_diffs if d <= 1.0 + 1e-9)
+        mae = round(sum(abs_diffs) / matched_hours, 3) if matched_hours else None
+        max_abs_diff = round(max(abs_diffs), 3) if matched_hours else None
+        shifts_out[str(shift)] = {
+            "matched_hours": matched_hours,
+            "within_0_5c": within_0_5c,
+            "within_1_0c": within_1_0c,
+            "mae": mae,
+            "max_abs_diff": max_abs_diff,
+        }
+        if matched_hours > 0 and mae is not None:
+            score = (
+                within_0_5c,
+                within_1_0c,
+                -round(mae * 1000),
+                matched_hours,
+                -abs(shift),
+            )
+            if score > best_score:
+                best_score = score
+                best_shift = shift
+    return {
+        "best_shift_hours": best_shift,
+        "shifts": shifts_out,
+    }
+
+
 def _magnitude_bucket(value: float) -> str:
     if value <= 0.0:
         return "0"
@@ -715,9 +807,9 @@ def compare_thermal_analysis_vs_v3(
 ) -> dict[str, Any] | None:
     """Compute a privacy-safe numeric cross-check between ``/thermal/analysis/result`` and v3.
 
-    Never emits raw energy values, serial numbers, or dates — only dimensionless
-    ratios, match counts, time-of-day bounds, version enum, and coarse magnitude
-    buckets (#529).
+    Never emits raw energy values, raw temperatures, serial numbers, or dates —
+    only dimensionless ratios, match counts, temperature error summaries,
+    time-of-day bounds, version enum, and coarse magnitude buckets (#529).
     """
     if not isinstance(thermal_day, dict):
         return None
@@ -796,6 +888,33 @@ def compare_thermal_analysis_vs_v3(
                 entry.get("ibhElectricity")
             ) + _safe_nonneg_float(entry.get("ibh2Electricity"))
 
+    raw_temp_list = thermal_day.get("temperatureReportList")
+    temp_samples_by_hour: dict[datetime, list[float]] = {}
+    raw_temp_timestamps: list[datetime] = []
+    if isinstance(raw_temp_list, list):
+        for entry in raw_temp_list:
+            if not isinstance(entry, dict):
+                continue
+            ts = _parse_thermal_timestamp(entry.get("periodOfTime"), target_day)
+            if ts is None:
+                continue
+            temp_val = _safe_temp_float(entry.get("t4TimePeriodAverage"))
+            if temp_val is None:
+                continue
+            raw_temp_timestamps.append(ts)
+            hour_ts = ts.replace(minute=0, second=0, microsecond=0)
+            temp_samples_by_hour.setdefault(hour_ts, []).append(temp_val)
+    temp_by_hour = {
+        hour_ts: sum(vals) / len(vals)
+        for hour_ts, vals in temp_samples_by_hour.items()
+    }
+    sorted_raw_temp_timestamps = sorted(raw_temp_timestamps)
+    temp_time_range_utc = (
+        f"{sorted_raw_temp_timestamps[0].strftime('%H:%M:%S')}..{sorted_raw_temp_timestamps[-1].strftime('%H:%M:%S')}"
+        if sorted_raw_temp_timestamps
+        else None
+    )
+
     sorted_hours = sorted(power_by_hour)
     sorted_raw_timestamps = sorted(raw_timestamps)
     time_range_utc = (
@@ -868,23 +987,38 @@ def compare_thermal_analysis_vs_v3(
                 )
 
     v3_overlap: dict[str, Any] | None = None
-    if v3_hourly is not None and power_by_hour:
-        parsed_v3 = parse_hourly(
-            v3_hourly,
-            RequestWindow.local_day(target_day, CANDIDATE_RULE_FIXED_UTC1.tz),
-            CANDIDATE_RULE_FIXED_UTC1,
+    if v3_hourly is not None and (power_by_hour or temp_by_hour):
+        day_window = RequestWindow.local_day(target_day, CANDIDATE_RULE_FIXED_UTC1.tz)
+        temp_overlap = _compare_temperature_overlap(
+            temp_by_hour,
+            _extract_v3_hourly_t4(v3_hourly, day_window),
         )
         v3_by_key: dict[tuple[Metric, Category], dict[datetime, float]] = {}
-        for point in parsed_v3.points:
-            v3_by_key.setdefault((point.metric, point.category), {})[point.start_utc] = float(
-                point.kwh
+        v3_all_elec: dict[datetime, float] = {}
+        if power_by_hour:
+            parsed_v3 = parse_hourly(
+                v3_hourly,
+                day_window,
+                CANDIDATE_RULE_FIXED_UTC1,
             )
+            for point in parsed_v3.points:
+                v3_by_key.setdefault((point.metric, point.category), {})[point.start_utc] = float(
+                    point.kwh
+                )
 
-        v3_all_elec = dict(v3_by_key.get((Metric.ELECTRICITY, Category.ALL), {}))
-        if not v3_all_elec:
-            for cat in (Category.HEAT, Category.DHW, Category.COOL, Category.OTHERS):
-                for ts, val in v3_by_key.get((Metric.ELECTRICITY, cat), {}).items():
-                    v3_all_elec[ts] = v3_all_elec.get(ts, 0.0) + val
+            v3_all_elec = dict(v3_by_key.get((Metric.ELECTRICITY, Category.ALL), {}))
+            if not v3_all_elec:
+                for cat in (Category.HEAT, Category.DHW, Category.COOL, Category.OTHERS):
+                    for ts, val in v3_by_key.get((Metric.ELECTRICITY, cat), {}).items():
+                        v3_all_elec[ts] = v3_all_elec.get(ts, 0.0) + val
+
+        if not v3_all_elec and temp_overlap is not None:
+            v3_overlap = {
+                "best_shift_hours": None,
+                "shifts": None,
+                "category_ratios": None,
+                "temperature_overlap": temp_overlap,
+            }
 
         if v3_all_elec:
             shifts_out: dict[str, dict[str, Any]] = {}
@@ -954,6 +1088,7 @@ def compare_thermal_analysis_vs_v3(
                     "best_shift_hours": None,
                     "shifts": shifts_out,
                     "category_ratios": None,
+                    "temperature_overlap": temp_overlap,
                 }
             else:
                 def _v3_sum(metric: Metric, category: Category) -> float:
@@ -1078,13 +1213,16 @@ def compare_thermal_analysis_vs_v3(
                     "best_shift_hours": best_shift,
                     "shifts": shifts_out,
                     "category_ratios": category_ratios,
+                    "temperature_overlap": temp_overlap,
                 }
 
     return {
         "version": version,
         "hours_count": len(power_by_hour),
         "aux_hours_count": len(aux_by_hour),
+        "temp_hours_count": len(temp_by_hour),
         "time_range_utc": time_range_utc,
+        "temp_time_range_utc": temp_time_range_utc,
         "elec_total_bucket": _magnitude_bucket(sum_heat + sum_dhw + sum_cool + sum_no_pattern),
         "thermal_total_bucket": _magnitude_bucket(
             sum_heat_th + sum_dhw_th + sum_cool_th + sum_no_pattern_th
