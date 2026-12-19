@@ -156,10 +156,15 @@ Model decoding is gated on the `sn8` model code (shared by all units of a model;
 1. Ask for a **diagnostics file** (Settings → Devices & Services → iLetComfort → ⋮ → Download
    diagnostics) **and** the **real value from the iLetComfort/BTRI app** at the same moment.
 2. From diagnostics, read the `appliance` block (`sn8`!) and `sensors_temperature_scan`.
-3. Cross-reference the app's real value against the scan / raw bytes to find the correct byte.
-4. If it's model-specific, add/extend an `sn8` dialect under `protocols/` (default-safe), TDD against
+3. For an unfamiliar `sn8` (or unmapped query/control/fault behavior), fetch the official Weex bundle
+   with no credentials via `python3 scripts/fetch_plugin.py --source ibuilding --region eu --model <sn8> --unpack`
+   (or `--list-models` to check whether `sn8` aliases an existing bundle) to inspect its `query_type`/
+   `control_type` schema, gating flags, and fault tables — still verify raw C3 byte offsets against
+   live hardware captures (P4).
+4. Cross-reference the app's real value against the scan / raw bytes to find the correct byte.
+5. If it's model-specific, add/extend an `sn8` dialect under `protocols/` (default-safe), TDD against
    the real frames, keep STANDARD unchanged.
-5. If setup fails before diagnostics exist (`1214` / truncated): get **debug logs**; the fix needs the
+6. If setup fails before diagnostics exist (`1214` / truncated): get **debug logs**; the fix needs the
    command the **iLetComfort app** sends (mitmproxy capture — see §2b, no rooting assumptions).
 
 ---
