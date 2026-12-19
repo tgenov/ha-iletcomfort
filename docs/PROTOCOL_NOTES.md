@@ -263,7 +263,12 @@ Key decode constants (`api.py`): base offset `d=1` (body[0] is the subtype byte)
 `_temp_offset(raw) = raw - TEMP_OFFSET` with `TEMP_OFFSET=35`, returning `None` for
 `SENSOR_DISCONNECTED=204`; `STATUS_MIN_BODY_LEN=6`.
 
-### ATW profile (`sn8 171H120F`, Italtherm air-to-water, #22) — hardware-validated
+### ATW profile (`sn8 171H120F` / `000H120F`, Italtherm #22, Kaisai #556) — hardware-validated
+`000H120F` (Kaisai ATW, #556, `modelNumber=41239`) uses the identical 25-byte `C3BasicStatus` `0x01`
+layout (`body[1]` flags, `body[2]=0x17`, `body[6]` Zone-1 water target, `body[8]` DHW setpoint,
+`body[22]` DHW tank temp, `body[23]=0x00` error code, `body[24]=0x80` TBH control flag) and 38-byte
+active-schedule `0x02` placeholder (`02,03,05,2d,…`), so `protocols/profile.py` maps both `171H120F`
+and `000H120F` to `ModelProfile.ATW`.
 Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - `byte[8]`  = DHW setpoint, **direct °C** (`ATW_DHW_SETPOINT_INDEX`).
 - `byte[9]`  = Zone-1 setpoint **×2** (0.5° resolution) → divide by 2.

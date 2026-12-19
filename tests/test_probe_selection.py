@@ -133,6 +133,9 @@ EXPECTED_ALL_OK: dict[str, list[str]] = {
     "atw_aiwa_25byte_38byte_idle_05_schedule_issue530": [
         "unit", "hmi", "silent", "eco",
     ],
+    "atw_kaisai_000h120f_25byte_active_schedule_issue556": [
+        "unit", "hmi", "silent", "eco",
+    ],
     "standard_issue11_msc70d2n8a": [],
     "aquapura_issue12_tank_temp_in_box_bottom": [],
     "aquapura_issue12_real_capture_v060": [],
@@ -375,6 +378,7 @@ async def test_kjrh120l_latch_flag_ignored_on_other_models(
     ("sn8", "offered"),
     [
         ("171H120F", True),
+        ("000H120F", True),
         ("17100003", False),
         ("17100007", False),
         ("171000AU", False),
@@ -421,6 +425,7 @@ EXPECTED_PLACEHOLDER_FLAG: dict[str, bool | None] = {
     "atw_kanion_ecospar_25byte_empty_slot_schedule_mitestojanov": True,
     "atw_york_27byte_75byte_idle_three_temps_issue508": True,
     "atw_aiwa_25byte_38byte_idle_05_schedule_issue530": True,
+    "atw_kaisai_000h120f_25byte_active_schedule_issue556": True,
     "standard_issue11_msc70d2n8a": None,
     "aquapura_issue12_tank_temp_in_box_bottom": None,
     "aquapura_issue12_real_capture_v060": None,
@@ -457,7 +462,7 @@ async def test_energy_push_only_overlays_on_energy_notify_dialects(
 
     push_energy(coord, ENERGY_0X04)
 
-    accepts = case["sn8"] == "171H120F"
+    accepts = case["expected_profile"] == "atw"
     assert coord._last_push_status_at is not None
     if accepts:
         assert coord.data is not before
@@ -472,9 +477,11 @@ async def test_energy_push_only_overlays_on_energy_notify_dialects(
     ("before", "after", "invalidated"),
     [
         (None, "171H120F", True),
+        (None, "000H120F", True),
         ("171H120F", None, True),
         (None, "XXXXXXXX", False),  # both resolve to the default dialect
         ("171H120F", "171H120F", False),
+        ("171H120F", "000H120F", False),  # both resolve to the ATW dialect
         (None, "17100003", True),
     ],
 )
