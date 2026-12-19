@@ -42,6 +42,7 @@ from custom_components.iletcomfort.protocols.atw import (
 )
 from custom_components.iletcomfort.protocols.profile import (
     AQUAPURA_SN8,
+    ATW_000_SN8,
     ATW_SN8,
     KJR86T3_SN8,
     KJRH120L2_SN8,
@@ -60,6 +61,7 @@ def test_get_adapter_resolves_all_profiles_and_sn8() -> None:
     assert isinstance(get_adapter("UNKNOWN8"), StandardAdapter)
     assert isinstance(get_adapter(AQUAPURA_SN8), AquapuraAdapter)
     assert isinstance(get_adapter(ATW_SN8), AtwAdapter)
+    assert isinstance(get_adapter(ATW_000_SN8), AtwAdapter)
     assert isinstance(get_adapter(KJRH120L_SN8), Kjrh120lAdapter)
     assert isinstance(get_adapter(ModelProfile.ATW), AtwAdapter)
 
@@ -344,13 +346,14 @@ def test_dialect_selection_hooks_per_adapter() -> None:
             get_adapter(sn8).has_extended_telemetry({}),
         )
         for sn8 in (
-            None, AQUAPURA_SN8, ATW_SN8, KJRH120L_SN8, KJR86T3_SN8, KJRH120L2_SN8
+            None, AQUAPURA_SN8, ATW_SN8, ATW_000_SN8, KJRH120L_SN8, KJR86T3_SN8, KJRH120L2_SN8
         )
     }
     assert flags == {
         None: (False, False, False, True, False),
         AQUAPURA_SN8: (False, False, False, True, False),
         ATW_SN8: (True, True, False, True, False),
+        ATW_000_SN8: (True, True, False, True, False),
         KJRH120L_SN8: (False, False, True, True, False),
         KJR86T3_SN8: (False, False, False, False, False),
         KJRH120L2_SN8: (False, False, False, False, True),

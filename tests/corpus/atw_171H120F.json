@@ -600,5 +600,44 @@
       "twin_temp": null,
       "twout_temp": null
     }
+  },
+  {
+    "id": "atw_kaisai_000h120f_25byte_active_schedule_issue556",
+    "source_issue": "#556",
+    "hardware": "Kaisai ATW (sn8 000H120F, 25-byte Space+DHW+Curve status + 38-byte active 0x02 schedule)",
+    "sn8": "000H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,0d,17,a1,03,03,1e,1e,2e,30,37,19,19,05,37,19,19,05,3c,22,3c,28,2c,00,80",
+      "0x02": "02,03,05,2d,05,28,16,00,05,28,16,0a,05,1e,05,18,00,00,00,00,05,18,00,00,00,00,02,00,00,00,00,00,02,00,00,00,00,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "pump_system": true,
+      "set_temperature": 46,
+      "t5s_def": 30.0,
+      "box_bottom_temp": 44.0,
+      "error_code": 0,
+      "comp_running": null,
+      "comp_frq": null,
+      "c3_basic.zone1_power": true,
+      "c3_basic.zone1_curve": true,
+      "c3_basic.dhw_power": true,
+      "c3_basic.zone1_target": 30,
+      "c3_basic.dhw_target": 46,
+      "c3_basic.dhw_tank_temp": 44,
+      "c3_basic.tbh_control": true
+    },
+    "expected_sensors": {
+      "th_temp": 44.0,
+      "t4_temp": null,
+      "twin_temp": null,
+      "twout_temp": null,
+      "odu_voltage": null,
+      "odu_current": null
+    }
   }
 ]

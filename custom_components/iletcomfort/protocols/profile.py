@@ -7,6 +7,7 @@ from enum import Enum
 
 # sn8 model codes (8-char serial prefixes) → profile.
 ATW_SN8 = "171H120F"
+ATW_000_SN8 = "000H120F"  # Kaisai ATW KJRH-120F variant (#556).
 AQUAPURA_SN8 = "171000AU"
 KJRH120L_SN8 = "17100003"
 KJRH120L2_SN8 = "17100007"  # KJRH-120L2 page controller (read-only, #272).
@@ -26,6 +27,7 @@ class ModelProfile(Enum):
 
 _SN8_PROFILES: dict[str, ModelProfile] = {
     ATW_SN8: ModelProfile.ATW,
+    ATW_000_SN8: ModelProfile.ATW,
     AQUAPURA_SN8: ModelProfile.AQUAPURA,
     KJRH120L_SN8: ModelProfile.KJRH120L,
     KJR86T3_SN8: ModelProfile.KJR86T3,
