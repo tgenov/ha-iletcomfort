@@ -85,6 +85,16 @@ def _refuse_if_read_only(view: ClimateView) -> None:
         )
 
 
+def _refuse_if_temperature_refused(view: ClimateView) -> None:
+    if view.temperature_refusal is not None:
+        raise HomeAssistantError(
+            view.temperature_refusal,
+            translation_domain=DOMAIN,
+            translation_key="temperature_change_refused",
+            translation_placeholders={"reason": view.temperature_refusal},
+        )
+
+
 class _ILetComfortViewClimate(
     CoordinatorEntity[ILetComfortCoordinator], ClimateEntity
 ):
@@ -208,13 +218,7 @@ class ILetComfortClimate(_ILetComfortViewClimate):
     async def async_set_temperature(self, **kwargs: Any) -> None:
         view = self._view
         _refuse_if_read_only(view)
-        if view.temperature_refusal is not None:
-            raise HomeAssistantError(
-                view.temperature_refusal,
-                translation_domain=DOMAIN,
-                translation_key="temperature_change_refused",
-                translation_placeholders={"reason": view.temperature_refusal},
-            )
+        _refuse_if_temperature_refused(view)
         temp = kwargs.get(ATTR_TEMPERATURE)
         if temp is not None:
             await self.coordinator.async_send_command(
@@ -284,7 +288,9 @@ class ILetComfortC3Zone2Climate(_ILetComfortViewClimate):
         )
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        _refuse_if_read_only(self._view)
+        view = self._view
+        _refuse_if_read_only(view)
+        _refuse_if_temperature_refused(view)
         temp = kwargs.get(ATTR_TEMPERATURE)
         if temp is None:
             return
