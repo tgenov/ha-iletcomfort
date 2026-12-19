@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.69.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.69.0...v0.69.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **atw:** refuse water-target writes while weather curve is active ([#555](https://github.com/tgenov/ha-iletcomfort/issues/555)) ([#559](https://github.com/tgenov/ha-iletcomfort/issues/559)) ([5042d91](https://github.com/tgenov/ha-iletcomfort/commit/5042d9155144d0a557eebcdfae753d674999b4d0))
+
 ## [0.69.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.68.0...v0.69.0) (2026-12-19)
 
 
