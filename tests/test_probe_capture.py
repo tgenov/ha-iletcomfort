@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -68,6 +68,14 @@ from tests.test_kjrh120l2 import (
 )
 
 PLANTED_SERIAL = "0000C3111171H120F001234567890001"
+
+
+def _dump_without_captured_at(resp: dict[str, object]) -> str:
+    """Dump a probe response without `captured_at` so numeric checks don't hit SS.f."""
+    captured_at = resp.get("captured_at")
+    assert isinstance(captured_at, str)
+    datetime.fromisoformat(captured_at)
+    return json.dumps({k: v for k, v in resp.items() if k != "captured_at"})
 
 
 # -- pure redaction & temperature extraction -----------------------------------
@@ -325,7 +333,7 @@ async def test_capture_probe_energy_temp_profile(hass) -> None:
         assert resp["host"] == "https://eu.ibuildinghvac.com"
         assert resp["profile"]["mean"]["trough_hour"] == "04:00"
         assert resp["profile"]["mean"]["peak_hour"] == "15:00"
-        assert "99.9" not in json.dumps(resp)
+        assert "99.9" not in _dump_without_captured_at(resp)
         assert PLANTED_SERIAL not in json.dumps(resp)
 
 
@@ -563,11 +571,12 @@ async def test_capture_probe_energy_schema_queries_all_region_hosts(hass) -> Non
 
         dumped = json.dumps(resp)
         assert PLANTED_SERIAL not in dumped
-        assert "42.7" not in dumped
-        assert "12.34" not in dumped
-        assert "5.7" not in dumped
-        assert "4.2" not in dumped
         assert "tok-secret" not in dumped
+        dumped_no_ts = _dump_without_captured_at(resp)
+        assert "42.7" not in dumped_no_ts
+        assert "12.34" not in dumped_no_ts
+        assert "5.7" not in dumped_no_ts
+        assert "4.2" not in dumped_no_ts
         assert resp["thermal_analysis"]["url"] == THERMAL_ANALYSIS_URL
         assert resp["thermal_analysis"]["results"]["DAY"]["ok"] is True
         assert resp["thermal_analysis"]["results"]["WEEK"]["ok"] is True
@@ -1443,7 +1452,7 @@ async def test_energy_schema_probe_skips_empty_host0_hourly_for_thermal_comparis
         assert comp["version"] == "v2"
         assert comp["v3_overlap"]["best_shift_hours"] == 0
         assert comp["v3_overlap"]["category_ratios"]["elec_raw_sum_vs_v3_all"] == 1.0
-        assert "3.5" not in json.dumps(resp)
+        assert "3.5" not in _dump_without_captured_at(resp)
         assert PLANTED_SERIAL not in json.dumps(resp)
 
 
