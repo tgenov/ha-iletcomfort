@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.69.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.68.0...v0.69.0) (2026-12-19)
+
+
+### Features
+
+* **atw:** map sn8 000H120F to ATW dialect ([#556](https://github.com/tgenov/ha-iletcomfort/issues/556)) ([#557](https://github.com/tgenov/ha-iletcomfort/issues/557)) ([e29220a](https://github.com/tgenov/ha-iletcomfort/commit/e29220aa4fdde95dbb7072013367ac979a95798a))
+
 ## [0.68.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.67.0...v0.68.0) (2026-12-18)
 
 
