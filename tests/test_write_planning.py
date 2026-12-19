@@ -71,7 +71,6 @@ from tests.test_c3_basic import (
     SET_RESTORE,
     SET_SILENT_OFF,
     SET_SILENT_ON,
-    SET_ZONE1_28,
     SILENCE_REPLY,
     _body,
     _rotenso_set,
@@ -97,9 +96,11 @@ def _with(body: bytes, **index_values: int) -> bytes:
 
 
 ROTENSO_BODY = _body(ROTENSO_BASELINE)
+ROTENSO_CURVE_OFF_BODY = _with(ROTENSO_BODY, b1=ROTENSO_BODY[1] & ~0x08)
 ROTENSO_ROOM_BODY = _with(ROTENSO_BODY, b2=ROTENSO_BODY[2] & ~0x10)
 ROTENSO_NO_DHW_BODY = _with(ROTENSO_BODY, b2=ROTENSO_BODY[2] & ~0x04)
 ROTENSO_NO_DHW_RANGE_BODY = _with(ROTENSO_BODY, b20=0, b21=0)
+KAISAI_Z2_CURVE_OFF_BODY = _with(KAISAI_DUAL_ZONE, b1=KAISAI_DUAL_ZONE[1] & ~0x10)
 ECO_REPLY = _reply(ROTENSO_ECO_QUERY)
 # Airwell #139 C8: Super Silent bit 3 retained while Silent is OFF.
 AIRWELL_SILENCE_OFF_SUPER = bytes.fromhex("05 08 06 1e 09 1e 16 00 07 00")
@@ -258,12 +259,14 @@ ROWS: dict[str, Row] = {
         {Q01: ROTENSO_BASELINE},
     ),
     "atw_zone1_target_28": Row(
-        ATW_SN8, _atw_ctx(), SetZoneTargetCommand(1, 28), (Q01, SET_ZONE1_28),
-        {Q01: ROTENSO_BASELINE},
+        ATW_SN8, _atw_ctx(ROTENSO_CURVE_OFF_BODY), SetZoneTargetCommand(1, 28),
+        (Q01, build_c3_frame(0x02, bytes.fromhex("0100031c1e373000"))),
+        {Q01: _reply(ROTENSO_CURVE_OFF_BODY)},
     ),
     "atw_climate_target_routes_to_water_target": Row(
-        ATW_SN8, _atw_ctx(), SetTargetTemperatureCommand(28), (Q01, SET_ZONE1_28),
-        {Q01: ROTENSO_BASELINE},
+        ATW_SN8, _atw_ctx(ROTENSO_CURVE_OFF_BODY), SetTargetTemperatureCommand(28),
+        (Q01, build_c3_frame(0x02, bytes.fromhex("0100031c1e373000"))),
+        {Q01: _reply(ROTENSO_CURVE_OFF_BODY)},
     ),
     "atw_climate_heat_powers_zone1_bit0_only": Row(
         ATW_SN8, _atw_ctx(), SetHvacModeCommand("heat"),
@@ -285,9 +288,9 @@ ROWS: dict[str, Row] = {
         {Q01: _reply(ROTENSO_ROOM_BODY)},
     ),
     "atw_kaisai_zone2_target": Row(
-        ATW_SN8, _atw_ctx(KAISAI_DUAL_ZONE), SetZoneTargetCommand(2, 27),
-        (Q01, build_c3_frame(0x02, bytes.fromhex("010703231b2c3003"))),
-        {Q01: _reply(KAISAI_DUAL_ZONE)},
+        ATW_SN8, _atw_ctx(KAISAI_Z2_CURVE_OFF_BODY), SetZoneTargetCommand(2, 27),
+        (Q01, build_c3_frame(0x02, bytes.fromhex("010703231b2c3001"))),
+        {Q01: _reply(KAISAI_Z2_CURVE_OFF_BODY)},
     ),
     "atw_silent_on_keeps_schedule": Row(
         ATW_SN8, _atw_ctx(), SetSilentModeCommand(enabled=True), (Q05, SET_SILENT_ON),
@@ -350,6 +353,18 @@ ROWS: dict[str, Row] = {
         ATW_SN8, _atw_ctx(), SetZonePowerCommand(1, True), (Q01,),
         {Q01: _reply(bytes([*ROTENSO_BODY[:4], 1, *ROTENSO_BODY[5:]]))},
         error=(UnsupportedC3Write, "Heat or Cool mode"),
+    ),
+    "atw_zone1_target_refused_while_curve_on": Row(
+        ATW_SN8, _atw_ctx(), SetZoneTargetCommand(1, 28), (Q01,),
+        {Q01: ROTENSO_BASELINE}, error=(UnsupportedC3Write, "weather curve is on"),
+    ),
+    "atw_climate_target_refused_while_curve_on": Row(
+        ATW_SN8, _atw_ctx(), SetTargetTemperatureCommand(28), (Q01,),
+        {Q01: ROTENSO_BASELINE}, error=(UnsupportedC3Write, "weather curve is on"),
+    ),
+    "atw_zone2_target_refused_while_curve_on": Row(
+        ATW_SN8, _atw_ctx(KAISAI_DUAL_ZONE), SetZoneTargetCommand(2, 27), (Q01,),
+        {Q01: _reply(KAISAI_DUAL_ZONE)}, error=(UnsupportedC3Write, "weather curve is on"),
     ),
     "atw_water_target_refused_on_room_mode_unit": Row(
         ATW_SN8, _atw_ctx(ROTENSO_ROOM_BODY), SetZoneTargetCommand(1, 30), (Q01,),

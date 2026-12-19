@@ -322,6 +322,45 @@ def test_atw_zone2_views():
     assert controlled.supports_target_temperature and controlled.supports_turn_on_off
     assert controlled.target_temperature == 25.0
     assert controlled.settable_hvac_modes == ("off", "heat")
+    assert controlled.temperature_refusal is not None
+    assert "weather curve is on" in controlled.temperature_refusal
+
+
+def test_atw_controlled_views_gate_water_target_on_weather_curve():
+    """ATW Zone-1/Zone-2 water-target writes are refused while the curve is on (#555)."""
+    adapter = get_adapter(ATW_SN8)
+
+    # Zone 1 water mode + curve ON -> target still shown, temperature_refusal set.
+    z1_on = adapter.climate_view(decode_atw_status(ROTENSO), CONTROL)
+    assert z1_on.supports_target_temperature is True
+    assert z1_on.target_temperature == 29.0
+    assert z1_on.read_only_reason is None
+    assert z1_on.temperature_refusal is not None
+    assert "weather curve is on" in z1_on.temperature_refusal
+
+    # Zone 1 water mode + curve OFF -> no refusal.
+    z1_off_body = _with(ROTENSO, b1=ROTENSO[1] & ~0x08)
+    z1_off = adapter.climate_view(decode_atw_status(z1_off_body), CONTROL)
+    assert z1_off.temperature_refusal is None
+
+    # Zone 1 room mode + curve ON -> room target remains adjustable.
+    z1_room_body = _with(ROTENSO, b2=ROTENSO[2] & ~0x10)
+    z1_room = adapter.climate_view(decode_atw_status(z1_room_body), CONTROL)
+    assert z1_room.temperature_refusal is None
+
+    # Zone 2 water mode + curve OFF -> no refusal.
+    z2_off_body = _with(KAISAI, b1=KAISAI[1] & ~0x10)
+    z2_off = adapter.zone2_climate_view(decode_atw_status(z2_off_body), CONTROL)
+    assert z2_off.temperature_refusal is None
+
+    # Zone 2 non-water mode + curve ON -> no water-target refusal.
+    z2_non_water_body = _with(KAISAI, b2=KAISAI[2] & ~0x20)
+    z2_non_water = adapter.zone2_climate_view(decode_atw_status(z2_non_water_body), CONTROL)
+    assert z2_non_water.temperature_refusal is None
+
+    # Read-only mode keeps only ATW_CONTROL_DISABLED.
+    assert adapter.climate_view(decode_atw_status(ROTENSO), READ_ONLY).temperature_refusal is None
+    assert adapter.zone2_climate_view(decode_atw_status(KAISAI), READ_ONLY).temperature_refusal is None
 
 
 # -- the dialect clamps target writes to the view ---------------------------------------
@@ -361,10 +400,11 @@ def test_kjrh120l_dhw_target_is_clamped_to_35_60(requested, sent):
 
 
 def test_atw_zone2_target_is_clamped_to_reported_range():
-    ctx = WriteContext(status=decode_atw_status(KAISAI), c3_basic_control=True)
+    z2_curve_off = _with(KAISAI, b1=KAISAI[1] & ~0x10)
+    ctx = WriteContext(status=decode_atw_status(z2_curve_off), c3_basic_control=True)
     adapter = get_adapter(ATW_SN8)
 
-    high = adapter.plan_write(SetZoneTargetCommand(2, 80), ctx).resolve(KAISAI)
-    at_max = adapter.plan_write(SetZoneTargetCommand(2, 55), ctx).resolve(KAISAI)
+    high = adapter.plan_write(SetZoneTargetCommand(2, 80), ctx).resolve(z2_curve_off)
+    at_max = adapter.plan_write(SetZoneTargetCommand(2, 55), ctx).resolve(z2_curve_off)
 
     assert high == at_max

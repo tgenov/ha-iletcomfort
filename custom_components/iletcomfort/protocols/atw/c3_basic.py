@@ -217,6 +217,16 @@ class UnsupportedC3Write(ValueError):
     """The requested change is outside the hardware-validated write envelope."""
 
 
+ATW_ZONE1_CURVE_TARGET_REFUSED = (
+    "Zone-1 water target cannot be changed while the Zone-1 weather curve is on; "
+    "turn Weather Curve off first"
+)
+ATW_ZONE2_CURVE_TARGET_REFUSED = (
+    "Zone-2 water target cannot be changed while the Zone-2 weather curve is on; "
+    "turn Zone 2 Weather Curve off first"
+)
+
+
 def apply_basic_changes(
     status: C3BasicStatus,
     *,
@@ -316,6 +326,8 @@ def apply_basic_changes(
             raise UnsupportedC3Write(
                 "Zone-1 water setpoint writes require water-temperature control"
             )
+        if new_zone1_curve:
+            raise UnsupportedC3Write(ATW_ZONE1_CURVE_TARGET_REFUSED)
         low, high = target_status.zone1_water_range
         if not (0 < low < high) or not (low <= zone1_water_target <= high):
             raise ValueError(
@@ -335,6 +347,8 @@ def apply_basic_changes(
             raise UnsupportedC3Write(
                 "Zone-2 water setpoint writes require water-temperature control"
             )
+        if new_zone2_curve:
+            raise UnsupportedC3Write(ATW_ZONE2_CURVE_TARGET_REFUSED)
         low2, high2 = target_status.zone2_water_range
         if not (0 < low2 < high2) or not (low2 <= zone2_water_target <= high2):
             raise ValueError(
@@ -482,6 +496,8 @@ def build_feature_set(
 
 
 __all__ = [
+    "ATW_ZONE1_CURVE_TARGET_REFUSED",
+    "ATW_ZONE2_CURVE_TARGET_REFUSED",
     "BODY_BASIC",
     "BODY_ECO",
     "BODY_SILENCE",

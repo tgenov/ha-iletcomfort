@@ -46,6 +46,8 @@ from ..write import (
     WriteRefused,
 )
 from .c3_basic import (
+    ATW_ZONE1_CURVE_TARGET_REFUSED,
+    ATW_ZONE2_CURVE_TARGET_REFUSED,
     BODY_BASIC,
     BODY_ECO,
     BODY_SILENCE,
@@ -167,6 +169,11 @@ def atw_climate_view(status: ITSStatus | None, ctx: ViewContext) -> ClimateView:
         max_temp=high,
         supports_target_temperature=True,
         supports_turn_on_off=True,
+        temperature_refusal=(
+            ATW_ZONE1_CURVE_TARGET_REFUSED
+            if basic.zone1_water_temp and basic.zone1_curve
+            else None
+        ),
     )
 
 
@@ -206,6 +213,11 @@ def atw_zone2_climate_view(status: ITSStatus | None, ctx: ViewContext) -> Climat
         supports_turn_on_off=writable,
         available=basic.double_zone,
         read_only_reason=None if control else ATW_CONTROL_DISABLED,
+        temperature_refusal=(
+            ATW_ZONE2_CURVE_TARGET_REFUSED
+            if writable and basic.zone2_water_temp and basic.zone2_curve
+            else None
+        ),
         settable_hvac_modes=HEAT_OFF_MODES,
     )
 

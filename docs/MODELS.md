@@ -52,7 +52,7 @@ or `room_target` in room mode) matches the official app. Then:
 | **Zone 2** (climate) | Zone-2 Heat/Off and water setpoint (added automatically on dual-zone units) |
 | **Hot Water** (water heater) | DHW on/off and target temperature (when supported by the unit) |
 | **Fast DHW** (switch) | Fast DHW boost on/off (when supported by the unit) |
-| **Weather Curve** / **Zone 2 Weather Curve** (switches) | Zone-1 (and Zone-2 on dual-zone units) weather-compensation curve on/off |
+| **Weather Curve** / **Zone 2 Weather Curve** (switches) | Zone-1 (and Zone-2 on dual-zone units) weather-compensation curve on/off. While a zone's weather curve is on in water-temperature mode, manual water setpoint writes for that zone are refused (matching the official app and wired controller) |
 | **Silent Mode** (select / switch) | Off, Level 1, or Level 2 (Super Silent) via `select.*_silent_mode`, or on/off via `switch.*_silent_mode`; the unit's own schedules are kept |
 | **ECO Mode** (switch) | On/off (reads live `0x07` ECO state when supported); the unit's own schedules are kept |
 
