@@ -79,11 +79,16 @@ IMPORTED_STATISTICS: Final[tuple[tuple[Metric, Category], ...]] = (
         (Metric.THERMAL_ALL_PRODUCE, category)
         for category in (Category.ALL, Category.HEAT, Category.DHW, Category.COOL)
     ),
+    *(
+        (Metric.COP, category)
+        for category in (Category.ALL, Category.HEAT, Category.DHW, Category.COOL)
+    ),
 )
 
 _METRIC_NAMES: Final[Mapping[Metric, str]] = {
     Metric.ELECTRICITY: "electricity",
     Metric.THERMAL_ALL_PRODUCE: "thermal energy",
+    Metric.COP: "COP",
 }
 _CATEGORY_NAMES: Final[Mapping[Category, str]] = {
     Category.ALL: "total",

@@ -81,7 +81,15 @@ other items yet.
   to the same ID. Types are compared without case.
 - Unknown top-level keys (for example the outdoor-temperature series) give an
   `UNKNOWN_KEY` issue. The key is shown only if it matches `[A-Za-z0-9_]{1,64}`.
-  COP is known and ignored.
+- COP (`copInfoListDTOS`, #563) is parsed into `Metric.COP` points for categories
+  `all`, `heat`, `dhw`, and `cool`: dimensionless (unit must be absent or blank),
+  plausibility limit `MAX_COP = 20`, idle `0.00` hours silently omitted (P2),
+  stored as `ARITHMETIC` mean statistics (`has_sum=False`, `unit_of_measurement=None`,
+  `unit_class=None` on HA 2025.11+) with permanent IDs
+  `iletcomfort:<appliance_code>_cop_<category>`. Because HA aggregates hourly
+  mean rows as an unweighted arithmetic mean over days/months rather than
+  energy-weighted `sum(thermal) / sum(electricity)`, this caveat is documented
+  in `docs/ENERGY_HISTORY.md`.
 
 ### DST (tested with Europe/Warsaw)
 

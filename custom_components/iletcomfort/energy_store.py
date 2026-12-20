@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from .energy_statistics import UNIT_KWH, Baseline, RowPlan
+from .energy_statistics import UNIT_KWH, Baseline, MeanRowPlan, RowPlan
 
 if TYPE_CHECKING:
     from homeassistant.components.recorder.models import StatisticMetaData
@@ -76,6 +76,18 @@ class StatisticsStore(Protocol):
     ) -> None:
         """Write ``rows``, add ``delta`` to every row from ``adjust_from``, and wait."""
 
+    async def async_read_mean(
+        self, statistic_id: str, range_start: datetime, range_end: datetime,
+    ) -> tuple[MeanRowPlan, ...]:
+        """Return stored mean rows in ``[range_start, range_end)`` (#563)."""
+
+    async def async_write_mean(
+        self,
+        metadata: StatisticMetaData,
+        rows: Sequence[MeanRowPlan],
+    ) -> None:
+        """Write mean ``rows`` and wait for commit (#563)."""
+
 
 class StatisticsNotStoredError(HomeAssistantError):
     """The rows of a write are not in the database after the commit."""
@@ -96,6 +108,16 @@ def _row_from_recorder(row: Mapping[str, Any]) -> RowPlan:
     )
 
 
+def _mean_row_from_recorder(row: Mapping[str, Any]) -> MeanRowPlan:
+    mean = row.get("mean")
+    if mean is None:
+        raise ValueError("a stored mean statistics row has no mean")
+    return MeanRowPlan(
+        datetime.fromtimestamp(row["start"], UTC),
+        Decimal(repr(float(mean))),
+    )
+
+
 class RecorderStatisticsStore:
     """The statistics store of the Home Assistant recorder.
 
@@ -110,6 +132,9 @@ class RecorderStatisticsStore:
     _LAST_TYPES: Final[
         set[Literal["last_reset", "max", "mean", "min", "state", "sum"]]
     ] = {"state", "sum"}
+    _MEAN_TYPES: Final[
+        set[Literal["change", "last_reset", "max", "mean", "min", "state", "sum"]]
+    ] = {"mean"}
 
     def __init__(self, hass: HomeAssistant, *, timeout: float = RECORDER_TIMEOUT_SECONDS) -> None:
         self._hass = hass
@@ -213,6 +238,64 @@ class RecorderStatisticsStore:
 
     def _stored_row(self, statistic_id: str, start: datetime) -> RowPlan | None:
         rows = self._during(statistic_id, start, start + _HOUR)
+        return rows[0] if rows else None
+
+    async def async_read_mean(
+        self, statistic_id: str, range_start: datetime, range_end: datetime,
+    ) -> tuple[MeanRowPlan, ...]:
+        from homeassistant.helpers.recorder import get_instance
+
+        result: tuple[MeanRowPlan, ...] = await get_instance(self._hass).async_add_executor_job(
+            self._during_mean, statistic_id, range_start, range_end,
+        )
+        return result
+
+    def _during_mean(
+        self, statistic_id: str, start: datetime, end: datetime | None,
+    ) -> tuple[MeanRowPlan, ...]:
+        from homeassistant.components.recorder.statistics import statistics_during_period
+
+        rows = statistics_during_period(
+            self._hass, start, end, {statistic_id}, "hour", None, self._MEAN_TYPES,
+        )
+        return tuple(_mean_row_from_recorder(row) for row in rows.get(statistic_id, []))
+
+    async def async_write_mean(
+        self,
+        metadata: StatisticMetaData,
+        rows: Sequence[MeanRowPlan],
+    ) -> None:
+        from homeassistant.components.recorder.statistics import (
+            async_add_external_statistics,
+        )
+        from homeassistant.components.recorder.tasks import SynchronizeTask
+        from homeassistant.helpers.recorder import get_instance
+
+        data = [row.as_statistic_data() for row in rows]
+        if not data:
+            return
+        async_add_external_statistics(self._hass, metadata, data)
+        instance = get_instance(self._hass)
+        done: asyncio.Future[None] = self._hass.loop.create_future()
+        instance.queue_task(SynchronizeTask(done))
+        try:
+            async with asyncio.timeout(self._timeout):
+                await done
+        except TimeoutError:
+            raise RecorderTimeoutError(
+                "The recorder did not commit the energy statistics in time"
+            ) from None
+        last = max(rows, key=lambda row: row.start)
+        stored = await instance.async_add_executor_job(
+            self._stored_mean_row, metadata["statistic_id"], last.start,
+        )
+        if stored is None or abs(float(stored.mean) - float(last.mean)) > 1e-6:
+            raise StatisticsNotStoredError(
+                "The energy statistics are not in the database after the commit"
+            )
+
+    def _stored_mean_row(self, statistic_id: str, start: datetime) -> MeanRowPlan | None:
+        rows = self._during_mean(statistic_id, start, start + _HOUR)
         return rows[0] if rows else None
 
 

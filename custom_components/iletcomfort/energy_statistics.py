@@ -59,6 +59,7 @@ METRIC_ID_TOKENS: Mapping[Metric, str] = {
     # renewable (ambient) heat. They are not imported; do not write these IDs.
     Metric.THERMAL_PRODUCE: "thermal_produce",
     Metric.THERMAL_REPRODUCE: "thermal_reproduce",
+    Metric.COP: "cop",
 }
 CATEGORY_ID_TOKENS: Mapping[Category, str] = {
     Category.ALL: "all",
@@ -72,6 +73,12 @@ CATEGORY_ID_TOKENS: Mapping[Category, str] = {
 PROVISIONAL_METRICS: frozenset[Metric] = frozenset(
     {Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE}
 )
+MEAN_METRICS: frozenset[Metric] = frozenset({Metric.COP})
+
+
+def is_mean_metric(metric: Metric) -> bool:
+    """Return True when ``metric`` is stored as an ARITHMETIC mean (not a kWh sum)."""
+    return metric in MEAN_METRICS
 
 _UNSAFE = re.compile(r"[^a-z0-9]+")
 
@@ -157,6 +164,18 @@ class RowPlan:
 
 
 @dataclass(frozen=True, slots=True)
+class MeanRowPlan:
+    """One hourly mean-statistics row (e.g. COP): ``mean`` only, no ``sum`` (#563)."""
+
+    start: datetime
+    mean: Decimal = field(repr=False)
+
+    def as_statistic_data(self) -> StatisticData:
+        """Return a ``StatisticData`` dict with float ``mean`` (no ``sum`` or ``state``)."""
+        return {"start": self.start, "mean": float(self.mean)}
+
+
+@dataclass(frozen=True, slots=True)
 class ReimportPlan:
     """The result of ``plan_reimport``.
 
@@ -237,6 +256,34 @@ def plan_rows(
     except ArithmeticError as err:  # pragma: no cover - inputs are bounded
         raise ValueError("sum cannot be calculated") from err
     return rows
+
+
+def plan_mean_rows(
+    points: Iterable[EnergyPoint],
+    *,
+    range_start: datetime | None = None,
+    range_end: datetime | None = None,
+) -> list[MeanRowPlan]:
+    """Plan ``MeanRowPlan`` rows for ONE mean statistic, sorted by start (#563).
+
+    Unlike sum statistics, mean rows carry no running total so gaps or
+    re-imports never require rebasing later hours.
+    """
+    ordered = sorted(points, key=lambda p: p.start_utc)
+    _one_statistic(ordered)
+    if range_start is not None:
+        _check_hour(range_start)
+    if range_end is not None:
+        _check_hour(range_end)
+    if range_start is not None and range_end is not None and range_end <= range_start:
+        raise ValueError("range_end must be after range_start")
+    _unique_sorted([p.start_utc for p in ordered], "points")
+    for point in ordered:
+        if range_start is not None and point.start_utc < range_start:
+            raise ValueError("a point is outside the range")
+        if range_end is not None and point.start_utc >= range_end:
+            raise ValueError("a point is outside the range")
+    return [MeanRowPlan(point.start_utc, point.value) for point in ordered]
 
 
 def plan_reimport(
@@ -404,6 +451,18 @@ def _version_dependent_fields(form: MetadataForm) -> dict[str, Any]:
     return fields
 
 
+def _version_dependent_mean_fields(form: MetadataForm) -> dict[str, Any]:
+    """Version-dependent metadata keys for dimensionless ARITHMETIC mean statistics (#563)."""
+    if form is MetadataForm.HAS_MEAN:
+        return {"has_mean": True}
+    from homeassistant.components.recorder.models import StatisticMeanType
+
+    fields: dict[str, Any] = {"mean_type": StatisticMeanType.ARITHMETIC}
+    if form is MetadataForm.MEAN_TYPE_UNIT_CLASS:
+        fields["unit_class"] = None
+    return fields
+
+
 def build_metadata(
     statistic_id_: str,
     name: str | None,
@@ -434,19 +493,47 @@ def build_metadata(
     return cast("StatisticMetaData", metadata)
 
 
+def build_mean_metadata(
+    statistic_id_: str,
+    name: str | None,
+    *,
+    form: MetadataForm | None = None,
+) -> StatisticMetaData:
+    """Build the ``StatisticMetaData`` dict of a dimensionless ARITHMETIC mean statistic (#563)."""
+    if (
+        STATISTIC_ID_PATTERN.match(statistic_id_) is None
+        or statistic_id_.split(":", 1)[0] != STATISTIC_SOURCE
+    ):
+        raise ValueError("not a valid external statistic ID of this integration")
+    metadata: dict[str, Any] = {
+        "statistic_id": statistic_id_,
+        "source": STATISTIC_SOURCE,
+        "name": name,
+        "unit_of_measurement": None,
+        "has_sum": False,
+    }
+    metadata.update(_version_dependent_mean_fields(form or detect_metadata_form()))
+    return cast("StatisticMetaData", metadata)
+
+
 __all__ = [
     "CATEGORY_ID_TOKENS",
+    "MEAN_METRICS",
     "METRIC_ID_TOKENS",
     "PROVISIONAL_METRICS",
     "STATISTIC_ID_PATTERN",
     "STATISTIC_SOURCE",
     "UNIT_KWH",
     "Baseline",
+    "MeanRowPlan",
     "MetadataForm",
     "ReimportPlan",
     "RowPlan",
+    "build_mean_metadata",
     "build_metadata",
     "detect_metadata_form",
+    "is_mean_metric",
+    "plan_mean_rows",
     "plan_reimport",
     "plan_rows",
     "rebase_following",

@@ -21,7 +21,8 @@ Rules (details in ``docs/ENERGY_HISTORY_DESIGN.md``):
   for each series). They never become statistics, because a statistic ID is
   permanent and must come from a known set.
 - Unknown top-level keys (for example the outdoor-temperature series) give an
-  ``UNKNOWN_KEY`` issue. COP (``copInfoListDTOS``) is known and ignored.
+  ``UNKNOWN_KEY`` issue. COP (``copInfoListDTOS``) is parsed into ``Metric.COP``
+  points (dimensionless ratio; idle ``0.00`` hours are omitted, P2).
 
 The time-zone rule is not known yet (#281). The caller must give a
 ``TimeRule``; there is no default.
@@ -47,6 +48,7 @@ ELECTRICITY_POINTS = "electricityInfoListDTOS"
 ENERGY_LIST = "energyInfoListDTOS"
 ENERGY_POINTS = "energyInfoListDTOS"  # The vendor uses the same key on both levels.
 COP_LIST = "copInfoListDTOS"
+COP_POINTS = "copInfoListDTOS"  # The vendor uses the same key on both levels.
 _KNOWN_KEYS = frozenset({ELECTRICITY_LIST, ENERGY_LIST, COP_LIST})
 
 LABEL_KEY = "statisticalTime"
@@ -54,9 +56,10 @@ UNIT_KEY = "unit"
 EXPECTED_UNIT = "kwh"  # Compared without case.
 
 # Plausibility limits. A residential heat pump cannot use or give 100 kWh in
-# one hour. A larger value is a sentinel or a fault, not a reading.
+# one hour, nor sustain a COP above 20. A larger value is a sentinel or a fault.
 MAX_HOURLY_KWH = Decimal(100)
 MAX_DAILY_KWH = MAX_HOURLY_KWH * 24
+MAX_COP = Decimal(20)
 
 # Integer "no value" markers (16/32-bit, signed and unsigned). They are refused
 # for hourly and daily values.
@@ -88,6 +91,7 @@ class Metric(StrEnum):
     THERMAL_ALL_PRODUCE = "thermal_all_produce"  # allEnergyProduce
     THERMAL_PRODUCE = "thermal_produce"  # energyProduce
     THERMAL_REPRODUCE = "thermal_reproduce"  # energyReProduce (may be renewable heat)
+    COP = "cop"  # copInfoListDTOS[].value (dimensionless ratio, #563)
 
 
 THERMAL_FIELDS: tuple[tuple[str, Metric], ...] = (
@@ -168,8 +172,16 @@ class EnergyPoint:
             raise ValueError("start_utc must be an aware UTC datetime")
         if start.minute or start.second or start.microsecond:
             raise ValueError("start_utc must be on the hour")
-        if not self.kwh.is_finite() or self.kwh < 0 or self.kwh > MAX_DAILY_KWH:
+        if self.metric is Metric.COP:
+            if not self.kwh.is_finite() or self.kwh <= 0 or self.kwh > MAX_COP:
+                raise ValueError("cop must be finite, positive and not above the limit")
+        elif not self.kwh.is_finite() or self.kwh < 0 or self.kwh > MAX_DAILY_KWH:
             raise ValueError("kwh must be finite, not negative and not above the limit")
+
+    @property
+    def value(self) -> Decimal:
+        """Return the numeric value (kWh for energy metrics, ratio for COP)."""
+        return self.kwh
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,6 +404,13 @@ def _unit_ok(raw: Any) -> bool:
     return isinstance(raw, str) and raw.strip().lower() in ("", EXPECTED_UNIT)
 
 
+def _cop_unit_ok(raw: Any) -> bool:
+    """COP is dimensionless: accept absent, None, or blank unit only."""
+    if raw is None:
+        return True
+    return isinstance(raw, str) and not raw.strip()
+
+
 def _safe_key(key: Any) -> str | None:
     return key if isinstance(key, str) and _SAFE_KEY.fullmatch(key) else None
 
@@ -444,6 +463,8 @@ class _Parser:
             self._parse_group(data[ELECTRICITY_LIST], ELECTRICITY_POINTS, Metric.ELECTRICITY)
         if ENERGY_LIST in data:
             self._parse_group(data[ENERGY_LIST], ENERGY_POINTS, None)
+        if data.get(COP_LIST) is not None:
+            self._parse_group(data[COP_LIST], COP_POINTS, Metric.COP)
         return self._result()
 
     def _result(self) -> ParseResult:
@@ -484,7 +505,11 @@ class _Parser:
 
     def _parse_series(self, points: list[Any], metric: Metric | None, category: Category) -> None:
         seen: Counter[datetime] = Counter()
-        fields = (("value", Metric.ELECTRICITY),) if metric is not None else THERMAL_FIELDS
+        is_cop = metric is Metric.COP
+        fields = (("value", metric),) if metric is not None else THERMAL_FIELDS
+        limit = MAX_COP if is_cop else self._limit
+        sentinels = SENTINEL_VALUES | SCALED_SENTINEL_VALUES if is_cop else self._sentinels
+        unit_check = _cop_unit_ok if is_cop else _unit_ok
         for index, point in enumerate(points):
             if not isinstance(point, dict):
                 self._issue(IssueKind.MALFORMED, metric, category, index)
@@ -492,13 +517,16 @@ class _Parser:
             start = self._start(point.get(LABEL_KEY), seen, metric, category, index)
             if start is None:
                 continue
-            if not _unit_ok(point.get(UNIT_KEY)):
+            if not unit_check(point.get(UNIT_KEY)):
                 self._issue(IssueKind.UNEXPECTED_UNIT, metric, category, index)
                 continue
             for field_name, field_metric in fields:
-                value = _parse_value(point.get(field_name), self._limit, self._sentinels)
+                value = _parse_value(point.get(field_name), limit, sentinels)
                 if isinstance(value, IssueKind):
                     self._issue(value, field_metric, category, index)
+                    continue
+                if is_cop and value == 0:
+                    # Idle hour ("0.00"): omit row rather than writing mean=0 (P2, #563).
                     continue
                 key = (field_metric, category, start)
                 if key in self._points:

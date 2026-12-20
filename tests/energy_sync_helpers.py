@@ -28,7 +28,7 @@ from custom_components.iletcomfort.const import (
 )
 from custom_components.iletcomfort.energy_cloud import EnergyAuthError, EnergyPeriod
 from custom_components.iletcomfort.energy_history import TimeRule
-from custom_components.iletcomfort.energy_statistics import Baseline, RowPlan
+from custom_components.iletcomfort.energy_statistics import Baseline, MeanRowPlan, RowPlan
 from custom_components.iletcomfort.energy_store import StoredRange
 from custom_components.iletcomfort.session import DollinSessionManager
 
@@ -58,6 +58,7 @@ def hourly_data(
     value: Callable[[date, int], str | None] = default_value,
     hours: Iterable[int] = range(24),
     label_shift_hours: int = 0,
+    cop_value: Callable[[date, int], str | None] | None = None,
 ) -> dict[str, Any]:
     """Return a ``getHourInfoList`` ``data`` object with local labels of ``day``.
 
@@ -97,7 +98,21 @@ def hourly_data(
         }
         for category in THERMAL_CATEGORIES
     ]
-    return {"electricityInfoDTOS": electricity, "energyInfoListDTOS": thermal, "copInfoListDTOS": []}
+    cop = (
+        [
+            {
+                "type": category,
+                "copInfoListDTOS": [
+                    {"statisticalTime": label(h), "value": cop_value(day, h), "type": category}
+                    for h in hour_list
+                ],
+            }
+            for category in THERMAL_CATEGORIES
+        ]
+        if cop_value is not None
+        else []
+    )
+    return {"electricityInfoDTOS": electricity, "energyInfoListDTOS": thermal, "copInfoListDTOS": cop}
 
 
 def default_daily_value(day: date) -> str:
@@ -109,6 +124,7 @@ def daily_data(
     days: Iterable[date],
     *,
     value: Callable[[date], str | None] = default_daily_value,
+    cop_value: Callable[[date], str | None] | None = None,
 ) -> dict[str, Any]:
     """Return a ``getAllInfoList`` (``DAY``) ``data`` object for ``days``."""
     day_list = list(days)
@@ -144,7 +160,21 @@ def daily_data(
         }
         for category in THERMAL_CATEGORIES
     ]
-    return {"electricityInfoDTOS": electricity, "energyInfoListDTOS": thermal, "copInfoListDTOS": []}
+    cop = (
+        [
+            {
+                "type": category,
+                "copInfoListDTOS": [
+                    {"statisticalTime": day.isoformat(), "value": cop_value(day), "type": category}
+                    for day in day_list
+                ],
+            }
+            for category in THERMAL_CATEGORIES
+        ]
+        if cop_value is not None
+        else []
+    )
+    return {"electricityInfoDTOS": electricity, "energyInfoListDTOS": thermal, "copInfoListDTOS": cop}
 
 
 class FakeDollinClient:
@@ -358,6 +388,7 @@ class MemoryStore:
 
     def __init__(self) -> None:
         self.rows: dict[str, dict[datetime, tuple[Decimal, Decimal]]] = {}
+        self.mean_rows: dict[str, dict[datetime, Decimal]] = {}
         self.metadata: dict[str, Mapping[str, Any]] = {}
         self.writes: list[tuple[str, int]] = []
         self.adjusts: list[tuple[str, datetime, Decimal]] = []
@@ -392,6 +423,31 @@ class MemoryStore:
                     state, total = table[start]
                     table[start] = (state, total + delta)
 
+    async def async_read_mean(
+        self, statistic_id: str, range_start: datetime, range_end: datetime,
+    ) -> tuple[MeanRowPlan, ...]:
+        rows = self.mean_rows.get(statistic_id, {})
+        return tuple(
+            MeanRowPlan(s, rows[s]) for s in sorted(rows) if range_start <= s < range_end
+        )
+
+    async def async_write_mean(
+        self,
+        metadata: Mapping[str, Any],
+        rows: Iterable[MeanRowPlan],
+    ) -> None:
+        sid = metadata["statistic_id"]
+        self.metadata[sid] = metadata
+        table = self.mean_rows.setdefault(sid, {})
+        written = list(rows)
+        for row in written:
+            table[row.start] = row.mean
+        self.writes.append((sid, len(written)))
+
     def series(self, statistic_id: str) -> list[tuple[datetime, Decimal, Decimal]]:
         table = self.rows.get(statistic_id, {})
         return [(s, *table[s]) for s in sorted(table)]
+
+    def mean_series(self, statistic_id: str) -> list[tuple[datetime, Decimal]]:
+        table = self.mean_rows.get(statistic_id, {})
+        return [(s, table[s]) for s in sorted(table)]

@@ -186,8 +186,8 @@ def test_spring_local_start_skips_the_nonexistent_hour() -> None:
     assert starts[2] == datetime(2026, 3, 29, 1, tzinfo=UTC)
     assert points[2].kwh == Decimal("0.04")  # the value of the label 03:00
     nonexistent = [i for i in result.issues if i.kind is IssueKind.NONEXISTENT_LOCAL_TIME]
-    # One per series: 7 electricity + 4 thermal points (the three fields share a label).
-    assert len(nonexistent) == 7 + 4
+    # One per series: 7 electricity + 4 thermal + 4 COP points (thermal fields share a label).
+    assert len(nonexistent) == 7 + 4 + 4
     assert all(i.index == 2 for i in nonexistent)
 
 
@@ -436,6 +436,116 @@ def test_category_type_is_case_insensitive() -> None:
     data["electricityInfoDTOS"][0]["type"] = "HEAT"
     (point,) = _hourly(data, DAY, UTC_START).points
     assert point.category is Category.HEAT
+
+
+def test_parse_hourly_cop_series_and_omit_idle_zeros() -> None:
+    """copInfoListDTOS parses positive COP values and omits idle 0.00 hours (#563)."""
+    data = {
+        "copInfoListDTOS": [
+            {
+                "type": "all",
+                "copInfoListDTOS": [
+                    {"statisticalTime": "2026-06-15 00:00:00", "value": "0.00", "type": "all"},
+                    {"statisticalTime": "2026-06-15 01:00:00", "value": "3.45", "type": "all"},
+                    {"statisticalTime": "2026-06-15 02:00:00", "value": "", "type": "all"},
+                    {"statisticalTime": "2026-06-15 03:00:00", "value": None, "type": "all"},
+                ],
+            },
+            {
+                "type": "heat",
+                "copInfoListDTOS": [
+                    {"statisticalTime": "2026-06-15 01:00:00", "value": "3.80", "type": "heat"},
+                ],
+            },
+            {
+                "type": "dhw",
+                "copInfoListDTOS": [
+                    {"statisticalTime": "2026-06-15 01:00:00", "value": "2.60", "type": "dhw"},
+                ],
+            },
+            {
+                "type": "cool",
+                "copInfoListDTOS": [
+                    {"statisticalTime": "2026-06-15 01:00:00", "value": "4.10", "type": "cool"},
+                ],
+            },
+        ]
+    }
+    result = _hourly(data, DAY, UTC_START)
+    assert [(p.metric, p.category, p.start_utc.hour, p.value) for p in result.points] == [
+        (Metric.COP, Category.ALL, 1, Decimal("3.45")),
+        (Metric.COP, Category.COOL, 1, Decimal("4.10")),
+        (Metric.COP, Category.DHW, 1, Decimal("2.60")),
+        (Metric.COP, Category.HEAT, 1, Decimal("3.80")),
+    ]
+    # Idle 0.00 is omitted without an issue; "" and None record MISSING_VALUE.
+    assert _kinds(result) == [IssueKind.MISSING_VALUE, IssueKind.MISSING_VALUE]
+
+
+def test_parse_cop_rejects_negative_over_limit_sentinel_and_unexpected_unit() -> None:
+    data = {
+        "copInfoListDTOS": [
+            {
+                "type": "all",
+                "copInfoListDTOS": [
+                    {"statisticalTime": "2026-06-15 00:00:00", "value": "-1.5"},
+                    {"statisticalTime": "2026-06-15 01:00:00", "value": "25.0"},
+                    {"statisticalTime": "2026-06-15 02:00:00", "value": "32.767"},
+                    {"statisticalTime": "2026-06-15 03:00:00", "value": "3.5", "unit": "kWh"},
+                    {"statisticalTime": "2026-06-15 04:00:00", "value": "3.5", "unit": ""},
+                ],
+            }
+        ]
+    }
+    result = _hourly(data, DAY, UTC_START)
+    assert len(result.points) == 1
+    assert result.points[0].start_utc.hour == 4
+    assert result.points[0].value == Decimal("3.5")
+    assert _kinds(result) == [
+        IssueKind.NEGATIVE_VALUE,
+        IssueKind.INVALID_VALUE,
+        IssueKind.INVALID_VALUE,
+        IssueKind.UNEXPECTED_UNIT,
+    ]
+
+
+def test_parse_daily_cop_series() -> None:
+    data = {
+        "copInfoListDTOS": [
+            {
+                "type": "all",
+                "copInfoListDTOS": [
+                    {"statisticalTime": "2026-06-15", "value": "0.00"},
+                    {"statisticalTime": "2026-06-16", "value": "3.21"},
+                ],
+            }
+        ]
+    }
+    result = parse_daily(data, date(2026, 6, 15), date(2026, 6, 16), UTC_START)
+    assert len(result.points) == 1
+    assert result.points[0].metric is Metric.COP
+    assert result.points[0].category is Category.ALL
+    assert result.points[0].start_utc == datetime(2026, 6, 16, 0, tzinfo=UTC)
+    assert result.points[0].value == Decimal("3.21")
+
+
+def test_parse_cop_null_is_ignored_and_non_list_is_malformed() -> None:
+    null_result = _hourly({"copInfoListDTOS": None}, DAY, UTC_START)
+    assert null_result.points == ()
+    assert null_result.issues == ()
+
+    bad_result = _hourly({"copInfoListDTOS": {"type": "all"}}, DAY, UTC_START)
+    assert bad_result.points == ()
+    assert len(bad_result.issues) == 1
+    assert bad_result.issues[0].kind is IssueKind.MALFORMED
+    assert bad_result.issues[0].metric is Metric.COP
+
+
+def test_energy_point_rejects_zero_or_over_limit_cop() -> None:
+    with pytest.raises(ValueError, match="cop"):
+        EnergyPoint(datetime(2026, 6, 15, 0, tzinfo=UTC), Metric.COP, Category.ALL, Decimal("0"))
+    with pytest.raises(ValueError, match="cop"):
+        EnergyPoint(datetime(2026, 6, 15, 0, tzinfo=UTC), Metric.COP, Category.ALL, Decimal("21"))
 
 
 def test_unsafe_unknown_key_is_not_echoed() -> None:

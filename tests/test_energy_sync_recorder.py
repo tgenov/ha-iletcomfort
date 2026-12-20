@@ -286,3 +286,77 @@ async def test_the_store_gives_up_when_the_recorder_does_not_commit(
 
     with pytest.raises(energy_store.RecorderTimeoutError):
         await store.async_write(build_metadata(SID_ALL, "x"), [row], None, Decimal(0))
+
+
+async def test_cop_mean_statistics_round_trip_in_real_recorder(
+    recorder_mock: Any, hass: HomeAssistant
+) -> None:
+    """COP ARITHMETIC mean rows round-trip through the real HA recorder (#563)."""
+    from homeassistant.components.recorder import get_instance
+    from homeassistant.components.recorder.statistics import statistics_during_period
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+    )
+
+    cop_sid = statistic_id(APPLIANCE_CODE, Metric.COP, Category.ALL)
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    host = make_host(hass, entry)
+    day = date(2026, 6, 19)
+    client = FakeEnergyClient(
+        lambda: host.client.access_token,
+        start_date="2026-06-19",
+        days={
+            day: hourly_data(
+                day,
+                cop_value=lambda _d, hour: "0.00" if hour % 2 == 0 else "3.45",
+            ),
+            date(2026, 6, 20): hourly_data(
+                date(2026, 6, 20),
+                cop_value=lambda _d, hour: "0.00" if hour == 0 else "4.10",
+            ),
+        },
+    )
+    store = RecorderStatisticsStore(hass)
+    sync = EnergyHistorySync(
+        hass, entry, host, client=client,  # type: ignore[arg-type]
+        store=store, sleep=RecordingSleep(), now=lambda: NOW,
+    )
+
+    await sync.async_run(initial=True)
+    await async_wait_recording_done(hass)
+
+    async def _mean_rows() -> list[tuple[float, float]]:
+        data = await get_instance(hass).async_add_executor_job(
+            statistics_during_period,
+            hass,
+            datetime(2026, 1, 1, tzinfo=WARSAW),
+            None,
+            {cop_sid},
+            "hour",
+            None,
+            {"mean"},
+        )
+        return [(row["start"], float(row["mean"])) for row in data.get(cop_sid, [])]
+
+    first = await _mean_rows()
+    # 19 June has 12 odd hours; 20 June has 11 complete non-zero hours (1..11 before 12:30).
+    assert len(first) == 23
+    assert all(mean > 0 for _, mean in first)
+
+    # Idempotent second run writes no duplicate or altered rows.
+    await sync.async_run()
+    await async_wait_recording_done(hass)
+    assert await _mean_rows() == first
+
+    # Late update on one hour updates that hour's mean cleanly.
+    client.days[day] = hourly_data(
+        day,
+        cop_value=lambda _d, hour: "4.85" if hour == 3 else ("0.00" if hour % 2 == 0 else "3.45"),
+    )
+    await sync.async_run()
+    await async_wait_recording_done(hass)
+
+    updated = dict(await _mean_rows())
+    hour3 = datetime(2026, 6, 19, 3, tzinfo=WARSAW).timestamp()
+    assert updated[hour3] == pytest.approx(4.85)
