@@ -18,8 +18,8 @@ Unknown models default to the **Standard** layout so they can never be corrupted
 
 ## `171H120F` (KJRH-120F air-to-water units)
 
-Units whose diagnostics show `sn8` **`171H120F`** or **`000H120F`** (Kaisai
-KJRH-120F variant, #556) report the standard Midea C3 status layout. They get a
+Units whose diagnostics show `sn8` **`171H120F`** or **`000H120F`** (e.g. Kaisai
+KHC-09RX1, #556) report the standard Midea C3 status layout. They get a
 read-only **Hot Water** entity, and the **Heat Pump** climate shows Zone-1
 Heat/Off. The climate attributes `zone1_water_target` and `room_target` show
 both setpoint fields the unit reports; please mention which one matches the
