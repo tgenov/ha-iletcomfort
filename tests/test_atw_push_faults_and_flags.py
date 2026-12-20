@@ -115,6 +115,7 @@ def test_atw_ibh_and_dhw_are_unknown_until_a_0x04_frame() -> None:
     assert state.ibh_running is None
     assert state.dhw_active is None
     assert state.heating_active is None
+    assert state.tbh_running is None
 
 
 @pytest.mark.parametrize(
@@ -176,6 +177,15 @@ def test_0x04_idle_clears_the_flags() -> None:
 def test_0x04_tbh_bit_is_decoded_for_diagnostics() -> None:
     state = _atw_state(energy=_energy(0x08))
     assert atw_features(state.status).tbh_running is True
+    assert state.tbh_running is True
+    assert state.compressor_running is None
+
+    # Paired #190 capture: 0x04 -> 0x0c (DHW + TBH) flips tbh_running without affecting comp_running.
+    dhw_tbh = _atw_state(energy=_energy(0x0C))
+    assert dhw_tbh.dhw_active is True
+    assert dhw_tbh.tbh_running is True
+    assert dhw_tbh.ibh_running is False
+    assert dhw_tbh.compressor_running is None
 
 
 def test_flags_survive_a_later_0x01_push_and_follow_the_newest_0x04() -> None:

@@ -137,8 +137,9 @@ def _heating_active_session(
 
 def test_sustained_contradiction_marks_flags_unknown_and_preserves_counters() -> None:
     """After threshold consecutive fresh OFF polls, 0x04 flags become unknown; counters stay."""
-    machine, active_state = _heating_active_session(flags=0x11)
+    machine, active_state = _heating_active_session(flags=0x19)
     assert active_state.ibh_running is True
+    assert active_state.tbh_running is True
     expected_kwh = active_state.status.total_kwh
     expected_thermal = active_state.status.total_thermal_kwh
     expected_t4 = active_state.sensors.t4_temp
@@ -150,6 +151,7 @@ def test_sustained_contradiction_marks_flags_unknown_and_preserves_counters() ->
         assert machine.merge_snapshot.energy_flags_stale is False
         assert tr.state.heating_active is True
         assert tr.state.ibh_running is True
+        assert tr.state.tbh_running is True
         assert tr.log_events == ()
 
     # The threshold-th consecutive fresh OFF poll marks 0x04 flags stale.
@@ -159,6 +161,7 @@ def test_sustained_contradiction_marks_flags_unknown_and_preserves_counters() ->
     assert tr.state.heating_active is None
     assert tr.state.ibh_running is None
     assert tr.state.dhw_active is None
+    assert tr.state.tbh_running is None
     from custom_components.iletcomfort.protocols.atw import atw_dialect_status
 
     assert atw_dialect_status(tr.state.status).features is None
@@ -243,12 +246,13 @@ def test_internal_compressor_pause_is_not_a_contradiction() -> None:
 
 
 def test_dhw_disinfection_with_dhw_power_off_is_not_a_contradiction() -> None:
-    """Scheduled DHW disinfection runs with dhw_power=False and flags=0x14 (#129)."""
+    """Scheduled DHW disinfection runs with dhw_power=False and flags=0x14/0x1c (#129, #190)."""
     machine = _machine()
     initial = _poll(machine, zone1=False, dhw=False, step=0).state
     assert initial is not None
-    state = _live_energy(machine, initial, 0x14, step=0)  # DHW + IBH, heating bit OFF
+    state = _live_energy(machine, initial, 0x1C, step=0)  # DHW + TBH + IBH, heating bit OFF
     assert state.ibh_running is True
+    assert state.tbh_running is True
     assert state.heating_active is False
 
     for i in range(1, ENERGY_FLAG_CONTRADICTION_THRESHOLD + 3):
@@ -256,6 +260,7 @@ def test_dhw_disinfection_with_dhw_power_off_is_not_a_contradiction() -> None:
         assert tr.state is not None
         assert machine.merge_snapshot.energy_flags_stale is False
         assert tr.state.ibh_running is True
+        assert tr.state.tbh_running is True
 
 
 def test_burst_of_0x01_pushes_does_not_trip_poll_threshold() -> None:

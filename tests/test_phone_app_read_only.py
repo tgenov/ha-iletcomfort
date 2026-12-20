@@ -125,6 +125,7 @@ def test_phone_app_does_not_offer_the_c3_opt_in_entities() -> None:
     assert phone.c3_controls == opt_in_off.c3_controls
     assert phone.zone2_curve == opt_in_off.zone2_curve
     assert phone.fast_dhw.exists == opt_in_off.fast_dhw.exists
+    assert phone.tbh == opt_in_off.tbh
 
 
 def test_phone_app_keeps_removable_capabilities_unchanged() -> None:
@@ -164,7 +165,7 @@ def test_unknown_sn8_in_phone_app_mode_does_not_wait_for_c3_opt_in_entities() ->
     primary = project_entity_capabilities(None, None, PRIMARY)
 
     assert phone.profile_settled is False
-    for name in ("c3_controls", "zone2_curve", "fast_dhw"):
+    for name in ("c3_controls", "zone2_curve", "fast_dhw", "tbh"):
         assert getattr(phone, name).possible == getattr(opt_in_off, name).possible
     # HA primary with the opt-in still keeps listening for them.
     assert primary.c3_controls.possible is True

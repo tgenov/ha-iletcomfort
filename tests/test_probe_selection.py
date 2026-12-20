@@ -136,6 +136,12 @@ EXPECTED_ALL_OK: dict[str, list[str]] = {
     "atw_kaisai_000h120f_25byte_active_schedule_issue556": [
         "unit", "hmi", "silent", "eco",
     ],
+    "atw_171h120f_25byte_tbh_off_issue190": [
+        "unit", "hmi", "silent", "eco",
+    ],
+    "atw_171h120f_25byte_tbh_on_issue190": [
+        "unit", "hmi", "silent", "eco",
+    ],
     "standard_issue11_msc70d2n8a": [],
     "aquapura_issue12_tank_temp_in_box_bottom": [],
     "aquapura_issue12_real_capture_v060": [],
@@ -426,6 +432,8 @@ EXPECTED_PLACEHOLDER_FLAG: dict[str, bool | None] = {
     "atw_york_27byte_75byte_idle_three_temps_issue508": True,
     "atw_aiwa_25byte_38byte_idle_05_schedule_issue530": True,
     "atw_kaisai_000h120f_25byte_active_schedule_issue556": True,
+    "atw_171h120f_25byte_tbh_off_issue190": True,
+    "atw_171h120f_25byte_tbh_on_issue190": True,
     "standard_issue11_msc70d2n8a": None,
     "aquapura_issue12_tank_temp_in_box_bottom": None,
     "aquapura_issue12_real_capture_v060": None,

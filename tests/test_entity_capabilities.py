@@ -73,6 +73,7 @@ def test_legacy_dialects_expose_boost_and_mute_only(sn8):
         "c3_controls",
         "zone2_curve",
         "fast_dhw",
+        "tbh",
         "kjrh120l_zone1",
     ):
         assert getattr(caps, name) == EntitySupport(), name
@@ -114,6 +115,7 @@ def test_atw_read_only_projection():
     assert caps.c3_controls == EntitySupport()
     assert caps.zone2_curve == EntitySupport()
     assert caps.fast_dhw == EntitySupport()
+    assert caps.tbh == EntitySupport()
     assert caps.kjrh120l_zone1 == EntitySupport()
 
 
@@ -126,6 +128,13 @@ def test_atw_controlled_dual_zone_projection():
     assert caps.c3_controls == _FULL
     assert caps.zone2_curve == _FULL
     assert caps.fast_dhw.exists == caps.dhw_water_heater.exists
+    assert caps.tbh == _FULL
+
+    no_tbh = bytearray(KAISAI_DUAL)
+    no_tbh[24] &= ~0x80
+    no_tbh_caps = _caps(ATW_SN8, _atw_state(bytes(no_tbh)), control=True)
+    assert no_tbh_caps.fast_dhw.exists is True
+    assert no_tbh_caps.tbh == EntitySupport(possible=True)
 
 
 def test_atw_without_c3_layout_keeps_entities_possible_only():
@@ -169,7 +178,7 @@ def test_removable_capabilities_do_not_depend_on_options(capability):
 
 
 @pytest.mark.parametrize(
-    "capability", ["c3_controls", "zone2_curve", "fast_dhw", "kjrh120l_zone1", "nope"]
+    "capability", ["c3_controls", "zone2_curve", "fast_dhw", "tbh", "kjrh120l_zone1", "nope"]
 )
 def test_cleanup_rejects_options_dependent_capability(capability):
     """Removing e.g. the C3 switches when the opt-in is off would wipe user

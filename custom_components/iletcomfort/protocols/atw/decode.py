@@ -124,7 +124,9 @@ class AtwFeatureStatus:
     # to ``ITSStatus.ibh_running``.
     operation_flags: int | None = None
     dhw_active: bool | None = None
-    tbh_running: bool | None = None  # never observed set on hardware
+    # Confirmed on one 171H120F unit (#190): flips 0x04 -> 0x0c alongside
+    # 0x01 body[1] & 0x20 and a 2 V mains sag when TBH is turned on.
+    tbh_running: bool | None = None
 
 
 @dataclasses.dataclass(frozen=True)

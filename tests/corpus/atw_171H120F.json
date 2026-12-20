@@ -639,5 +639,81 @@
       "odu_voltage": null,
       "odu_current": null
     }
+  },
+  {
+    "id": "atw_171h120f_25byte_tbh_off_issue190",
+    "source_issue": "#190",
+    "hardware": "171H120F ATW V1 (25-byte status + 38-byte 0x02 placeholder + 0x04 MQTT push before toggling Turn on TBH in iLetComfort app)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,0d,17,a0,03,03,1d,1e,32,78,37,19,19,12,37,19,19,05,3c,22,3c,14,2d,00,80",
+      "0x02": "02,00,03,00,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00",
+      "0x04": "04,04,00,00,4a,32,00,00,93,b8,09,1d,1e,32,78,1d,ff,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,f0,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,14",
+      "0x05": "05,00,0c,00,0f,00,16,00,07,00",
+      "0x07": "05,00,08,00,13,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "set_temperature": 50,
+      "t5s_def": 29.0,
+      "box_bottom_temp": 45.0,
+      "error_code": 0,
+      "comp_running": null,
+      "ibh_running": false,
+      "atw_operation_flags": 4,
+      "atw_dhw_active": true,
+      "atw_tbh_running": false,
+      "total_kwh": 18994,
+      "total_thermal_kwh": 37816,
+      "c3_basic.tbh": false,
+      "c3_basic.tbh_control": true
+    },
+    "expected_sensors": {
+      "th_temp": 45.0,
+      "t4_temp": 9.0,
+      "odu_voltage": 240
+    }
+  },
+  {
+    "id": "atw_171h120f_25byte_tbh_on_issue190",
+    "source_issue": "#190",
+    "hardware": "171H120F ATW V1 (25-byte status body[1]=0x2d + 0x04 MQTT push body[1]=0x0c after tapping Turn on TBH in iLetComfort app)",
+    "sn8": "171H120F",
+    "expected_profile": "atw",
+    "expected_variant": "atw_25_byte",
+    "expected_atw_0x02_placeholder": true,
+    "frames": {
+      "0x01": "01,2d,17,a0,03,03,1d,1e,32,78,37,19,19,12,37,19,19,05,3c,22,3c,14,2c,00,80",
+      "0x02": "02,00,03,00,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00,03,00,00,00,00,00",
+      "0x04": "04,0c,00,00,4a,32,00,00,93,b8,09,1d,1e,32,78,1d,ff,01,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,ee,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,00,14",
+      "0x05": "05,00,0c,00,0f,00,16,00,07,00",
+      "0x07": "05,00,08,00,13,00"
+    },
+    "expected_status": {
+      "mode": 1,
+      "mode_name": "Heat",
+      "set_temperature": 50,
+      "t5s_def": 29.0,
+      "box_bottom_temp": 44.0,
+      "error_code": 0,
+      "comp_running": null,
+      "ibh_running": false,
+      "atw_operation_flags": 12,
+      "atw_dhw_active": true,
+      "atw_tbh_running": true,
+      "total_kwh": 18994,
+      "total_thermal_kwh": 37816,
+      "c3_basic.tbh": true,
+      "c3_basic.tbh_control": true
+    },
+    "expected_sensors": {
+      "th_temp": 44.0,
+      "t4_temp": 9.0,
+      "odu_voltage": 238
+    }
   }
 ]

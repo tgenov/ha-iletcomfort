@@ -18,9 +18,10 @@ is laid out like the standard Midea C3 basic body (midea-local
     [14..17] zone2 heat max/min, cool max/min
     [18..19] room max/min × 2         [20..21] DHW max/min
     [22] DHW tank actual °C           [23] error code
-    [24] flags (midea-local offset 23): 0x80 TBH control,
-         0x40 HMI energy-analysis setting, 0x20 system energy analysis.
-         Not an error code. Diagnostics only; no behaviour depends on it.
+    [24] flags (midea-local offset 23): 0x80 TBH control (confirmed on 171H120F
+         #190: stays set while TBH toggles on/off, matching Weex boostertbh_en
+         and gating the TBH switch), 0x40 HMI energy-analysis setting,
+         0x20 system energy analysis. Not an error code.
 
 Which byte holds the setpoint the official app displays is **not** settled
 for every unit (see #124), so the decoder only exposes the raw fields; the
@@ -35,7 +36,8 @@ C3 SET with the same AA header as the status query (``c3_frame.build_c3_frame``)
   +35 offset. Supports Heat mode in both water-temperature control
   (``zone1_water_target``, validated on Rotenso, and ``zone2_water_target`` on
   ``double_zone`` units) and room-temperature control (``room_target`` at
-  0.5 °C resolution), plus DHW target/power/fast DHW (gated on ``cap_dhw``)
+  0.5 °C resolution), plus DHW target/power/fast DHW (gated on ``cap_dhw``),
+  TBH (gated on ``cap_dhw`` and ``tbh_control``, #190),
   and Zone-1/Zone-2 curve and power. Refuses mode changes and Zone Heat writes
   while the unit is in Cool mode.
 * silence SET — body ``05`` + 9 bytes, ECO SET — body ``07`` + 6 bytes. For
@@ -130,9 +132,9 @@ class C3BasicStatus:
     dhw_tank_temp: int | None
     error_code: int
     # body[24] flags (midea-local ``tbh_control`` / ``HMIEnergyAnaSetEN`` /
-    # ``SysEnergyAnaEN``). Candidate meaning from midea-local, not confirmed on
-    # Dollin hardware: raw diagnostic fields only. None when the frame has no
-    # body[24].
+    # ``SysEnergyAnaEN``). ``tbh_control`` (0x80) matches Weex ``boostertbh_en``
+    # / ``TBHCtrlOn`` and gates TBH writes (#190); the energy-analysis bits
+    # remain raw diagnostic fields only. None when the frame has no body[24].
     tbh_control: bool | None = None
     hmi_energy_analysis: bool | None = None
     sys_energy_analysis: bool | None = None
@@ -236,6 +238,7 @@ def apply_basic_changes(
     dhw_power: bool | None = None,
     zone1_curve: bool | None = None,
     zone2_curve: bool | None = None,
+    tbh: bool | None = None,
     fast_dhw: bool | None = None,
     zone1_water_target: float | None = None,
     zone2_water_target: float | None = None,
@@ -247,8 +250,9 @@ def apply_basic_changes(
     Only changes validated on hardware are accepted. Heat and Cool modes are
     supported (gated on ``cap_heat`` / ``cap_cool``); switching Heat <-> Cool
     clamps water targets into the destination mode's reported range so a Heat
-    setpoint is never sent in Cool mode (or vice versa, #138). Auto mode
-    writes remain refused until validated.
+    setpoint is never sent in Cool mode (or vice versa, #138). Explicit Auto
+    operating-mode writes and Zone writes while in Auto mode remain refused
+    until validated; DHW/TBH writes echo the current operating mode unchanged.
     """
     if mode is not None:
         if mode == C3_MODE_HEAT:
@@ -295,10 +299,15 @@ def apply_basic_changes(
             "Zone-2 power-on is only supported in Heat mode"
         )
     dhw_change = (
-        dhw_power is not None or dhw_target is not None or fast_dhw is not None
+        dhw_power is not None
+        or dhw_target is not None
+        or fast_dhw is not None
+        or tbh is not None
     )
     if dhw_change and not status.cap_dhw:
         raise UnsupportedC3Write("DHW control is not supported on this unit")
+    if tbh is not None and not status.tbh_control:
+        raise UnsupportedC3Write("TBH control is not enabled on this unit")
     if zone1_water_target is not None and room_target is not None:
         raise UnsupportedC3Write(
             "Cannot set Zone-1 water and room targets in one command"
@@ -309,6 +318,7 @@ def apply_basic_changes(
     new_zone1_curve = status.zone1_curve if zone1_curve is None else zone1_curve
     new_zone2_curve = status.zone2_curve if zone2_curve is None else zone2_curve
     new_dhw_power = status.dhw_power if dhw_power is None else dhw_power
+    new_tbh = status.tbh if tbh is None else tbh
     new_fast_dhw = status.fast_dhw if fast_dhw is None else fast_dhw
     new_dhw_target = status.dhw_target
     if dhw_target is not None:
@@ -386,6 +396,7 @@ def apply_basic_changes(
         zone1_curve=new_zone1_curve,
         zone2_curve=new_zone2_curve,
         dhw_power=new_dhw_power,
+        tbh=new_tbh,
         fast_dhw=new_fast_dhw,
         dhw_target=new_dhw_target,
         zone1_target=new_zone1_target,

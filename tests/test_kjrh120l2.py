@@ -534,6 +534,7 @@ def test_no_optional_entities() -> None:
         "c3_controls",
         "zone2_curve",
         "fast_dhw",
+        "tbh",
         "kjrh120l_zone1",
         "push_operation",
     ):

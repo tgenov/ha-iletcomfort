@@ -33,7 +33,7 @@ GRACE = PUSH_OUTAGE_GRACE_SECONDS
 
 def _heating_frame() -> bytes:
     energy = bytearray(_frame("0x04"))
-    energy[1] = 0x15  # IBH + DHW + heating
+    energy[1] = 0x1D  # IBH + TBH + DHW + heating
     return bytes(energy)
 
 
@@ -52,12 +52,13 @@ async def _phone_app(hass: HomeAssistant) -> ILetComfortCoordinator:
     assert data.heating_active is True
     assert data.dhw_active is True
     assert data.ibh_running is True
+    assert data.tbh_running is True
     return coordinator
 
 
-def _flags(coordinator: ILetComfortCoordinator) -> tuple[object, object, object]:
+def _flags(coordinator: ILetComfortCoordinator) -> tuple[object, object, object, object]:
     data = coordinator.data
-    return data.heating_active, data.dhw_active, data.ibh_running
+    return data.heating_active, data.dhw_active, data.ibh_running, data.tbh_running
 
 
 async def test_a_long_outage_makes_the_flags_unknown_until_a_live_frame(
@@ -72,15 +73,15 @@ async def test_a_long_outage_makes_the_flags_unknown_until_a_live_frame(
     push_link(coordinator, True)
 
     assert coordinator.last_update_success is True
-    assert _flags(coordinator) == (None, None, None)
+    assert _flags(coordinator) == (None, None, None, None)
     assert coordinator.data.status.total_kwh == total  # counters unchanged
     assert coordinator.merge_snapshot.energy_flags_stale is True
 
     push_energy(coordinator, _heating_frame(), retain=True)  # a broker replay
-    assert _flags(coordinator) == (None, None, None)
+    assert _flags(coordinator) == (None, None, None, None)
 
     push_energy(coordinator, _heating_frame())  # live
-    assert _flags(coordinator) == (True, True, True)
+    assert _flags(coordinator) == (True, True, True, True)
     assert coordinator.merge_snapshot.energy_flags_stale is False
 
 
@@ -94,7 +95,7 @@ async def test_a_short_outage_keeps_the_flags(
     push_link(coordinator, True)
 
     assert coordinator.last_update_success is True
-    assert _flags(coordinator) == (True, True, True)
+    assert _flags(coordinator) == (True, True, True, True)
 
 
 async def test_repeated_disconnects_count_from_the_first_one(
@@ -109,7 +110,7 @@ async def test_repeated_disconnects_count_from_the_first_one(
     await _tick(hass, freezer, 20)
     push_link(coordinator, True)
 
-    assert _flags(coordinator) == (None, None, None)
+    assert _flags(coordinator) == (None, None, None, None)
 
 
 def test_reconnect_without_a_clock_keeps_the_old_behaviour() -> None:
@@ -132,7 +133,7 @@ async def test_a_status_push_while_stale_keeps_the_flags_unknown(
     status = get_adapter(ATW_SN8).decode_status(ITSStatus(raw_body=_frame("0x01")))
     push_status(coordinator, status)
 
-    assert _flags(coordinator) == (None, None, None)
+    assert _flags(coordinator) == (None, None, None, None)
 
 
 def test_a_push_stop_ends_the_outage_clock() -> None:

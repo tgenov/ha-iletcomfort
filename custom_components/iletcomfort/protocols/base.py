@@ -41,6 +41,7 @@ class DialectStateView:
     climate_current_temperature: float | None = None
     dhw_active: bool | None = None
     heating_active: bool | None = None
+    tbh_running: bool | None = None
     outdoor_temp: float | None = None
     reported_silent_level: int | None = None
     silent_level: int = 0
@@ -361,6 +362,16 @@ class HeatPumpState:
         """
         return self.dialect_view.heating_active
 
+    @property
+    def tbh_running(self) -> bool | None:
+        """Whether the tank backup heater is running now (None = unknown).
+
+        From the ATW MQTT 0x04 push status byte, bit 0x08 (#190, confirmed on
+        one 171H120F unit). Diagnostic only; never feeds ``compressor_running``
+        or the climate action (AGENTS.md "Principles", P1/P6).
+        """
+        return self.dialect_view.tbh_running
+
     # -- operating modes --------------------------------------------------------
 
     @property
@@ -476,7 +487,7 @@ class HeatPumpState:
 
     @property
     def tbh_enabled(self) -> bool | None:
-        """Whether the KJRH-120L tank backup heater (TBH) is switched on (body[18])."""
+        """Whether the tank backup heater (TBH) is switched on (KJRH-120L body[18], else C3 basic)."""
         return self.dialect_view.tbh_enabled
 
     @property
