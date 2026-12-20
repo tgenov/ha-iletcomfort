@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.70.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.69.1...v0.70.0) (2026-12-20)
+
+
+### Features
+
+* **energy:** import COP long-term mean statistics from copInfoListDTOS ([#563](https://github.com/tgenov/ha-iletcomfort/issues/563)) ([#564](https://github.com/tgenov/ha-iletcomfort/issues/564)) ([52a0c16](https://github.com/tgenov/ha-iletcomfort/commit/52a0c1680735690416cfdbd6d749103a1df81308))
+
 ## [0.69.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.69.0...v0.69.1) (2026-12-19)
 
 
