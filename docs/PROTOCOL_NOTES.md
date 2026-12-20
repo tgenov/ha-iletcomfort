@@ -110,13 +110,17 @@
   `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
   `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
   `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. On #190 (2026-12-20, EU `171H120F` V1
-  25-byte unit, corpus cases `atw_171h120f_25byte_tbh_off_issue190` /
-  `atw_171h120f_25byte_tbh_on_issue190`), toggling "Turn on TBH" in the official iLetComfort app
-  flipped `0x04` `body[1]` `0x04 → 0x0c` (`+0x08`, `tbh_running=True`) alongside a 2 V mains drop on
-  `body[156]` (`240 V → 238 V`) and returned to `0x04` (`240 V`) when turned off; it is published
-  as the diagnostic push-only "TBH Running" binary sensor (`HeatPumpState.tbh_running`, gated on
-  `push_operation`, unknown until `0x04` or after stale flags, never feeding `comp_running` or
-  climate state per P1/P6). `0x01` is published as the diagnostic "Heating Active" binary sensor
+  25-byte Heiwa Hyōkō unit with "Heiwa Premium Hyōkō" wired controller, corpus cases
+  `atw_171h120f_25byte_tbh_off_issue190` / `atw_171h120f_25byte_tbh_on_issue190`), toggling "Turn
+  on TBH" in the official iLetComfort app for ~3 min while DHW was active (tank 44–45 °C vs 50 °C
+  setpoint) flipped `0x04` `body[1]` `0x04 → 0x0c` (`+0x08`, `tbh_running=True`) alongside a 2 V
+  mains drop on `body[156]` (`240 V → 238 V`) and returned to `0x04` (`240 V`) when turned off; it
+  is published as the diagnostic push-only "TBH Running" binary sensor (`HeatPumpState.tbh_running`,
+  gated on `push_operation`, unknown until `0x04` or after stale flags, never feeding `comp_running`
+  or climate state per P1/P6). Evidence limit (#190): one unit, one ~3-minute cycle; the wired
+  controller's home-screen tank-heater icon did not appear during that window and no independent
+  power meter was logged (short 5–57 s follow-up toggles after a restart also emitted no `0x04`
+  push). `0x01` is published as the diagnostic "Heating Active" binary sensor
   (`HeatPumpState.heating_active`, `atw.atw_heating_active`, from `operation_flags`, so it is
   unknown until a `0x04` frame and after stale flags); `0x02` is not decoded. Evidence for `0x01` (#129,
   one unit, four cycles on 2026-12-01): at each heating start the bit came on 2.7–5.3 min after
@@ -503,10 +507,20 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   `cap_dhw` is False, and TBH writes when `tbh_control` (`body[24] & 0x80`) is not True. Both
   water-temperature (`body[6]`) and room-temperature (`body[9]`, 0.5 °C) setpoint writes,
   `Fast DHW` (`switch.*_fast_dhw` when `cap_dhw`), `TBH` (`switch.*_tbh` when `cap_dhw` and
-  `tbh_control`, #190 — readback + `0x04` running bit confirmed on one EU `171H120F` unit; outbound
-  `0x01` SET byte 7 `0x04` matches `oldProject/weex.js`, `midea-local`, and Lua), and
-  `select.*_silent_mode` (Off / Level 1 / Level 2) are routed through C3 basic/feature SET when
-  opt-in is enabled.
+  `tbh_control`, #190 — `0x01` readback and live v0.71.0 parity with the official app confirmed on
+  one EU `171H120F` Heiwa Hyōkō unit; `0x04` running bit observed for one ~3-minute cycle, see
+  evidence limit above; outbound `0x01` SET byte 7 `0x04` matches `oldProject/weex.js`,
+  `midea-local`, and Lua), and `select.*_silent_mode` (Off / Level 1 / Level 2) are routed through
+  C3 basic/feature SET when opt-in is enabled.
+  **Controller firmware quirk (`zone1_curve` single-bit echo, #190 / #555):** the C3 `0x01` basic
+  SET carries only one `zone1_curve` bit (byte 7 `0x01`), not separate heating-curve (`H-MODE`)
+  and cooling-curve (`C-MODE`) bits. On the Heiwa Premium Hyōkō wired controller, when
+  `ZONE1 H-MODE BAS TEMP.` is ON (so `zone1_curve=1`), **any** `0x02 0x01` basic SET echoing
+  `zone1_curve=1` — observed on both the official iLetComfort mobile app's TBH ON and TBH OFF
+  commands, HA TBH toggles, and pre-#555 Zone-1 setpoint writes — also turns
+  `ZONE1 C-MODE HAUT TEMP.` ON in the controller's weather-curve menu. Clearing `zone1_curve` would
+  turn off the active heating curve, so HA must keep echoing the bit unchanged, matching the
+  official app.
 - **One write path (#113):** entities send typed commands (`commands.py`) to
   `coordinator.async_send_command`, which asks the selected dialect's pure
   `ProtocolAdapter.plan_write(command, WriteContext)` for a `WritePlan` (`protocols/write.py`).
@@ -1116,7 +1130,9 @@ Extracted from the four production bundles downloaded via `eu.ibuildinghvac.com/
   - V2 `weex.js` controls **Turn on TBH** via `control_type=1` (`forcetbh_state: "on"|"off"`,
     gated on `boostertbh_en`) and **Disinfect** via `control_type=9` (`disinfect_function_state`,
     `disinfect_starthour`, `disinfect_startmin`, `disinfect_setweekday`, gated on `disinfectEnable`).
-  - Both remain vendor candidates until confirmed on live Dollin hardware (P4).
+  - **TBH** (`0x01` `body[1] & 0x20` / SET byte 7 `0x04`, gated on `body[24] & 0x80`) was
+    confirmed on #190 and shipped in v0.71.0 (PR #567; see above); **Disinfect** (`control_type=9`)
+    remains a vendor candidate until confirmed on live Dollin hardware (P4).
 - **`17186T3A` (`KJR-86T3`) `u16_table` catalogue & fault codes (#330):**
   - `weex.js` declares `query_type` (`u16_table`): `product_info: 0`, `base: 100`,
     `installation: 200`, `system: 400`, `user_setting: 500`, `schedule: 600`,
