@@ -264,11 +264,24 @@ Key decode constants (`api.py`): base offset `d=1` (body[0] is the subtype byte)
 `SENSOR_DISCONNECTED=204`; `STATUS_MIN_BODY_LEN=6`.
 
 ### ATW profile (`sn8 171H120F` / `000H120F`, Italtherm #22, Kaisai #556) — hardware-validated
-`000H120F` (Kaisai ATW, #556, `modelNumber=41239`) uses the identical 25-byte `C3BasicStatus` `0x01`
+`000H120F` (Kaisai KHC-09RX1 monobloc 8.6 kW, #556, `modelNumber=41239`, EU, 2019 V1 firmware
+HMI V20 / IDU V47 / ODU V33) uses the identical 25-byte `C3BasicStatus` `0x01`
 layout (`body[1]` flags, `body[2]=0x17`, `body[6]` Zone-1 water target, `body[8]` DHW setpoint,
 `body[22]` DHW tank temp, `body[23]=0x00` error code, `body[24]=0x80` TBH control flag) and 38-byte
 active-schedule `0x02` placeholder (`02,03,05,2d,…`), so `protocols/profile.py` maps both `171H120F`
-and `000H120F` to `ModelProfile.ATW`.
+and `000H120F` to `ModelProfile.ATW`. Live `v0.69.1` probes on that unit (`mode: subtypes`,
+`mode: energy_schema`, and ~12.5 h of MQTT push across top-of-hour boundaries and a DHW cycle)
+confirmed: `0x01` (25B), `0x02` (38B), `0x05` (10B Silent), and `0x07` (6B ECO, `0x05` subtype)
+answer; both `0x0A` and `0x10` independently return `code=1214`; `0x01` setpoint pushes arrived via
+MQTT within seconds while no `0x04` energy/telemetry push frames were emitted during that window
+(`last_energy_update: null`); v3 cloud energy endpoints (`eu.ibuildinghvac.com` and
+`hbtapp-prod.mideaibp.com`) returned all-zero energy/COP/runtime values and null `T4` readings
+(`temp4InfoListDTOS` is `null` on `getAllInfoList` and 24 null-valued items on `getHourInfoList`);
+and legacy `/thermal/analysis/result` (`DAY`/`WEEK`, `version: "v1"`) returned all-zero
+power/thermal totals with `temperatureReportList` buckets containing non-zero values (24 hourly on
+`DAY` / 7 daily on `WEEK`; `all_zero: false` on `t4TimePeriodAverage`, `t1s*`/`t1s2*`, `tas*`,
+`t5s*`; `newT1s1*`/`newT1s2*` all-zero; `WEEK` also reported non-zero `tbhRunningTime` with zero
+electricity — shape-only observation, numeric values unverified against controller `T4`).
 Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - `byte[8]`  = DHW setpoint, **direct °C** (`ATW_DHW_SETPOINT_INDEX`).
 - `byte[9]`  = Zone-1 setpoint **×2** (0.5° resolution) → divide by 2.
@@ -1074,11 +1087,12 @@ Extracted from the four production bundles downloaded via `eu.ibuildinghvac.com/
     as documented above (EcoSpar #141), a 27-byte `0x01` unit can answer `0x10` even with
     `body[24] = 0x00`.
   - `hmi_para` (`0x0A`) is queried unconditionally by the app regardless of `isNewProtocol`,
-    **however** a live `mode: subtypes` probe on a V1 `171H120F` unit (Sinclair MSH-100IB-3/9,
-    #150, 2026-12-17) confirmed that **`0x0A` also returns `code=1214`** alongside `0x10`
-    (while `0x01` 25B, `0x02` 38B schedule, `0x05` 10B Silent, and `0x07` 6B ECO answered
-    normally — matching Rotenso #143 above). Keeping `0x0A` gated behind `0x10` therefore
-    has not missed extra telemetry on the V1 units observed so far.
+    **however** live `mode: subtypes` probes on two independent V1 units — Sinclair MSH-100IB-3/9
+    (`171H120F`, #150, 2026-12-17) and Kaisai KHC-09RX1 (`000H120F`, #556, 2026-12-19 UTC) — both
+    confirmed that **`0x0A` also returns `code=1214`** alongside `0x10` (while `0x01` 25B, `0x02`
+    38B schedule, `0x05` 10B Silent, and `0x07` 6B ECO answered normally — matching Rotenso #143
+    above). Keeping `0x0A` gated behind `0x10` therefore has not missed extra telemetry on the V1
+    units observed so far.
 - **`171H120F` Disinfect & TBH candidates (#190):**
   - `oldProject/weex.js` (`basicControlParamSet`) encodes `0x01` SET byte 7 as
     `(fastDHWState << 3) | (disinfectState << 2) | (zone2Curvestate << 1) | zone1Curvestate`
