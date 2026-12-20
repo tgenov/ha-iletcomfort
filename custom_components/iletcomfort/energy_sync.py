@@ -159,7 +159,10 @@ from .energy_policy import (
     sync_state as sync_state,
 )
 from .energy_statistics import (
+    build_mean_metadata,
     build_metadata,
+    is_mean_metric,
+    plan_mean_rows,
     plan_reimport,
     statistic_id,
 )
@@ -773,13 +776,19 @@ class EnergyHistorySync:
         now = self._now()
         today = self.today(rule)
 
-        # Past days whose hourly endpoint returned no imported points fall back
-        # to getAllInfoList (DAY), writing one point at first_instant_of_day
-        # without ever overwriting existing hourly rows (#529).
+        # Past days whose hourly endpoint returned no imported energy (sum)
+        # points fall back to getAllInfoList (DAY), writing one point at
+        # first_instant_of_day without ever overwriting existing hourly rows (#529).
+        # Filter on non-mean metrics so a COP-only response cannot mask missing
+        # electricity/thermal history (#563).
         missing_past: list[tuple[date, RequestWindow]] = [
             (day, window)
             for day, window, result in zip(days, windows, results, strict=True)
-            if day < today and not any((p.metric, p.category) in _IMPORTED for p in result.points)
+            if day < today
+            and not any(
+                (p.metric, p.category) in _IMPORTED and not is_mean_metric(p.metric)
+                for p in result.points
+            )
         ]
         fallback_windows: dict[datetime, tuple[datetime, datetime]] = {}
         fallback_points: list[EnergyPoint] = []
@@ -806,11 +815,15 @@ class EnergyHistorySync:
                 and point.start_utc in fallback_windows
                 and point.start_utc + _HOUR <= now
             ]
-            daily_ok_starts = {point.start_utc for point in fallback_points}
+            daily_ok_starts = {
+                point.start_utc
+                for point in fallback_points
+                if not is_mean_metric(point.metric)
+            }
             fallback_windows = {
                 start: bounds
                 for start, bounds in fallback_windows.items()
-                if start in daily_ok_starts
+                if start in {point.start_utc for point in fallback_points}
             }
         else:
             daily_ok_starts = set()
@@ -821,7 +834,10 @@ class EnergyHistorySync:
         hourly_ok_days = {
             day
             for day, result in zip(days, results, strict=True)
-            if any((p.metric, p.category) in _IMPORTED for p in result.points)
+            if any(
+                (p.metric, p.category) in _IMPORTED and not is_mean_metric(p.metric)
+                for p in result.points
+            )
         }
         still_missing_days = [
             day
@@ -905,6 +921,14 @@ class EnergyHistorySync:
         thermal_starts: set[datetime] | None = None,
     ) -> tuple[set[datetime], set[date]]:
         metric, category = key
+        if is_mean_metric(metric):
+            return await self._async_write_mean(
+                key,
+                points,
+                range_start,
+                range_end,
+                fallback_windows=fallback_windows,
+            )
         sid = statistic_id(self._host.appliance_code, metric, category)
         stored = await self._store.async_read(sid, range_start, range_end)
         used_fallback_starts: set[datetime] = set()
@@ -958,6 +982,61 @@ class EnergyHistorySync:
         self.status.rows_written += len(plan.rows_in_range)
         self.status.statistics.add(sid)
         return used_fallback_starts, used_thermal_days
+
+    async def _async_write_mean(
+        self,
+        key: tuple[Metric, Category],
+        points: Sequence[EnergyPoint],
+        range_start: datetime,
+        range_end: datetime,
+        *,
+        fallback_windows: Mapping[datetime, tuple[datetime, datetime]] | None = None,
+    ) -> tuple[set[datetime], set[date]]:
+        """Write dimensionless ARITHMETIC mean rows (e.g. COP, #563)."""
+        metric, category = key
+        sid = statistic_id(self._host.appliance_code, metric, category)
+        stored = await self._store.async_read_mean(sid, range_start, range_end)
+        used_fallback_starts: set[datetime] = set()
+        effective_points: Sequence[EnergyPoint] = points
+        if fallback_windows:
+            filtered: list[EnergyPoint] = []
+            for point in points:
+                day_window = fallback_windows.get(point.start_utc)
+                if day_window is not None:
+                    day_start, day_end = day_window
+                    if any(
+                        day_start <= row.start < day_end and row.start != point.start_utc
+                        for row in stored
+                    ):
+                        # Existing hourly COP rows are stored for this day: never
+                        # overwrite midnight with a daily fallback value.
+                        continue
+                    used_fallback_starts.add(point.start_utc)
+                filtered.append(point)
+            if not filtered:
+                return set(), set()
+            effective_points = filtered
+        planned = plan_mean_rows(
+            effective_points,
+            range_start=range_start,
+            range_end=range_end,
+        )
+        if not planned:
+            return used_fallback_starts, set()
+        stored_by_start = {row.start: row.mean for row in stored}
+        if all(
+            row.start in stored_by_start
+            and abs(float(stored_by_start[row.start]) - float(row.mean)) < 1e-9
+            for row in planned
+        ):
+            return used_fallback_starts, set()
+        await self._store.async_write_mean(
+            build_mean_metadata(sid, statistic_name(self._entry.title, metric, category)),
+            planned,
+        )
+        self.status.rows_written += len(planned)
+        self.status.statistics.add(sid)
+        return used_fallback_starts, set()
 
     # -- repairs -------------------------------------------------------------
 

@@ -15,30 +15,33 @@ For architectural and protocol details, see [ENERGY_HISTORY_DESIGN.md](ENERGY_HI
 
 ## What the import creates
 
-The import creates up to 11 statistics for each heat pump. All values are in
-kWh. The integration creates a statistic only when the cloud sends data for
-it.
+The import creates up to 15 statistics for each heat pump: 11 cumulative energy
+statistics (in kWh) and 4 dimensionless COP statistics (hourly mean). The
+integration creates a statistic only when the cloud sends data for it.
 
-| Energy | Categories |
-|---|---|
-| Electricity used | `all`, `heat`, `dhw`, `cool`, `ibh`, `tbh`, `others` |
-| Thermal energy produced | `all`, `heat`, `dhw`, `cool` |
+| Metric | Unit / type | Categories |
+|---|---|---|
+| Electricity used | kWh (sum) | `all`, `heat`, `dhw`, `cool`, `ibh`, `tbh`, `others` |
+| Thermal energy produced | kWh (sum) | `all`, `heat`, `dhw`, `cool` |
+| COP (efficiency ratio) | dimensionless (mean) | `all`, `heat`, `dhw`, `cool` |
 
 `ibh` is the backup heater, `tbh` is the tank heater, and `dhw` is hot water.
-`all` is the total.
+`all` is the total. For cooling, the cloud reports EER under the `cool`
+category (`_cop_cool`).
 
 The statistic ID has this format:
 
 ```
-iletcomfort:<appliance code>_<electricity|thermal>_<category>
+iletcomfort:<appliance code>_<electricity|thermal|cop>_<category>
 ```
 
 The appliance code is in lower case. Each other character than `a-z` and
-`0-9` becomes `_`. For example: `iletcomfort:<appliance code>_electricity_all`
-and `iletcomfort:<appliance code>_thermal_heat`.
+`0-9` becomes `_`. For example: `iletcomfort:<appliance code>_electricity_all`,
+`iletcomfort:<appliance code>_thermal_heat`, and
+`iletcomfort:<appliance code>_cop_all`.
 
 The statistic name has the format
-`<entry title> <electricity|thermal energy> <category name>`. The category
+`<entry title> <electricity|thermal energy|COP> <category name>`. The category
 names are total, heating, hot water, cooling, backup heater, tank heater and
 other. For example: "iLetComfort (Heat pump) electricity heating". The
 statistic name can change, but the statistic ID does not change. To find your IDs, go to **Developer tools → Statistics** and search for
@@ -68,9 +71,13 @@ categories, so the device breakdown shows the energy two times. For the same
 reason, do not add the imported total and an energy sensor of the same heat
 pump.
 
-The Energy dashboard has no place for thermal energy. To show the thermal
-energy or the categories, use a **Statistics graph** card. Select the
-statistics, set **Chart type** to bar and **Stat types** to change.
+The Energy dashboard has no place for thermal energy or COP. To show thermal
+energy or categories, use a **Statistics graph** card with **Chart type** set to
+bar and **Stat types** set to **change**. To show COP, use a **Statistics graph**
+card with **Stat types** set to **mean** (idle hours with `0.00` COP are omitted
+so they do not drag down averages). Note that Home Assistant aggregates hourly
+mean statistics over days and months as an unweighted arithmetic mean of active
+hours rather than an energy-weighted `sum(thermal) / sum(electricity)`.
 
 ## How the import works
 

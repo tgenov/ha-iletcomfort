@@ -18,15 +18,20 @@ from custom_components.iletcomfort.const import DOMAIN
 from custom_components.iletcomfort.energy_history import Category, EnergyPoint, Metric
 from custom_components.iletcomfort.energy_statistics import (
     CATEGORY_ID_TOKENS,
+    MEAN_METRICS,
     METRIC_ID_TOKENS,
     PROVISIONAL_METRICS,
     STATISTIC_ID_PATTERN,
     Baseline,
+    MeanRowPlan,
     MetadataForm,
     ReimportPlan,
     RowPlan,
+    build_mean_metadata,
     build_metadata,
     detect_metadata_form,
+    is_mean_metric,
+    plan_mean_rows,
     plan_reimport,
     plan_rows,
     rebase_following,
@@ -71,6 +76,14 @@ THERMAL_GOLDEN_IDS = [
     "iletcomfort:1990123456789_thermal_cool",
 ]
 
+# COP statistics (#563): dimensionless ARITHMETIC mean, permanent IDs.
+COP_GOLDEN_IDS = [
+    "iletcomfort:1990123456789_cop_all",
+    "iletcomfort:1990123456789_cop_heat",
+    "iletcomfort:1990123456789_cop_dhw",
+    "iletcomfort:1990123456789_cop_cool",
+]
+
 # PROVISIONAL: the two parts of the thermal total are not imported. Never write them.
 PROVISIONAL_GOLDEN_IDS = [
     f"iletcomfort:1990123456789_{token}_{category}"
@@ -88,6 +101,11 @@ def test_golden_statistic_ids() -> None:
         for c in (Category.ALL, Category.HEAT, Category.DHW, Category.COOL)
     ]
     assert thermal == THERMAL_GOLDEN_IDS
+    cop = [
+        statistic_id("1990123456789", Metric.COP, c)
+        for c in (Category.ALL, Category.HEAT, Category.DHW, Category.COOL)
+    ]
+    assert cop == COP_GOLDEN_IDS
     provisional = [
         statistic_id("1990123456789", m, c, allow_provisional=True)
         for m in (Metric.THERMAL_PRODUCE, Metric.THERMAL_REPRODUCE)
@@ -96,7 +114,7 @@ def test_golden_statistic_ids() -> None:
     assert provisional == PROVISIONAL_GOLDEN_IDS
     assert all(
         valid_statistic_id(sid)
-        for sid in GOLDEN_IDS + THERMAL_GOLDEN_IDS + PROVISIONAL_GOLDEN_IDS
+        for sid in GOLDEN_IDS + THERMAL_GOLDEN_IDS + COP_GOLDEN_IDS + PROVISIONAL_GOLDEN_IDS
     )
 
 
@@ -483,6 +501,69 @@ def test_detect_metadata_form_fails_loudly_without_typed_dict_keys(
 def test_metadata_refuses_an_invalid_statistic_id() -> None:
     with pytest.raises(ValueError):
         build_metadata("sensor.not_external", None)
+
+
+def test_mean_metric_classification() -> None:
+    assert Metric.COP in MEAN_METRICS
+    assert is_mean_metric(Metric.COP)
+    assert not is_mean_metric(Metric.ELECTRICITY)
+    assert not is_mean_metric(Metric.THERMAL_ALL_PRODUCE)
+
+
+def test_plan_mean_rows_sorts_and_emits_mean_only_statistic_data() -> None:
+    pts = [
+        EnergyPoint(T0 + 3 * HOUR, Metric.COP, Category.ALL, Decimal("3.80")),
+        EnergyPoint(T0 + 1 * HOUR, Metric.COP, Category.ALL, Decimal("3.25")),
+    ]
+    rows = plan_mean_rows(pts, range_start=T0, range_end=T0 + 4 * HOUR)
+    assert rows == [
+        MeanRowPlan(T0 + 1 * HOUR, Decimal("3.25")),
+        MeanRowPlan(T0 + 3 * HOUR, Decimal("3.80")),
+    ]
+    assert rows[0].as_statistic_data() == {"start": T0 + 1 * HOUR, "mean": 3.25}
+    # Values must never leak into repr.
+    assert "3.25" not in repr(rows[0])
+
+
+def test_plan_mean_rows_rejects_duplicate_hours_and_out_of_range() -> None:
+    dup = [
+        EnergyPoint(T0 + HOUR, Metric.COP, Category.ALL, Decimal("3.1")),
+        EnergyPoint(T0 + HOUR, Metric.COP, Category.ALL, Decimal("3.2")),
+    ]
+    with pytest.raises(ValueError, match="unique hours"):
+        plan_mean_rows(dup)
+    with pytest.raises(ValueError, match="outside the range"):
+        plan_mean_rows(
+            [EnergyPoint(T0 + 5 * HOUR, Metric.COP, Category.ALL, Decimal("3.1"))],
+            range_start=T0,
+            range_end=T0 + 4 * HOUR,
+        )
+
+
+def test_build_mean_metadata_matches_recorder_schema() -> None:
+    cop_sid = "iletcomfort:1990123456789_cop_all"
+    meta = build_mean_metadata(cop_sid, "Heat pump COP (total)")
+    assert meta == {
+        "statistic_id": cop_sid,
+        "source": DOMAIN,
+        "name": "Heat pump COP (total)",
+        "unit_of_measurement": None,
+        "has_sum": False,
+        "mean_type": StatisticMeanType.ARITHMETIC,
+        "unit_class": None,
+    }
+    row = StatisticsMeta.from_meta(meta)
+    assert row.statistic_id == cop_sid
+
+    meta_mean_type = build_mean_metadata(cop_sid, None, form=MetadataForm.MEAN_TYPE)
+    assert meta_mean_type["mean_type"] == StatisticMeanType.ARITHMETIC
+    assert "unit_class" not in meta_mean_type
+    assert meta_mean_type["has_sum"] is False
+
+    meta_has_mean = build_mean_metadata(cop_sid, None, form=MetadataForm.HAS_MEAN)
+    assert meta_has_mean["has_mean"] is True
+    assert "mean_type" not in meta_has_mean
+    assert meta_has_mean["has_sum"] is False
 
 
 def test_planner_has_no_module_level_home_assistant_import() -> None:

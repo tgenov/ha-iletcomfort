@@ -153,13 +153,24 @@ async def test_backfill_is_oldest_first_one_day_per_request_with_a_delay(hass: H
 
 
 async def test_backfill_writes_only_the_imported_statistics(hass: HomeAssistant) -> None:
-    h = _harness(hass)
+    h = _harness(
+        hass,
+        days={
+            date(2026, 6, d): hourly_data(
+                date(2026, 6, d),
+                cop_value=lambda _day, hour: "0.00" if hour == 0 else "3.50",
+            )
+            for d in range(10, 21)
+        },
+    )
 
     await h.sync.async_run(initial=True)
 
     expected = {statistic_id(APPLIANCE_CODE, m, c) for m, c in IMPORTED_STATISTICS}
-    assert set(h.store.rows) == expected
-    assert len(expected) == 11
+    assert set(h.store.rows) | set(h.store.mean_rows) == expected
+    assert len(expected) == 15
+    assert len(h.store.rows) == 11
+    assert len(h.store.mean_rows) == 4
     # The provisional thermal parts are never written (#278 note 8).
     assert not any("thermal_produce" in sid or "thermal_reproduce" in sid for sid in h.store.rows)
     meta = h.store.metadata[SID_THERMAL]
@@ -170,6 +181,12 @@ async def test_backfill_writes_only_the_imported_statistics(hass: HomeAssistant)
     assert h.store.metadata[statistic_id(APPLIANCE_CODE, Metric.ELECTRICITY, Category.HEAT)]["name"] == (
         "Heat pump electricity heating"
     )
+    cop_sid = statistic_id(APPLIANCE_CODE, Metric.COP, Category.ALL)
+    cop_meta = h.store.metadata[cop_sid]
+    assert cop_meta["source"] == DOMAIN
+    assert cop_meta["unit_of_measurement"] is None
+    assert cop_meta["has_sum"] is False
+    assert cop_meta["name"] == "Heat pump COP total"
 
 
 async def test_rows_are_hourly_with_a_continuous_sum(hass: HomeAssistant) -> None:
@@ -1239,6 +1256,7 @@ async def test_thermal_fallback_is_not_called_when_v3_hourly_or_daily_succeeds(
     await h.sync.async_run(initial=True)
 
     assert h.client.thermal_days == []
+
     assert h.sync.status.thermal_fallback_days == 0
     assert "thermal_fallback_days" not in energy_sync.diagnostics_block(h.sync, h.host.entry)["counts"]
 
@@ -1382,6 +1400,7 @@ async def test_thermal_fallback_skips_clients_without_support_or_method(
     await h.sync.async_run(initial=True)
 
     assert h.client.thermal_days == []
+
     assert h.sync.status.last_error is None
     # Calls: start + 3 hourly + 1 daily = 5 (no thermal call)
     assert h.sync.status.requests == 5
@@ -1406,3 +1425,99 @@ async def test_thermal_fallback_skips_today_before_first_utc_hour_completes(
     await h.sync.async_run(initial=True)
 
     assert h.client.thermal_days == []
+
+
+# --- COP mean statistics (#563) -------------------------------------------------
+
+
+async def test_cop_backfill_omits_idle_hours_and_is_idempotent(hass: HomeAssistant) -> None:
+    """COP imports positive hourly values as ARITHMETIC mean, omits 0.00, and skips unchanged reruns."""
+    cop_sid = statistic_id(APPLIANCE_CODE, Metric.COP, Category.ALL)
+    h = _harness(
+        hass,
+        start_date="2026-06-19",
+        days={
+            date(2026, 6, 19): hourly_data(
+                date(2026, 6, 19),
+                cop_value=lambda _day, hour: "0.00" if hour % 2 == 0 else "3.45",
+            ),
+            date(2026, 6, 20): hourly_data(
+                date(2026, 6, 20),
+                cop_value=lambda _day, hour: "0.00" if hour == 0 else "4.10",
+            ),
+        },
+    )
+
+    await h.sync.async_run(initial=True)
+
+    series = h.store.mean_series(cop_sid)
+    assert series
+    # Every stored COP row is strictly positive (idle 0.00 hours omitted).
+    assert all(mean > 0 for _, mean in series)
+    # 19 June has 12 odd hours; 20 June has complete hours before NOW (12:30 local -> hours 1..11 = 11 hours).
+    assert len(series) == 12 + 11
+    assert h.store.adjusts == []
+
+    # Second run with identical data writes nothing.
+    h.store.writes.clear()
+    await h.sync.async_run()
+    assert h.store.writes == []
+
+
+async def test_cop_daily_fallback_preserves_existing_hourly_rows(hass: HomeAssistant) -> None:
+    """Two-pass check: daily COP fallback fills missing days but never overwrites stored hourly COP."""
+    from tests.energy_sync_helpers import daily_data
+
+    cop_sid = statistic_id(APPLIANCE_CODE, Metric.COP, Category.ALL)
+    day_missing = date(2026, 6, 18)
+    day_hourly = date(2026, 6, 19)
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={
+            day_missing: None,
+            day_hourly: hourly_data(
+                day_hourly,
+                cop_value=lambda _d, hour: "3.60" if hour in (1, 2) else "0.00",
+            ),
+            date(2026, 6, 20): hourly_data(date(2026, 6, 20)),
+        },
+        daily=lambda _start, _end: daily_data(
+            [day_missing, day_hourly],
+            cop_value=lambda d: "3.15" if d == day_missing else "9.99",
+        ),
+    )
+
+    # Pass 1: stores daily COP for day_missing and hourly COP (hours 1, 2) for day_hourly.
+    await h.sync.async_run(initial=True)
+
+    # Pass 2: hourly endpoint drops day_hourly (returns None), triggering daily fallback
+    # for day_hourly — the guard must preserve existing hourly COP and refuse 9.99 at midnight.
+    h.client.days[day_hourly] = None
+    await h.sync.async_run()
+
+    by_start = dict(h.store.mean_series(cop_sid))
+    midnight_missing = datetime(2026, 6, 18, 0, tzinfo=WARSAW).astimezone(UTC)
+    midnight_hourly = datetime(2026, 6, 19, 0, tzinfo=WARSAW).astimezone(UTC)
+    hour1_hourly = datetime(2026, 6, 19, 1, tzinfo=WARSAW).astimezone(UTC)
+    assert by_start[midnight_missing] == Decimal("3.15")
+    assert by_start[hour1_hourly] == Decimal("3.60")
+    assert midnight_hourly not in by_start
+    assert Decimal("9.99") not in by_start.values()
+
+
+async def test_cop_thermal_fallback_never_fabricates_cop_rows(hass: HomeAssistant) -> None:
+    """/thermal/analysis/result carries only electricity, so it emits zero COP rows (P2)."""
+    cop_sid = statistic_id(APPLIANCE_CODE, Metric.COP, Category.ALL)
+    day = date(2026, 6, 18)
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={day: None, date(2026, 6, 19): None, date(2026, 6, 20): None},
+        daily=None,
+        thermal={day: _thermal_day_payload(day, [0, 1])},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert h.store.mean_series(cop_sid) == []
