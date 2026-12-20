@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.71.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.70.0...v0.71.0) (2026-12-20)
+
+
+### Features
+
+* **atw:** add opt-in TBH switch and push TBH Running diagnostic sensor ([#190](https://github.com/tgenov/ha-iletcomfort/issues/190)) ([#567](https://github.com/tgenov/ha-iletcomfort/issues/567)) ([a2c8604](https://github.com/tgenov/ha-iletcomfort/commit/a2c86046455a57f932f253bd76c4ad1b75e17c82))
+
 ## [0.70.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.69.1...v0.70.0) (2026-12-20)
 
 
