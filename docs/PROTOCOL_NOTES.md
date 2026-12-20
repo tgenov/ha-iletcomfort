@@ -109,8 +109,14 @@
   the zeros originate upstream in the cloud on this `171H120F` unit (which rejects `0x10`).
   `body[11..14]` copy the status setpoints (Zone-1, Zone-2, DHW, room ×2).
   `apply_atw_energy_notify` sets `ibh_running` from `0x10` and
-  `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. TBH is decoded for diagnostics only
-  (never seen set). `0x01` is published as the diagnostic "Heating Active" binary sensor
+  `ITSStatus.atw.{operation_flags,dhw_active,tbh_running}`. On #190 (2026-12-20, EU `171H120F` V1
+  25-byte unit, corpus cases `atw_171h120f_25byte_tbh_off_issue190` /
+  `atw_171h120f_25byte_tbh_on_issue190`), toggling "Turn on TBH" in the official iLetComfort app
+  flipped `0x04` `body[1]` `0x04 → 0x0c` (`+0x08`, `tbh_running=True`) alongside a 2 V mains drop on
+  `body[156]` (`240 V → 238 V`) and returned to `0x04` (`240 V`) when turned off; it is published
+  as the diagnostic push-only "TBH Running" binary sensor (`HeatPumpState.tbh_running`, gated on
+  `push_operation`, unknown until `0x04` or after stale flags, never feeding `comp_running` or
+  climate state per P1/P6). `0x01` is published as the diagnostic "Heating Active" binary sensor
   (`HeatPumpState.heating_active`, `atw.atw_heating_active`, from `operation_flags`, so it is
   unknown until a `0x04` frame and after stale flags); `0x02` is not decoded. Evidence for `0x01` (#129,
   one unit, four cycles on 2026-12-01): at each heating start the bit came on 2.7–5.3 min after
@@ -119,7 +125,7 @@
   power nor thermostat demand, but nothing separates compressor operation from the heating mode.
   Never map it to `comp_running` or the climate `hvac_action` (see "Principles", P1 and P6). On ATW,
   `ibh_running` is `None` until a `0x04` frame arrives (only the push carries it), so it stays
-  unknown in HA primary mode without push. "DHW Active", "Heating Active" and "Last Energy Update" exist only where
+  unknown in HA primary mode without push. "DHW Active", "Heating Active", "TBH Running" and "Last Energy Update" exist only where
   `0x04` can arrive: the ATW `push_operation` capability, gated on `ViewContext.receives_push`
   (phone app mode, or HA-primary mode with "Also receive MQTT push"; see the next bullet).
   In the same log the only two `0x01` pushes in about 30 hours were the fault set (`body[23]=0x45`,
@@ -293,8 +299,13 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   (Galmet #38/#118, Airwell #139), `0x60` (NØRDIS #120/#132), `0x00` (Italtherm Hydrablock #138, EcoSpar #141).
   One more NØRDIS frame has `0x40` (`NORDIS_ATW_STATUS_FRAMES["unit2"]` in
   `tests/test_dialect_profiles.py`; it is not in the corpus). `decode_c3_basic` decodes them into `C3BasicStatus.tbh_control` / `hmi_energy_analysis` /
-  `sys_energy_analysis` (`None` on a 24-byte frame) for **diagnostics only**. The bit names are a
-  `midea-local` candidate and are not confirmed on Dollin hardware.
+  `sys_energy_analysis` (`None` on a 24-byte frame). On #190 (2026-12-20, EU `171H120F` V1 25-byte
+  unit), `body[24] = 0x80` (`tbh_control=True`) stayed set before, during, and after toggling "Turn
+  on TBH" in the official iLetComfort app while `body[1] & 0x20` (`tbh`) flipped `0x0d → 0x2d → 0x0d`,
+  matching the official `T0xC3/weex.js` `boostertbh_en` gate (`isTbhEnable`) and settling that
+  `body[1] & 0x20` / SET byte 7 `0x04` is TBH rather than Disinfect (the old `oldProject/weex.js`
+  name `disinfectState` was a misnomer). `tbh_control` gates opt-in TBH control (`switch.*_tbh`);
+  the two energy-analysis bits remain raw diagnostics only.
   **Disproved hypothesis, do not use as a gate:** it was thought that `body[24] & 0x20` is set on
   the units where the `0x10` query works (NØRDIS #120, Galmet #118, Airwell #139) and clear on
   Rotenso, where `0x10` gives `1214`. The EcoSpar #141 diagnostics (v0.35.3) disprove it: that unit
@@ -488,10 +499,14 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
   not validated for writes. Only the ATW dialect plans C3 SETs (other dialects refuse C3-only
   intents) and it never plans the legacy ITS frame; `c3_basic.apply_basic_changes` refuses mode changes, any Zone-1
   power-on/setpoint/curve change unless the unit is already in Heat (a Heat request must never power
-  on Cool), water-target writes on room-mode units (and vice versa), and DHW/Fast-DHW writes when
-  `cap_dhw` is False. Both water-temperature (`body[6]`) and room-temperature (`body[9]`, 0.5 °C)
-  setpoint writes, `Fast DHW` (`switch.*_fast_dhw` when `cap_dhw`), and `select.*_silent_mode`
-  (Off / Level 1 / Level 2) are routed through C3 basic/feature SET when opt-in is enabled.
+  on Cool), water-target writes on room-mode units (and vice versa), DHW/Fast-DHW/TBH writes when
+  `cap_dhw` is False, and TBH writes when `tbh_control` (`body[24] & 0x80`) is not True. Both
+  water-temperature (`body[6]`) and room-temperature (`body[9]`, 0.5 °C) setpoint writes,
+  `Fast DHW` (`switch.*_fast_dhw` when `cap_dhw`), `TBH` (`switch.*_tbh` when `cap_dhw` and
+  `tbh_control`, #190 — readback + `0x04` running bit confirmed on one EU `171H120F` unit; outbound
+  `0x01` SET byte 7 `0x04` matches `oldProject/weex.js`, `midea-local`, and Lua), and
+  `select.*_silent_mode` (Off / Level 1 / Level 2) are routed through C3 basic/feature SET when
+  opt-in is enabled.
 - **One write path (#113):** entities send typed commands (`commands.py`) to
   `coordinator.async_send_command`, which asks the selected dialect's pure
   `ProtocolAdapter.plan_write(command, WriteContext)` for a `WritePlan` (`protocols/write.py`).

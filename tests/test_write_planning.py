@@ -99,6 +99,7 @@ ROTENSO_BODY = _body(ROTENSO_BASELINE)
 ROTENSO_CURVE_OFF_BODY = _with(ROTENSO_BODY, b1=ROTENSO_BODY[1] & ~0x08)
 ROTENSO_ROOM_BODY = _with(ROTENSO_BODY, b2=ROTENSO_BODY[2] & ~0x10)
 ROTENSO_NO_DHW_BODY = _with(ROTENSO_BODY, b2=ROTENSO_BODY[2] & ~0x04)
+ROTENSO_NO_TBH_BODY = _with(ROTENSO_BODY, b24=ROTENSO_BODY[24] & ~0x80)
 ROTENSO_NO_DHW_RANGE_BODY = _with(ROTENSO_BODY, b20=0, b21=0)
 KAISAI_Z2_CURVE_OFF_BODY = _with(KAISAI_DUAL_ZONE, b1=KAISAI_DUAL_ZONE[1] & ~0x10)
 ECO_REPLY = _reply(ROTENSO_ECO_QUERY)
@@ -321,9 +322,21 @@ ROWS: dict[str, Row] = {
     "atw_eco_off_keeps_schedule": Row(
         ATW_SN8, _atw_ctx(), SetEcoModeCommand(False), (Q07, SET_ECO_OFF), {Q07: ECO_REPLY},
     ),
+    "atw_tbh_on": Row(
+        ATW_SN8, _atw_ctx(), SetTbhCommand(True), (Q01, _rotenso_set(flags=0x05)),
+        {Q01: ROTENSO_BASELINE},
+    ),
+    "atw_tbh_off": Row(
+        ATW_SN8, _atw_ctx(), SetTbhCommand(False), (Q01, SET_RESTORE),
+        {Q01: _reply(_with(ROTENSO_BODY, b1=ROTENSO_BODY[1] | 0x20))},
+    ),
     # --- ATW refusals ---------------------------------------------------------
     "atw_without_opt_in_refuses_c3_write": Row(
         ATW_SN8, _atw_ctx(opt_in=False), SetDhwTargetCommand(54),
+        error=(WriteRefused, "not enabled"),
+    ),
+    "atw_without_opt_in_refuses_tbh": Row(
+        ATW_SN8, _atw_ctx(opt_in=False), SetTbhCommand(True),
         error=(WriteRefused, "not enabled"),
     ),
     "atw_without_opt_in_refuses_eco": Row(
@@ -378,6 +391,14 @@ ROWS: dict[str, Row] = {
     "atw_dhw_refused_without_cap_dhw": Row(
         ATW_SN8, _atw_ctx(ROTENSO_NO_DHW_BODY), SetFastDhwCommand(True), (Q01,),
         {Q01: _reply(ROTENSO_NO_DHW_BODY)}, error=(UnsupportedC3Write, "DHW"),
+    ),
+    "atw_tbh_refused_without_cap_dhw": Row(
+        ATW_SN8, _atw_ctx(ROTENSO_NO_DHW_BODY), SetTbhCommand(True), (Q01,),
+        {Q01: _reply(ROTENSO_NO_DHW_BODY)}, error=(UnsupportedC3Write, "DHW"),
+    ),
+    "atw_tbh_refused_without_tbh_control": Row(
+        ATW_SN8, _atw_ctx(ROTENSO_NO_TBH_BODY), SetTbhCommand(True), (Q01,),
+        {Q01: _reply(ROTENSO_NO_TBH_BODY)}, error=(UnsupportedC3Write, "TBH"),
     ),
     # The DHW target is clamped to the reported 20-60 °C range (#192; this
     # moved from the water heater into the dialect)...

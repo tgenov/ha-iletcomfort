@@ -113,6 +113,7 @@ def _entities(coordinator: ILetComfortCoordinator) -> dict[str, object]:
         "error": ILetComfortBinarySensor(coordinator, error),
         "dhw_active": ILetComfortBinarySensor(coordinator, push_op["dhw_active"]),
         "heating_active": ILetComfortBinarySensor(coordinator, push_op["heating_active"]),
+        "tbh_running": ILetComfortBinarySensor(coordinator, push_op["tbh_running"]),
         "last_energy": ILetComfortSensor(coordinator, PUSH_DATA_AGE_SENSOR_DESCRIPTIONS[0]),
     }
 
@@ -134,7 +135,7 @@ async def _tick(hass: HomeAssistant, freezer: FrozenDateTimeFactory, seconds: fl
 
 def _ibh_energy_frame() -> bytes:
     energy = bytearray(_frame("0x04"))
-    energy[1] = 0x15  # IBH + DHW + heating
+    energy[1] = 0x1D  # IBH + TBH + DHW + heating
     return bytes(energy)
 
 
@@ -145,7 +146,7 @@ async def test_a_long_outage_makes_only_push_data_unavailable_after_the_grace(
     await _running(coordinator, connected=True)
     assert _available(coordinator) == {
         "ibh": True, "error": True, "dhw_active": True, "heating_active": True,
-        "last_energy": True,
+        "tbh_running": True, "last_energy": True,
     }
 
     with patch.object(coordinator, "async_set_update_error") as set_error:
@@ -158,7 +159,7 @@ async def test_a_long_outage_makes_only_push_data_unavailable_after_the_grace(
     assert coordinator.last_update_success is True
     assert _available(coordinator) == {
         "ibh": False, "error": True, "dhw_active": False, "heating_active": False,
-        "last_energy": False,
+        "tbh_running": False, "last_energy": False,
     }
 
 
@@ -190,6 +191,7 @@ async def test_after_a_long_outage_the_flags_are_unknown_until_the_next_0x04(
     total = coordinator.data.status.total_kwh
     assert coordinator.data.ibh_running is True
     assert coordinator.data.heating_active is True
+    assert coordinator.data.tbh_running is True
 
     push_link(coordinator, False)
     await _tick(hass, freezer, 90)
@@ -199,12 +201,14 @@ async def test_after_a_long_outage_the_flags_are_unknown_until_the_next_0x04(
     assert coordinator.data.ibh_running is None
     assert coordinator.data.dhw_active is None
     assert coordinator.data.heating_active is None
+    assert coordinator.data.tbh_running is None
     assert coordinator.data.status.total_kwh == total  # counters unchanged
 
     push_energy(coordinator, _ibh_energy_frame())  # the next live frame
     assert coordinator.data.ibh_running is True
     assert coordinator.data.dhw_active is True
     assert coordinator.data.heating_active is True
+    assert coordinator.data.tbh_running is True
 
 
 async def test_a_retained_replay_after_a_long_outage_keeps_the_flags_unknown(
@@ -223,11 +227,13 @@ async def test_a_retained_replay_after_a_long_outage_keeps_the_flags_unknown(
     assert coordinator.data.ibh_running is None
     assert coordinator.data.dhw_active is None
     assert coordinator.data.heating_active is None  # no stale "on" (#129)
+    assert coordinator.data.tbh_running is None
 
     push_energy(coordinator, _ibh_energy_frame())  # live
     assert coordinator.data.ibh_running is True
     assert coordinator.data.dhw_active is True
     assert coordinator.data.heating_active is True
+    assert coordinator.data.tbh_running is True
 
 
 async def test_reconnect_restores_the_push_data(

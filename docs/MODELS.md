@@ -8,7 +8,7 @@ Unknown models default to the **Standard** layout so they can never be corrupted
 
 | `sn8` | Controller / family | Examples | Read | Control |
 |---|---|---|---|---|
-| `171H120F`, `000H120F` | [KJRH-120F (ATW)](#171h120f-kjrh-120f-air-to-water-units) | Rotenso Aquami, Hyundai HPSI-Split, Galmet, Kanion, Kaisai, Airwell, Nordis, Kosner, Inventor, Italtherm | Full (`0x01`/`0x10`/`0x0A`/`0x05`/`0x07` + optional `0x04` push) | Opt-in C3 control (Heat/Cool/Off, Zone 1/2, DHW, Fast DHW, curves, Silent, ECO) |
+| `171H120F`, `000H120F` | [KJRH-120F (ATW)](#171h120f-kjrh-120f-air-to-water-units) | Rotenso Aquami, Hyundai HPSI-Split, Galmet, Kanion, Kaisai, Airwell, Nordis, Kosner, Inventor, Italtherm | Full (`0x01`/`0x10`/`0x0A`/`0x05`/`0x07` + optional `0x04` push) | Opt-in C3 control (Heat/Cool/Off, Zone 1/2, DHW, Fast DHW, TBH, curves, Silent, ECO) |
 | `17100003` | [KJRH-120L](#17100003-kjrh-120l-controller) | Solius Aerobox, Keramys | Status & sensors | Zone 1 power/target/mode/curve, DHW power/target/Fast DHW/TBH, Silent & level |
 | `17100007` | [KJRH-120L2](#17100007-kjrh-120l2-controller) | Kaisai KHC-12RY3-B | Page reads (`0x2010`/`0x2F10`/`0x2F12`) | Zone 1 power & target temperature (other settings app-only) |
 | `17186T3A` | [KJR-86T3](#17186t3a-kjr-86t3-dhw-controller) | Aquapura DHW variant | Table reads (`500`/`900`/`1000`) | Power, DHW setpoint, Boost (Eco/Disparo) & Silent Mode (Level 1) |
@@ -52,6 +52,7 @@ or `room_target` in room mode) matches the official app. Then:
 | **Zone 2** (climate) | Zone-2 Heat/Off and water setpoint (added automatically on dual-zone units) |
 | **Hot Water** (water heater) | DHW on/off and target temperature (when supported by the unit) |
 | **Fast DHW** (switch) | Fast DHW boost on/off (when supported by the unit) |
+| **TBH** (switch) | Tank backup heater (TBH) on/off (when supported and enabled on the unit) |
 | **Weather Curve** / **Zone 2 Weather Curve** (switches) | Zone-1 (and Zone-2 on dual-zone units) weather-compensation curve on/off. While a zone's weather curve is on in water-temperature mode, manual water setpoint writes for that zone are refused (matching the official app and wired controller) |
 | **Silent Mode** (select / switch) | Off, Level 1, or Level 2 (Super Silent) via `select.*_silent_mode`, or on/off via `switch.*_silent_mode`; the unit's own schedules are kept |
 | **ECO Mode** (switch) | On/off (reads live `0x07` ECO state when supported); the unit's own schedules are kept |
@@ -73,10 +74,11 @@ and in **HA is the primary client** mode when **Also receive MQTT push** is on
 | **IBH Running** (binary sensor) | The backup heater is on. Unknown until the first energy frame arrives. In HA primary mode without push it stays unknown, because only the push frame carries it. |
 | **DHW Active** (binary sensor) | The unit heats the hot water tank now (for example during disinfection). This is the operation, not the DHW on/off setting. Unknown until the first energy frame arrives. Exists only when push is on. |
 | **Heating Active** (diagnostic binary sensor) | The unit is in heating operation now. On one unit (#129) it came on a few minutes after Zone-1 power, together with the rise in power use, and went off with Zone-1 power. It is not proven to be the compressor, so it does not change **Compressor Running** or the climate entity. Unknown until the first energy frame arrives. Exists only when push is on. |
+| **TBH Running** (diagnostic binary sensor) | The tank backup heater is running now (#190, confirmed on one unit alongside the TBH state bit and a 2 V mains drop). Diagnostic only; does not change **Compressor Running** or the climate entity. Unknown until the first energy frame arrives. Exists only when push is on. |
 | **Last Energy Update** (diagnostic) | When the last energy frame arrived. Exists only when push is on. |
 
 After an MQTT outage of more than 60 seconds, in both modes, **IBH Running**,
-**DHW Active** and **Heating Active** show unknown until the next live energy
+**DHW Active**, **Heating Active** and **TBH Running** show unknown until the next live energy
 frame. A flag can change while the link is down, and an old "on" would be wrong.
 
 ### Fault codes and freshness
@@ -108,7 +110,7 @@ for full merge and counter-source details.
 | Source | What it gives |
 |---|---|
 | Poll, every minute (`0x01`) | DHW tank temperature, setpoints, fault code (**Error Code**, **Error**), Zone-1 power |
-| Push, when a value changes (`0x04`) | **IBH Running**, **DHW Active**, **Heating Active**, **Last Energy Update**. On units that do not answer the `0x10` query ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)), also **Total Energy**, **Total Thermal Energy** and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
+| Push, when a value changes (`0x04`) | **IBH Running**, **DHW Active**, **Heating Active**, **TBH Running**, **Last Energy Update**. On units that do not answer the `0x10` query ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)), also **Total Energy**, **Total Thermal Energy** and the outdoor temperature. The outdoor temperature also comes from push when the `0x10` frame has no outdoor value. |
 
 * **One source for the energy counters:** For each session, HA latches one
   source for **Total Energy** and **Total Thermal Energy** (`0x10` if supported,
@@ -119,8 +121,8 @@ for full merge and counter-source details.
   frame with a lower counter, HA keeps the current value; a live frame always
   applies so a real meter reset still shows.
 * **Availability:** Polling decides device availability. If MQTT is down for
-  more than 60 seconds, only **IBH Running**, **DHW Active**, **Heating Active**
-  and **Last Energy Update** become unavailable; energy counters and outdoor
+  more than 60 seconds, only **IBH Running**, **DHW Active**, **Heating Active**,
+  **TBH Running** and **Last Energy Update** become unavailable; energy counters and outdoor
   temperature keep their last value.
 * **Login war:** If HA and the official app share one account, the app still
   loses its session at the next HA poll. Give HA its own account (see

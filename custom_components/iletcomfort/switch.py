@@ -133,6 +133,15 @@ C3_FAST_DHW_SWITCH_DESCRIPTION = ILetComfortSwitchDescription(
     support_fn=lambda caps: caps.c3_controls,
     gate_value_on_support=True,
 )
+C3_TBH_SWITCH_DESCRIPTION = ILetComfortSwitchDescription(
+    key="tbh",
+    translation_key="tbh",
+    icon="mdi:heating-coil",
+    is_on_fn=lambda state: state.tbh_enabled,
+    command_fn=lambda on: SetTbhCommand(on=on),
+    support_fn=lambda caps: caps.tbh,
+    gate_value_on_support=True,
+)
 
 C3_SILENT_SWITCH_DESCRIPTION = ILetComfortSwitchDescription(
     key="silent_mode",
@@ -212,6 +221,8 @@ def _build_c3_switches(coordinator: ILetComfortCoordinator) -> list[SwitchEntity
         switches.append(ILetComfortSwitch(coordinator, C3_ZONE2_CURVE_SWITCH_DESCRIPTION))
     if caps.fast_dhw.exists:
         switches.append(ILetComfortSwitch(coordinator, C3_FAST_DHW_SWITCH_DESCRIPTION))
+    if caps.tbh.exists:
+        switches.append(ILetComfortSwitch(coordinator, C3_TBH_SWITCH_DESCRIPTION))
     return switches
 
 

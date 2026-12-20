@@ -66,6 +66,7 @@ from custom_components.iletcomfort.sensor import (
 )
 from custom_components.iletcomfort.switch import (
     BOOST_SWITCH_DESCRIPTION,
+    C3_TBH_SWITCH_DESCRIPTION,
     KJRH120L_DHW_POWER_SWITCH_DESCRIPTION,
     KJRH120L_FAST_DHW_SWITCH_DESCRIPTION,
     KJRH120L_SILENT_SWITCH_DESCRIPTION,
@@ -301,10 +302,11 @@ _PINNED_BINARY_SENSORS: dict[str, Any] = {
 }
 
 
-# Push-only ATW binary sensors (#129), created from ``push_operation``.
+# Push-only ATW binary sensors (#129, #190), created from ``push_operation``.
 _PINNED_PUSH_OPERATION_BINARY_SENSORS: dict[str, Any] = {
     "dhw_active": (BinarySensorDeviceClass.RUNNING, None),
     "heating_active": (BinarySensorDeviceClass.RUNNING, EntityCategory.DIAGNOSTIC),
+    "tbh_running": (BinarySensorDeviceClass.RUNNING, EntityCategory.DIAGNOSTIC),
 }
 
 
@@ -351,6 +353,7 @@ def test_platform_unique_id_stability_contract() -> None:
     assert ILetComfortClimate(coord).unique_id == "APPL123_climate"
     assert ILetComfortDhw(coord).unique_id == "APPL123_dhw"
     assert ILetComfortSwitch(coord, BOOST_SWITCH_DESCRIPTION).unique_id == "APPL123_boost"
+    assert ILetComfortSwitch(coord, C3_TBH_SWITCH_DESCRIPTION).unique_id == "APPL123_tbh"
     assert ILetComfortSelect(coord, MUTE_SELECT_DESCRIPTION).unique_id == "APPL123_mute"
     assert (
         ILetComfortKjrh120lDhwSetpoint(coord).unique_id

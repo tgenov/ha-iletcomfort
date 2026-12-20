@@ -96,6 +96,7 @@ class EntityCapabilities:
     c3_controls: EntitySupport = UNSUPPORTED
     zone2_curve: EntitySupport = UNSUPPORTED
     fast_dhw: EntitySupport = UNSUPPORTED
+    tbh: EntitySupport = UNSUPPORTED
     # KJRH-120L Zone 1 entities: Zone 1 Power, DHW Power, Mode, DHW Setpoint,
     # Zone 1 Target, Zone 1 Active Target sensor (#489), Zone 1 Weather Curve,
     # Fast DHW, TBH, Silent Mode and Silent Level (#69).
@@ -104,8 +105,8 @@ class EntityCapabilities:
     # need the Zone 1 weather curve known to be off (#69). ``available`` is
     # False and ``read_only_reason`` set while the curve is on or unknown.
     kjrh120l_zone1_target: EntitySupport = UNSUPPORTED
-    # Read-only entities fed only by the MQTT 0x04 push (#129): DHW Active and
-    # Last Energy Update.
+    # Read-only entities fed only by the MQTT 0x04 push (#129, #190): DHW
+    # Active, Heating Active, TBH Running and Last Energy Update.
     push_operation: EntitySupport = UNSUPPORTED
     # The always-present IBH Running binary sensor (#315). Only its
     # availability is projected here. STANDARD and AQUAPURA decode IBH from a

@@ -93,6 +93,7 @@ from custom_components.iletcomfort.switch import (
     C3_ECO_SWITCH_DESCRIPTION,
     C3_FAST_DHW_SWITCH_DESCRIPTION,
     C3_SILENT_SWITCH_DESCRIPTION,
+    C3_TBH_SWITCH_DESCRIPTION,
     ILetComfortSwitch,
 )
 from custom_components.iletcomfort.water_heater import ILetComfortDhw
@@ -753,9 +754,59 @@ def test_dhw_capability_guard_and_fast_dhw_write():
     body[2] &= ~0x04
     no_dhw = decode_c3_basic(body)
     assert no_dhw is not None
-    for kwargs in ({"dhw_power": True}, {"dhw_target": 50}, {"fast_dhw": True}):
+    for kwargs in (
+        {"dhw_power": True},
+        {"dhw_target": 50},
+        {"fast_dhw": True},
+        {"tbh": True},
+    ):
         with pytest.raises(UnsupportedC3Write, match="DHW"):
             apply_basic_changes(no_dhw, **kwargs)
+
+
+def test_tbh_capability_guard_and_write():
+    # TBH sets bit 2 (0x04) in SET flags byte (frame[17]), preserving zone1_curve (0x01).
+    on_frame = bytes.fromhex(
+        build_basic_set(apply_basic_changes(_baseline(), tbh=True))
+    )
+    assert on_frame[17] == 0x05  # zone1_curve (0x01) | tbh (0x04)
+
+    # Turning TBH off clears bit 2 while preserving other flags.
+    with_tbh_on = apply_basic_changes(_baseline(), tbh=True)
+    off_frame = bytes.fromhex(
+        build_basic_set(apply_basic_changes(with_tbh_on, tbh=False))
+    )
+    assert off_frame[17] == 0x01
+
+    # Without tbh_control (body[24] & 0x80 clear), TBH writes are refused (#190).
+    no_tbh_body = bytearray(_body(ROTENSO_BASELINE))
+    no_tbh_body[24] &= ~0x80
+    no_tbh = decode_c3_basic(no_tbh_body)
+    assert no_tbh is not None
+    assert no_tbh.tbh_control is False
+    for val in (True, False):
+        with pytest.raises(UnsupportedC3Write, match="TBH"):
+            apply_basic_changes(no_tbh, tbh=val)
+
+    # A 24-byte frame with no body[24] (tbh_control=None) also refuses TBH writes.
+    short_body = _body(ROTENSO_BASELINE)[:24]
+    short_status = decode_c3_basic(short_body)
+    assert short_status is not None
+    assert short_status.tbh_control is None
+    with pytest.raises(UnsupportedC3Write, match="TBH"):
+        apply_basic_changes(short_status, tbh=True)
+
+    # TBH writes preserve Cool and Auto operating modes without altering them.
+    for mode_byte in (2, 1):
+        mode_body = bytearray(_body(ROTENSO_BASELINE))
+        mode_body[4] = mode_byte
+        mode_status = decode_c3_basic(mode_body)
+        assert mode_status is not None
+        frame = bytes.fromhex(
+            build_basic_set(apply_basic_changes(mode_status, tbh=True))
+        )
+        assert frame[12] == mode_byte
+        assert frame[17] == 0x05
 
 
 def test_build_feature_set_explicit_silent_levels_preserve_schedule():
@@ -1320,6 +1371,17 @@ async def test_switches(hass: HomeAssistant):
         SET_RESTORE,
     ]
 
+    tbh = ILetComfortSwitch(coordinator, C3_TBH_SWITCH_DESCRIPTION)
+    assert tbh.unique_id == "APPL1_tbh"
+    assert tbh.is_on is False
+    assert tbh.available is True
+    await tbh.async_turn_on()
+    await tbh.async_turn_off()
+    assert sent_commands(coordinator, fresh)[-2:] == [
+        _rotenso_set(flags=0x05),
+        SET_RESTORE,
+    ]
+
 
 async def test_mute_select_routes_to_c3_feature_when_opt_in(hass: HomeAssistant):
     coordinator = _control_coordinator(hass)
@@ -1377,6 +1439,7 @@ async def test_c3_switches_added_only_with_opt_in(hass: HomeAssistant):
         "APPL1_eco_mode",
         "APPL1_fast_dhw",
         "APPL1_silent_mode",
+        "APPL1_tbh",
         "APPL1_zone1_curve",
     ]
     assert opt_in._listeners == {}
@@ -1394,6 +1457,36 @@ async def test_c3_switches_omit_fast_dhw_when_unit_lacks_cap_dhw(hass: HomeAssis
         "APPL1_silent_mode",
         "APPL1_zone1_curve",
     ]
+
+
+async def test_c3_switches_omit_tbh_when_unit_lacks_tbh_control(hass: HomeAssistant):
+    for raw_body in (
+        bytes([*_body(ROTENSO_BASELINE)[:24], _body(ROTENSO_BASELINE)[24] & ~0x80]),
+        _body(ROTENSO_BASELINE)[:24],
+    ):
+        coordinator = _coordinator(hass, raw_body)
+        coordinator._c3_basic_control = True
+        added: list = []
+        await switch.async_setup_entry(hass, coordinator.entry, added.extend)
+        assert sorted(e.unique_id for e in added) == [
+            "APPL1_eco_mode",
+            "APPL1_fast_dhw",
+            "APPL1_silent_mode",
+            "APPL1_zone1_curve",
+        ]
+
+    # When tbh_control clears on a later status frame, an existing TBH switch
+    # becomes unavailable and returns is_on=None.
+    coordinator = _coordinator(hass, _body(ROTENSO_BASELINE))
+    coordinator._c3_basic_control = True
+    tbh = ILetComfortSwitch(coordinator, C3_TBH_SWITCH_DESCRIPTION)
+    assert tbh.available is True
+    assert tbh.is_on is False
+    no_tbh_body = bytearray(_body(ROTENSO_BASELINE))
+    no_tbh_body[24] &= ~0x80
+    coordinator.data = make_state(decode_atw_status(bytes(no_tbh_body)), ITSSensors(), sn8=ATW_SN8)
+    assert tbh.available is False
+    assert tbh.is_on is None
 
 
 # --- options flow --------------------------------------------------------------
@@ -1609,6 +1702,7 @@ async def test_zone2_curve_switch_added_for_dual_zone_opt_in(hass: HomeAssistant
         "APPL1_eco_mode",
         "APPL1_fast_dhw",
         "APPL1_silent_mode",
+        "APPL1_tbh",
         "APPL1_zone1_curve",
         "APPL1_zone2_curve",
     ]

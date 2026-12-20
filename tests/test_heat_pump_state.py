@@ -264,6 +264,7 @@ def test_zone_and_dhw_routing_per_dialect() -> None:
     assert atw.zone1_power is basic.zone1_power
     assert atw.zone1_curve_enabled is basic.zone1_curve
     assert atw.fast_dhw_enabled is basic.fast_dhw
+    assert atw.tbh_enabled is basic.tbh
     assert atw.zone1_run_mode is None
 
     standard = make_state(ITSStatus(mode=1, t5s_def=None, set_temperature=42), ITSSensors())

@@ -225,6 +225,7 @@ class AtwAdapter(BaseProtocolAdapter):
             climate_current_temperature=self._climate_current_temperature(sensors),
             dhw_active=features.dhw_active,
             heating_active=atw_heating_active(features),
+            tbh_running=features.tbh_running,
             reported_silent_level=features.silent_level,
             silent_level=silent_level,
             silent_enabled=silent_enabled,
@@ -243,6 +244,7 @@ class AtwAdapter(BaseProtocolAdapter):
             zone2_curve_enabled=basic.zone2_curve if basic is not None else None,
             dhw_power=basic.dhw_power if basic is not None else None,
             fast_dhw_enabled=basic.fast_dhw if basic is not None else None,
+            tbh_enabled=basic.tbh if basic is not None else None,
             dhw_target_temp=self._dhw_target_temp(status),
             dhw_target_range=atw_dhw_target_range(basic),
         )
@@ -257,6 +259,11 @@ class AtwAdapter(BaseProtocolAdapter):
         c3_possible = ctx.c3_basic_control
         zone2_curve = control and double_zone
         fast_dhw = controllable is not None and controllable.cap_dhw
+        tbh = (
+            controllable is not None
+            and controllable.cap_dhw
+            and bool(controllable.tbh_control)
+        )
         return EntityCapabilities(
             # Boost has no C3 write (plan_atw_write refuses SetBoostCommand);
             # drop it so ATW units don't expose a permanently failing switch (#138).
@@ -288,6 +295,9 @@ class AtwAdapter(BaseProtocolAdapter):
             ),
             fast_dhw=EntitySupport(
                 exists=fast_dhw, possible=c3_possible, available=control, writable=fast_dhw
+            ),
+            tbh=EntitySupport(
+                exists=tbh, possible=c3_possible, available=tbh, writable=tbh
             ),
             # The 0x04 push is the only source; it arrives only while the
             # session listens for MQTT push frames (#129). In HA-primary mode

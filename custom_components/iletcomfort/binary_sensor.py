@@ -83,6 +83,19 @@ PUSH_OPERATION_BINARY_SENSOR_DESCRIPTIONS: tuple[
         is_on_fn=lambda state: state.heating_active,
         support_fn=lambda caps: caps.push_operation,
     ),
+    # 0x04 bit 0x08: tank backup heater running (#190, confirmed on one
+    # 171H120F unit alongside 0x01 body[1] & 0x20 and a 2 V mains sag).
+    # Diagnostic only; never feeds Compressor Running or the climate entity
+    # (AGENTS.md "Principles", P1/P6).
+    ILetComfortBinarySensorDescription(
+        key="tbh_running",
+        translation_key="tbh_running",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:heating-coil",
+        is_on_fn=lambda state: state.tbh_running,
+        support_fn=lambda caps: caps.push_operation,
+    ),
 )
 
 

@@ -15,6 +15,7 @@ from ...commands import (
     SetPowerCommand,
     SetSilentModeCommand,
     SetTargetTemperatureCommand,
+    SetTbhCommand,
     SetZoneCurveCommand,
     SetZonePowerCommand,
     SetZoneRunModeCommand,
@@ -333,6 +334,8 @@ def plan_atw_write(command: HeatPumpCommand, ctx: WriteContext) -> WritePlan:
         return _c3_basic_plan(dhw_target=max(low, min(command.temperature, high)))
     if isinstance(command, SetFastDhwCommand):
         return _c3_basic_plan(fast_dhw=command.enabled)
+    if isinstance(command, SetTbhCommand):
+        return _c3_basic_plan(tbh=command.on)
     if isinstance(command, SetZonePowerCommand):
         if command.zone == 2:
             return _c3_basic_plan(zone2_power=command.on)

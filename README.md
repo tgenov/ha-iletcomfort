@@ -20,7 +20,7 @@ The integration selects the right protocol dialect automatically from your unit'
 
 | `sn8` | Controller / family | Read | Control | Details |
 |---|---|---|---|---|
-| `171H120F`, `000H120F` | KJRH-120F (ATW — Rotenso, Hyundai, Galmet, Kanion, Kaisai, Airwell, Nordis, Kosner, Inventor, Italtherm) | Full telemetry + optional MQTT push | Opt-in C3 control (Zone 1/2, DHW, Fast DHW, curves, Silent, ECO) | [KJRH-120F guide](docs/MODELS.md#171h120f-kjrh-120f-air-to-water-units) |
+| `171H120F`, `000H120F` | KJRH-120F (ATW — Rotenso, Hyundai, Galmet, Kanion, Kaisai, Airwell, Nordis, Kosner, Inventor, Italtherm) | Full telemetry + optional MQTT push | Opt-in C3 control (Zone 1/2, DHW, Fast DHW, TBH, curves, Silent, ECO) | [KJRH-120F guide](docs/MODELS.md#171h120f-kjrh-120f-air-to-water-units) |
 | `17100003` | KJRH-120L (Solius, Keramys) | Status & sensors | Zone 1, DHW, Mode, Weather Curve, Fast DHW, TBH, Silent | [KJRH-120L guide](docs/MODELS.md#17100003-kjrh-120l-controller) |
 | `17100007` | KJRH-120L2 (Kaisai KHC-12RY3-B) | Page telemetry (`0x2010`/`0x2F10`/`0x2F12`) | Zone 1 power & target temperature | [KJRH-120L2 guide](docs/MODELS.md#17100007-kjrh-120l2-controller) |
 | `17186T3A` | KJR-86T3 (Aquapura DHW variant) | Table telemetry (`500`/`900`/`1000`) | DHW setpoint & Silent Mode | [KJR-86T3 guide](docs/MODELS.md#17186t3a-kjr-86t3-dhw-controller) |
