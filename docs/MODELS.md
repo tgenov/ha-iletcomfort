@@ -62,6 +62,15 @@ field; commands are sent one at a time. The legacy Boost switch is not created
 on `171H120F` units (use **Fast DHW** instead). Control requires the **HA is
 the primary client** operation mode.
 
+> **Note (weather-curve bit quirk on some wired controllers, #190 / #555):**
+> The `0x01` basic write frame has only a single Zone-1 curve bit rather than
+> separate heating-curve (`H-MODE`) and cooling-curve (`C-MODE`) bits. On at
+> least one Heiwa Premium Hyōkō controller, whenever a Zone-1 heating curve is
+> ON, sending any `0x01` write (such as toggling **TBH** — observed with both
+> the official iLetComfort mobile app and Home Assistant) also switches the
+> Zone-1 cooling curve line (`ZONE1 C-MODE`) ON in the controller's weather-curve
+> menu. This is a controller firmware behavior shared with the official app.
+
 ### Push-only entities (`0x04`)
 
 `171H120F` units send an energy frame (`0x04`) over MQTT when the operation
@@ -74,7 +83,7 @@ and in **HA is the primary client** mode when **Also receive MQTT push** is on
 | **IBH Running** (binary sensor) | The backup heater is on. Unknown until the first energy frame arrives. In HA primary mode without push it stays unknown, because only the push frame carries it. |
 | **DHW Active** (binary sensor) | The unit heats the hot water tank now (for example during disinfection). This is the operation, not the DHW on/off setting. Unknown until the first energy frame arrives. Exists only when push is on. |
 | **Heating Active** (diagnostic binary sensor) | The unit is in heating operation now. On one unit (#129) it came on a few minutes after Zone-1 power, together with the rise in power use, and went off with Zone-1 power. It is not proven to be the compressor, so it does not change **Compressor Running** or the climate entity. Unknown until the first energy frame arrives. Exists only when push is on. |
-| **TBH Running** (diagnostic binary sensor) | The tank backup heater is running now (#190, confirmed on one unit alongside the TBH state bit and a 2 V mains drop). Diagnostic only; does not change **Compressor Running** or the climate entity. Unknown until the first energy frame arrives. Exists only when push is on. |
+| **TBH Running** (diagnostic binary sensor) | The tank backup heater is running now (#190, observed on one unit for one ~3-minute cycle alongside the TBH state bit and a 2 V mains drop; the controller's home-screen tank-heater icon did not appear during that window and no independent power meter was logged). Diagnostic only; does not change **Compressor Running** or the climate entity. Unknown until the first energy frame arrives. Exists only when push is on. |
 | **Last Energy Update** (diagnostic) | When the last energy frame arrived. Exists only when push is on. |
 
 After an MQTT outage of more than 60 seconds, in both modes, **IBH Running**,
