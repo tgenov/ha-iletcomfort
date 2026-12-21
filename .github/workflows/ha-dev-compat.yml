@@ -32,9 +32,20 @@ jobs:
         run: |
           uv venv --no-config
           uv pip install --no-config --prerelease=allow "pytest-homeassistant-custom-component"
+          # Re-constrain unpinned transitive dependencies (e.g. habluetooth>=4.0
+          # via home-assistant-bluetooth) to Home Assistant's own shipped
+          # package_constraints.txt so upstream transitive breaks do not fail
+          # pytest-homeassistant-custom-component fixtures (#571).
+          phacc_version=$(.venv/bin/python -c "import importlib.metadata as m; print(m.version('pytest-homeassistant-custom-component'))")
+          constraints=$(.venv/bin/python -c "import pathlib, homeassistant; print(pathlib.Path(homeassistant.__file__).parent / 'package_constraints.txt')")
+          if [ -f "$constraints" ]; then
+            uv pip install --no-config --prerelease=allow --constraints "$constraints" "pytest-homeassistant-custom-component==${phacc_version}"
+          else
+            echo "::warning::Home Assistant package_constraints.txt not found at $constraints"
+          fi
 
       - name: Print installed Home Assistant version
-        run: .venv/bin/python -c "import homeassistant.const as c; print('Home Assistant:', c.__version__)"
+        run: .venv/bin/python -c "import importlib.metadata as m, homeassistant.const as c; print('Home Assistant:', c.__version__, '| pytest-homeassistant-custom-component:', m.version('pytest-homeassistant-custom-component'))"
 
       - name: Run pytest against latest HA beta/dev
         run: .venv/bin/pytest tests/ -q -n auto
