@@ -342,7 +342,8 @@ Status `raw_body` (0-indexed; STANDARD misreads this 25-byte frame):
 - ATW sets `comp_running=None` (no confirmed running signal in any 0x01 layout; only 0x10 sets it).
   On #129 (`171H120F`, v0.47.0 `iletcomfort.capture_probe` `mode: pages`, 2026-12-02), all four
   KJRH-120L2 page queries (`0x2010`, `0x2F10`, `0x2F12`, `0x2F17`) were also rejected with
-  `code=1214`, like `0x10`.
+  `code=1214`, like `0x10`. The same four pages were rejected with `code=1214` on a Thermomec UHP
+  12 kW monobloc (`171H120F`, #570, `mode: pages`, 2026-12-21).
 - `decode_atw_status(body)` implements this. Uncertain HVAC mode/action is left conservative — validate
   on hardware before adding.
 - **Sensor-template variant (#38, Galmet Prima 8GT):** a 75-byte `0x02` response containing only the
@@ -1120,8 +1121,13 @@ Extracted from the four production bundles downloaded via `eu.ibuildinghvac.com/
     (`171H120F`, #150, 2026-12-17) and Kaisai KHC-09RX1 (`000H120F`, #556, 2026-12-19 UTC) — both
     confirmed that **`0x0A` also returns `code=1214`** alongside `0x10` (while `0x01` 25B, `0x02`
     38B schedule, `0x05` 10B Silent, and `0x07` 6B ECO answered normally — matching Rotenso #143
-    above). Keeping `0x0A` gated behind `0x10` therefore has not missed extra telemetry on the V1
-    units observed so far.
+    above). A third V1 unit, Thermomec UHP 12 kW monobloc (`171H120F`, #570, 2026-12-21), gave the
+    same `mode: subtypes` result. Its owner confirmed that the official app shows only the DHW tank
+    temperature (no water, room or outdoor temperatures). Over 7 days of heating/DHW cycles and
+    top-of-hour boundaries the unit sent no `0x04` MQTT push (owner report: Last Energy Update and
+    Outdoor Temperature stayed unknown without an HA restart), like Kaisai #556 (~12.5 h window).
+    Keeping `0x0A` gated
+    behind `0x10` therefore has not missed extra telemetry on the V1 units observed so far.
 - **`171H120F` Disinfect & TBH candidates (#190):**
   - `oldProject/weex.js` (`basicControlParamSet`) encodes `0x01` SET byte 7 as
     `(fastDHWState << 3) | (disinfectState << 2) | (zone2Curvestate << 1) | zone1Curvestate`
