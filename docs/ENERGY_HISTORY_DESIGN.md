@@ -248,9 +248,18 @@ recorder. The session rules are in AGENTS.md §3.
   - v3 is the authority also when its response is not complete. The day total
     is then too low until v3 sends the other hours. The alternative mixes two
     sources in one day and can count energy two times.
-  - Limits: without category data nothing is replaced. A real v3 hour without
-    any valid category value, or a day where v3 stored only its first hour,
-    looks the same as a fallback row. COP rows have no 0 value and stay.
+  - If v3 sends only zeros, fallback hours that v3 does not supply stay. Some
+    units get zeros from v3, so zeros do not show that v3 supplies the day.
+  - The thermal-analysis rows are not added to a day that already has a daily
+    total. The sync finds this total by a category row at the same hour. If the
+    daily response had only `all`, the rows are added and the day is too high.
+  - Limits: without category data, thermal-analysis rows are not replaced. A
+    real v3 hour without any valid category value looks the same as a fallback
+    hour. A statistic with only its first hour stored on a past day looks the
+    same as a daily total: that hour can be lost, and the thermal-analysis
+    fallback does not fill that day. COP rows have no 0 value and stay.
+  - An import of only day D can write the 23:00Z thermal-analysis hour into day
+    D+1 (UTC+1). The next import of D+1 corrects it.
 - **Progress.** The last completed day is in `entry.data`
   (`energy_backfill_day`). Reasons: the repository already keeps a latched
   observation there (`CONF_KJRH120L_ZONE1_CAPABLE`), Home Assistant saves
