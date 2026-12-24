@@ -218,15 +218,15 @@ def _v3_total_starts(
 
 def _stale_daily_starts(
     supplied: Mapping[datetime, Decimal],
-    stored: set[datetime],
+    stored_energy: set[datetime],
     windows: Iterable[tuple[datetime, datetime]],
 ) -> set[datetime]:
     """Return the daily fallback rows that v3 hourly data now replaces (#577).
 
     The daily fallback writes one row at the start of a past day. If that is
-    the only stored row of the day, and v3 supplies energy in other hours but
+    the only stored row of the day with energy, and v3 supplies energy in other hours but
     does not supply that hour, the row is taken as the total of the day. A day where v3 really
-    stored only its first hour looks the same; that hour is then lost.
+    stored energy only in its first hour looks the same; that hour is then lost.
     """
     stale: set[datetime] = set()
     for begin, end in windows:
@@ -234,7 +234,7 @@ def _stale_daily_starts(
         if (
             begin not in supplied
             and any(kwh and _in_windows(start, bounds) for start, kwh in supplied.items())
-            and {start for start in stored if _in_windows(start, bounds)} == {begin}
+            and {start for start in stored_energy if _in_windows(start, bounds)} == {begin}
         ):
             stale.add(begin)
     return stale
@@ -1039,8 +1039,8 @@ class EnergyHistorySync:
     ) -> list[tuple[datetime, datetime]]:
         """Return the past days that already have a v3 daily total (#577).
 
-        A daily total is the only row of the day in a category, and the only
-        row of ``all`` with energy. Hourly fallback rows must not be added.
+        A daily total is the only row of the day with energy, in ``all`` and
+        in a category. Hourly fallback rows must not be added.
         """
 
         async def stored_rows(category: Category) -> dict[datetime, Decimal]:
@@ -1065,7 +1065,7 @@ class EnergyHistorySync:
             bounds
             for bounds in candidates
             if any(
-                {start for start in rows if _in_windows(start, (bounds,))} == {bounds[0]}
+                {s for s, kwh in rows.items() if kwh and _in_windows(s, (bounds,))} == {bounds[0]}
                 for rows in categories
             )
         ]
@@ -1107,12 +1107,17 @@ class EnergyHistorySync:
         if not candidates:
             return frozenset()
         v3_starts: set[datetime] = set()
+        energy: set[datetime] = set()
         for other, category in IMPORTED_STATISTICS:
             if other is metric and category is not Category.ALL:
-                v3_starts |= await stored_starts(category)
+                sid = statistic_id(self._host.appliance_code, metric, category)
+                got = await self._store.async_read(sid, range_start, range_end)
+                v3_starts |= {row.start for row in got.inside}
+                energy |= {row.start for row in got.inside if row.state}
         # Daily rows are not evidence of a v3 hour. Look at all categories
-        # together: with hourly data, one category can have only one row.
-        v3_starts -= _stale_daily_starts(supplied, v3_starts, past_windows)
+        # together: with hourly data, one category can have only one row
+        # with energy.
+        v3_starts -= _stale_daily_starts(supplied, energy, past_windows)
         stale = candidates - v3_starts
         for bounds in daily_windows:
             if any(_in_windows(start, (bounds,)) for start in candidates & v3_starts):
@@ -1178,7 +1183,7 @@ class EnergyHistorySync:
             effective_points = filtered
         stale = stale_starts | _stale_daily_starts(
             {point.start_utc: point.kwh for point in points},
-            {row.start for row in stored.inside},
+            {row.start for row in stored.inside if row.state},
             hourly_past_windows,
         )
         if stale:

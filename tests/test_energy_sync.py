@@ -1867,3 +1867,55 @@ async def test_changed_daily_total_updates_after_a_thermal_recovery(
         await h.sync.async_run()
         assert _day_total(h, SID_ALL, _D19) == Decimal(total)
         _assert_sums_continuous(h, SID_ALL)
+
+
+@pytest.mark.parametrize("zero_hours", [range(1, 24), [8]])
+async def test_zero_hours_do_not_hide_the_daily_total_from_later_v3_data(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, zero_hours: Iterable[int]
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+    h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "0", hours=zero_hours)
+    await h.sync.async_run()
+
+    h.client.days[_D19] = _V3_WITHOUT_MIDNIGHT
+    for _ in range(2):
+        await h.sync.async_run()
+        for sid in (SID_ALL, _SID_HEAT, _SID_THERMAL_ALL):
+            assert _day_total(h, sid, _D19) == Decimal("23")
+            _assert_sums_continuous(h, sid)
+
+
+async def test_zero_hour_does_not_let_thermal_rows_add_to_the_daily_total(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+    h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "0", hours=[12])
+    await h.sync.async_run()
+
+    h.client.days[_D19] = None
+    h.client.daily = None
+    h.client.thermal = {_D19: _thermal_day_payload(_D19, range(23), heat_elec=1.0, dhw_elec=0.0)}
+    await h.sync.async_run()
+
+    assert _day_total(h, SID_ALL, _D19) == Decimal("23")
+    _assert_sums_continuous(h, SID_ALL)
+
+
+async def test_total_recovers_after_the_categories(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+    electricity = [e for e in _V3_WITHOUT_MIDNIGHT["electricityInfoDTOS"] if e["type"] != "all"]
+    h.client.days[_D19] = {**_V3_WITHOUT_MIDNIGHT, "electricityInfoDTOS": electricity}
+    await h.sync.async_run()
+    h.client.days[_D19] = _V3_WITHOUT_MIDNIGHT
+    await h.sync.async_run()
+
+    for sid in (SID_ALL, _SID_HEAT):
+        assert _day_total(h, sid, _D19) == Decimal("23")
