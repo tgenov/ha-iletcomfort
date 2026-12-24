@@ -17,7 +17,8 @@ Flow of one sync run:
    ``merge_results`` and write them as one range.
 
 Every write is a re-import of a range with ``plan_reimport``: a stored hour
-without a new point keeps its state (unknown is not zero), and the rows after
+without a new point keeps its state (unknown is not zero). The exception is a
+fallback row of a day that v3 now supplies: it becomes 0 kWh (#577). The rows after
 the range are moved with ``Recorder.async_adjust_statistics`` (one UPDATE in
 the recorder, not a rewrite of every later row). So a second run, a crash
 between a write and the progress save, and a manual re-import never make
@@ -220,7 +221,8 @@ def _stale_daily_starts(
 
     The daily fallback writes one row at the start of a past day. If that is
     the only stored row of the day, and v3 supplies other hours but not that
-    hour, the row is the total of the day and not one hour.
+    hour, the row is taken as the total of the day. A day where v3 really
+    stored only its first hour looks the same; that hour is then lost.
     """
     stale: set[datetime] = set()
     for begin, end in windows:
@@ -946,6 +948,18 @@ class EnergyHistorySync:
                 ):
                     daily_windows.setdefault(metric, []).append(bounds)
 
+        stored_daily_windows: dict[Metric, list[tuple[datetime, datetime]]] = {}
+        if thermal_points:
+            all_past_windows = [
+                window.point_range(rule)
+                for day, window in zip(days, windows, strict=True)
+                if day < today
+            ]
+            for metric in _SUM_METRICS:
+                stored_daily_windows[metric] = await self._async_stored_daily_windows(
+                    metric, all_past_windows, range_start, range_end
+                )
+
         thermal_starts_by_key: dict[tuple[Metric, Category], set[datetime]] = {}
         for point in thermal_points:
             key = (point.metric, point.category)
@@ -956,12 +970,21 @@ class EnergyHistorySync:
             # supplies. Do not mix the two sources in one day (#577).
             if _in_windows(point.start_utc, hourly_windows.get(point.metric, ())):
                 continue
+            # The stored daily total already contains this hour.
+            if _in_windows(point.start_utc, stored_daily_windows.get(point.metric, ())):
+                continue
             bucket[point.start_utc] = point
             thermal_starts_by_key.setdefault(key, set()).add(point.start_utc)
             if point.start_utc < range_start:
                 range_start = point.start_utc
             if point.start_utc >= range_end:
                 range_end = point.start_utc + _HOUR
+
+        past_windows = [
+            window.point_range(rule)
+            for day, window in zip(days, windows, strict=True)
+            if day < today and day in hourly_ok_days
+        ]
 
         # Read the categories before this run writes them: a stored total
         # without a category row at the same hour is a fallback row.
@@ -971,17 +994,12 @@ class EnergyHistorySync:
                 frozenset(grouped.get((metric, Category.ALL), ())),
                 hourly_windows.get(metric, ()),
                 daily_windows.get(metric, ()),
+                past_windows,
                 range_start,
                 range_end,
             )
             for metric in _SUM_METRICS
         }
-        past_windows = [
-            window.point_range(rule)
-            for day, window in zip(days, windows, strict=True)
-            if day < today and day in hourly_ok_days
-        ]
-
         used_fallback_starts: set[datetime] = set()
         used_thermal_days: set[date] = set()
         for key in IMPORTED_STATISTICS:
@@ -1008,12 +1026,53 @@ class EnergyHistorySync:
         self.status.thermal_fallback_days += len(used_thermal_days)
         self.status.days += len(days)
 
+    async def _async_stored_daily_windows(
+        self,
+        metric: Metric,
+        windows: Sequence[tuple[datetime, datetime]],
+        range_start: datetime,
+        range_end: datetime,
+    ) -> list[tuple[datetime, datetime]]:
+        """Return the past days that already have a v3 daily total (#577).
+
+        A daily total is the only row of the day in a category, and the only
+        row of ``all`` with energy. Hourly fallback rows must not be added.
+        """
+
+        async def stored_rows(category: Category) -> dict[datetime, Decimal]:
+            sid = statistic_id(self._host.appliance_code, metric, category)
+            stored = await self._store.async_read(sid, range_start, range_end)
+            return {row.start: row.state for row in stored.inside}
+
+        with_energy = {start for start, kwh in (await stored_rows(Category.ALL)).items() if kwh}
+        candidates = [
+            bounds
+            for bounds in windows
+            if {start for start in with_energy if _in_windows(start, (bounds,))} == {bounds[0]}
+        ]
+        if not candidates:
+            return []
+        categories = [
+            await stored_rows(category)
+            for other, category in IMPORTED_STATISTICS
+            if other is metric and category is not Category.ALL
+        ]
+        return [
+            bounds
+            for bounds in candidates
+            if any(
+                {start for start in rows if _in_windows(start, (bounds,))} == {bounds[0]}
+                for rows in categories
+            )
+        ]
+
     async def _async_stale_total_starts(
         self,
         metric: Metric,
         supplied: frozenset[datetime],
         hourly_windows: Sequence[tuple[datetime, datetime]],
         daily_windows: Sequence[tuple[datetime, datetime]],
+        past_windows: Sequence[tuple[datetime, datetime]],
         range_start: datetime,
         range_end: datetime,
     ) -> frozenset[datetime]:
@@ -1023,6 +1082,10 @@ class EnergyHistorySync:
         also supply the categories. So a stored ``all`` hour without a
         category row at the same hour comes from the fallback. A real v3 hour
         that a later response omits has category rows, and stays.
+
+        This is an inference, because the recorder does not store the source
+        of a row. A real v3 hour that v3 sent without any valid category value
+        looks the same as a fallback hour.
         """
         if not hourly_windows and not daily_windows:
             return frozenset()
@@ -1042,7 +1105,9 @@ class EnergyHistorySync:
         v3_starts: set[datetime] = set()
         for other, category in IMPORTED_STATISTICS:
             if other is metric and category is not Category.ALL:
-                v3_starts |= await stored_starts(category)
+                rows = await stored_starts(category)
+                # The daily row of a category is not evidence of a v3 hour.
+                v3_starts |= rows - _stale_daily_starts(set(supplied), rows, past_windows)
         stale = candidates - v3_starts
         for bounds in daily_windows:
             if any(_in_windows(start, (bounds,)) for start in candidates & v3_starts):

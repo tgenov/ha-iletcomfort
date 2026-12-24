@@ -101,9 +101,12 @@ duplicate hours, and the sum does not go down.
 The import then uses the daily total, and writes it at the first hour of the
 day. If the daily total is also empty, the import uses hourly totals from an
 older cloud service. That service supplies only the `all` statistics. When the
-cloud supplies the day again, the import replaces the fallback data. A fallback
-hour that the new data does not contain is set to 0 kWh, because Home Assistant
-cannot delete one hour. If the cloud recovers more than 2 days later, use the
+cloud supplies the totals and the categories of the day again, the import
+replaces the fallback data. A fallback hour that the new data does not contain
+is set to 0 kWh, because Home Assistant cannot delete one hour. If the new data
+is not complete, the total of the day is too low until the cloud sends the
+missing hours. For today, fallback hours after the newest cloud hour stay until
+the cloud sends them. If the cloud recovers more than 2 days later, use the
 `iletcomfort.import_energy_history` action for these days.
 
 **Days and hours.** The cloud labels the hours in the vendor's time zone. The

@@ -236,6 +236,21 @@ recorder. The session rules are in AGENTS.md §3.
   rows (so a day synced hourly while it was "today" is never overwritten or
   double-counted when its hourly endpoint later turns `null`). `today` itself
   never uses the daily fallback. Diagnostics report `counts.daily_fallback_days`.
+- **Recovery after a fallback (#577).** When v3 supplies a day again, the
+  fallback rows of that day must not add to its total. The recorder does not
+  store the source of a row, so the sync infers it. A stored `all` hour without
+  a category row at the same hour comes from `/thermal/analysis/result`, which
+  supplies only `all`. A single stored row at the start of a past day is a daily
+  total. The sync writes 0 kWh to such an hour if v3 does not supply it.
+  - Why 0 kWh: the recorder has no call to delete one row, and the import
+    reader refuses a row without a `state`. Here 0 means "no part of the day
+    total", not a measured value.
+  - v3 is the authority also when its response is not complete. The day total
+    is then too low until v3 sends the other hours. The alternative mixes two
+    sources in one day and can count energy two times.
+  - Limits: without category data nothing is replaced. A real v3 hour without
+    any valid category value, or a day where v3 stored only its first hour,
+    looks the same as a fallback row. COP rows have no 0 value and stay.
 - **Progress.** The last completed day is in `entry.data`
   (`energy_backfill_day`). Reasons: the repository already keeps a latched
   observation there (`CONF_KJRH120L_ZONE1_CAPABLE`), Home Assistant saves
