@@ -97,6 +97,15 @@ integration replaces the stored hour. For a change in an older day, use the
 An import of the same hours again replaces the stored hours. It does not make
 duplicate hours, and the sum does not go down.
 
+**Fallback data.** Sometimes the hourly data of the cloud is empty for a day.
+The import then uses the daily total, and writes it at the first hour of the
+day. If the daily total is also empty, the import uses hourly totals from an
+older cloud service. That service supplies only the `all` statistics. When the
+cloud supplies the day again, the import replaces the fallback data. A fallback
+hour that the new data does not contain is set to 0 kWh, because Home Assistant
+cannot delete one hour. If the cloud recovers more than 2 days later, use the
+`iletcomfort.import_energy_history` action for these days.
+
 **Days and hours.** The cloud labels the hours in the vendor's time zone. The
 days of the import and of the action are days in this time zone. Refer to
 [Energy history: the hours look shifted](TROUBLESHOOTING.md#energy-history-the-hours-look-shifted).
