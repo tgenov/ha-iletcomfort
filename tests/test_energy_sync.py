@@ -37,7 +37,7 @@ from custom_components.iletcomfort.energy_cloud import (
     EnergyTransportError,
 )
 from custom_components.iletcomfort.energy_history import Category, Metric, TimeRule
-from custom_components.iletcomfort.energy_statistics import statistic_id
+from custom_components.iletcomfort.energy_statistics import RowPlan, statistic_id
 from custom_components.iletcomfort.energy_sync import (
     IMPORTED_STATISTICS,
     LOOKBACK_DAYS,
@@ -1521,3 +1521,401 @@ async def test_cop_thermal_fallback_never_fabricates_cop_rows(hass: HomeAssistan
     await h.sync.async_run(initial=True)
 
     assert h.store.mean_series(cop_sid) == []
+
+
+# --- Fallback rows after the v3 data recovers (#577) --------------------------------
+
+_D18 = date(2026, 6, 18)
+_D19 = date(2026, 6, 19)
+_SID_HEAT = statistic_id(APPLIANCE_CODE, Metric.ELECTRICITY, Category.HEAT)
+_SID_THERMAL_ALL = statistic_id(APPLIANCE_CODE, Metric.THERMAL_ALL_PRODUCE, Category.ALL)
+
+
+def _day_rows(h: Harness, sid: str, day: date) -> dict[datetime, Decimal]:
+    tz = energy_sync.CANDIDATE_RULE_FIXED_UTC1.tz
+    return {
+        start: state
+        for start, state, _ in h.store.series(sid)
+        if start.astimezone(tz).date() == day
+    }
+
+
+def _day_total(h: Harness, sid: str, day: date) -> Decimal:
+    return sum(_day_rows(h, sid, day).values(), Decimal(0))
+
+
+def _assert_sums_continuous(h: Harness, sid: str) -> None:
+    running = Decimal(0)
+    for _, state, total in h.store.series(sid):
+        running += state
+        assert total == running
+
+
+async def _outage_with_thermal_rows(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, hours: Iterable[int] = range(23)
+) -> Harness:
+    """19 June has only thermal-analysis rows (1 kWh/h); 18 and 20 June have v3 data."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={_D19: None},
+        daily=None,
+        thermal={
+            _D19: _thermal_day_payload(
+                _D19, hours, heat_elec=1.0, dhw_elec=0.0, heat_thermal=1.0, dhw_thermal=0.0
+            )
+        },
+    )
+    await h.sync.async_run(initial=True)
+    assert _day_rows(h, SID_ALL, _D19)
+    assert not _day_rows(h, _SID_HEAT, _D19)
+    return h
+
+
+@pytest.mark.parametrize("omitted", ["missing", "negative"])
+async def test_recovered_v3_hourly_removes_fallback_rows_from_the_total(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, omitted: str
+) -> None:
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    if omitted == "missing":
+        h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "2", hours=range(12, 24))
+    else:
+        h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "2" if x >= 12 else "-1")
+
+    await h.sync.async_run()
+
+    for sid in (SID_ALL, _SID_THERMAL_ALL, _SID_HEAT):
+        assert _day_total(h, sid, _D19) == Decimal("24")
+        _assert_sums_continuous(h, sid)
+
+    h.store.writes.clear()
+    await h.sync.async_run()
+    assert h.store.writes == []
+
+
+async def test_recovered_v3_daily_replaces_fallback_rows_in_the_total(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    h.client.daily = {_D19: "24"}
+
+    await h.sync.async_run()
+
+    for sid in (SID_ALL, _SID_THERMAL_ALL, _SID_HEAT):
+        assert _day_total(h, sid, _D19) == Decimal("24")
+        _assert_sums_continuous(h, sid)
+
+    h.store.writes.clear()
+    await h.sync.async_run()
+    assert h.store.writes == []
+
+
+async def test_reimport_repairs_total_when_siblings_already_have_the_daily_row(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A day stored by 0.71.0: thermal rows in ``all`` and daily rows in the categories."""
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    midnight = datetime(2026, 6, 18, 23, tzinfo=UTC)
+    for metric, category in IMPORTED_STATISTICS:
+        if category is not Category.ALL and metric is not Metric.COP:
+            table = h.store.rows[statistic_id(APPLIANCE_CODE, metric, category)]
+            before = max(s for s in table if s < midnight)
+            table[midnight] = (Decimal(24), table[before][1] + 24)
+            for start in [s for s in table if s > midnight]:
+                table[start] = (table[start][0], table[start][1] + 24)
+    h.client.daily = {_D19: "24"}
+
+    await h.sync.async_import_range(_D19, _D19)
+
+    assert _day_total(h, SID_ALL, _D19) == Decimal("24")
+    _assert_sums_continuous(h, SID_ALL)
+
+
+async def test_recovered_v3_hourly_removes_the_daily_total_at_midnight(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+    assert _day_total(h, SID_ALL, _D19) == Decimal("23")
+
+    h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "1", hours=range(1, 24))
+    await h.sync.async_run()
+
+    for sid in (SID_ALL, _SID_HEAT):
+        assert _day_total(h, sid, _D19) == Decimal("23")
+        _assert_sums_continuous(h, sid)
+
+
+@pytest.mark.parametrize("day", [_D19, TODAY])
+async def test_partial_v3_response_keeps_stored_v3_rows(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, day: date
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18")
+    await h.sync.async_run(initial=True)
+    before = h.store.series(SID_ALL)
+
+    h.client.days[day] = hourly_data(day, hours=range(6, 9))
+    await h.sync.async_run()
+
+    assert h.store.series(SID_ALL) == before
+
+
+async def test_daily_total_does_not_replace_a_day_with_some_v3_hourly_rows(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "2", hours=range(12, 24))
+    await h.sync.async_run()
+    before = h.store.series(SID_ALL)
+
+    h.client.days[_D19] = None
+    h.client.daily = {_D19: "99"}
+    await h.sync.async_run()
+
+    assert h.store.series(SID_ALL) == before
+
+
+async def test_v3_without_categories_keeps_the_fallback_rows(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without category data, a fallback row cannot be told from a v3 row: keep it."""
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    data = hourly_data(_D19, value=lambda d, x: "2", hours=range(12, 24))
+    data["electricityInfoDTOS"] = data["electricityInfoDTOS"][:1]
+    h.client.days[_D19] = data
+
+    await h.sync.async_run()
+
+    rows = _day_rows(h, SID_ALL, _D19)
+    assert rows[datetime(2026, 6, 19, 0, tzinfo=UTC)] == Decimal("1")
+
+
+async def test_recovered_today_keeps_fallback_hours_after_the_last_v3_hour(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The newest v3 hours arrive late, so they are not yet known to be absent."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={TODAY: None},
+        thermal={TODAY: _thermal_day_payload(TODAY, range(10), heat_elec=1.0, dhw_elec=0.0)},
+    )
+    await h.sync.async_run(initial=True)
+    h.client.days[TODAY] = hourly_data(TODAY, value=lambda d, x: "2", hours=range(4, 8))
+
+    await h.sync.async_run()
+
+    rows = _day_rows(h, SID_ALL, TODAY)
+    assert rows[datetime(2026, 6, 20, 1, tzinfo=UTC)] == 0  # before the v3 hours
+    assert rows[datetime(2026, 6, 20, 5, tzinfo=UTC)] == 2  # v3
+    assert rows[datetime(2026, 6, 20, 8, tzinfo=UTC)] == 1  # after the last v3 hour
+
+
+async def test_thermal_hour_23_is_not_added_to_a_v3_day_without_midnight(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """23:00Z of day D is 00:00 of D+1 (UTC+1), and v3 supplies D+1."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(
+        hass,
+        start_date="2026-06-18",
+        days={_D18: None, _D19: hourly_data(_D19, value=lambda d, x: "1", hours=range(1, 24))},
+        thermal={_D18: _thermal_day_payload(_D18, range(24))},
+    )
+
+    await h.sync.async_run(initial=True)
+
+    assert _day_total(h, SID_ALL, _D19) == Decimal("23")
+    assert _day_total(h, SID_ALL, _D18) == Decimal("28.75")
+    _assert_sums_continuous(h, SID_ALL)
+
+
+_V3_WITHOUT_MIDNIGHT = hourly_data(_D19, value=lambda d, x: "1", hours=range(1, 24))
+
+
+@pytest.mark.parametrize("previous_day_hour_23", [False, True])
+async def test_thermal_then_daily_then_hourly_does_not_count_the_day_two_times(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, previous_day_hour_23: bool
+) -> None:
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    midnight = datetime(2026, 6, 18, 23, tzinfo=UTC)
+    if previous_day_hour_23:
+        # Stored by 0.71.0: 23:00Z of the day before is in ``all``, and the
+        # categories have only the daily row.
+        await h.store.async_write(
+            {"statistic_id": SID_ALL},
+            [RowPlan(midnight, Decimal(1), h.store.rows[SID_ALL][midnight - HOUR][1] + 1)],
+            midnight + HOUR,
+            Decimal(1),
+        )
+        heat = h.store.rows[_SID_HEAT]
+        await h.store.async_write(
+            {"statistic_id": _SID_HEAT},
+            [RowPlan(midnight, Decimal(23), heat[midnight - HOUR][1] + 23)],
+            midnight + HOUR,
+            Decimal(23),
+        )
+    else:
+        h.client.daily = {_D19: "23"}
+        await h.sync.async_run()
+        assert _day_total(h, SID_ALL, _D19) == Decimal("23")
+
+    h.client.days[_D19] = _V3_WITHOUT_MIDNIGHT
+    for _ in range(2):
+        await h.sync.async_run()
+        for sid in (SID_ALL, _SID_HEAT):
+            assert _day_total(h, sid, _D19) == Decimal("23")
+            _assert_sums_continuous(h, sid)
+
+
+async def test_thermal_rows_are_not_added_to_a_stored_daily_total(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+
+    h.client.daily = None
+    h.client.thermal = {_D19: _thermal_day_payload(_D19, range(23), heat_elec=1.0, dhw_elec=0.0)}
+    await h.sync.async_run()
+
+    for sid in (SID_ALL, _SID_THERMAL_ALL):
+        assert _day_total(h, sid, _D19) == Decimal("23")
+        _assert_sums_continuous(h, sid)
+    assert h.sync.status.thermal_fallback_days == 0
+
+
+@pytest.mark.parametrize("source", ["hourly", "daily"])
+async def test_zero_v3_data_does_not_erase_the_thermal_rows(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """A v3 response with only zeros is not evidence that the day is supplied."""
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    if source == "hourly":
+        h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "0", hours=[12])
+    else:
+        h.client.daily = {_D19: "0"}
+
+    await h.sync.async_run()
+
+    # A supplied hour is always written, so the one hourly 0 replaces 1 kWh.
+    assert _day_total(h, SID_ALL, _D19) == Decimal("22" if source == "hourly" else "23")
+    _assert_sums_continuous(h, SID_ALL)
+
+
+async def test_zero_v3_hours_do_not_erase_the_daily_total(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+    h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "0", hours=range(1, 24))
+
+    await h.sync.async_run()
+
+    for sid in (SID_ALL, _SID_HEAT):
+        assert _day_total(h, sid, _D19) == Decimal("23")
+        _assert_sums_continuous(h, sid)
+
+
+async def test_partial_v3_keeps_a_real_midnight_hour_with_sparse_categories(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hot water has only 00:00 and heating has the other hours: 00:00 is a v3 hour."""
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    data = hourly_data(_D19, value=lambda d, x: "1")
+    for series in data["electricityInfoDTOS"]:
+        rows = series["electricityInfoListDTOS"]
+        if series["type"] == "dhw":
+            series["electricityInfoListDTOS"] = rows[:1]
+        elif series["type"] != "all":
+            series["electricityInfoListDTOS"] = rows[1:]
+    h = _harness(hass, start_date="2026-06-18", days={_D19: data})
+    await h.sync.async_run(initial=True)
+
+    h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "1", hours=range(6, 10))
+    await h.sync.async_run()
+
+    assert _day_total(h, SID_ALL, _D19) == Decimal("24")
+
+
+async def test_only_one_metric_recovers(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    data = hourly_data(_D19, value=lambda d, x: "2", hours=range(12, 24))
+    h.client.days[_D19] = {**data, "energyInfoListDTOS": []}
+    await h.sync.async_run()
+    assert _day_total(h, SID_ALL, _D19) == Decimal("24")
+    assert _day_total(h, _SID_THERMAL_ALL, _D19) == Decimal("23")
+
+    h.client.days[_D19] = data
+    await h.sync.async_run()
+    assert _day_total(h, _SID_THERMAL_ALL, _D19) == Decimal("24")
+
+
+async def test_changed_daily_total_updates_after_a_thermal_recovery(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = await _outage_with_thermal_rows(hass, monkeypatch)
+    for total in ("23", "25"):
+        h.client.daily = {_D19: total}
+        await h.sync.async_run()
+        assert _day_total(h, SID_ALL, _D19) == Decimal(total)
+        _assert_sums_continuous(h, SID_ALL)
+
+
+@pytest.mark.parametrize("zero_hours", [range(1, 24), [8]])
+async def test_zero_hours_do_not_hide_the_daily_total_from_later_v3_data(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, zero_hours: Iterable[int]
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+    h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "0", hours=zero_hours)
+    await h.sync.async_run()
+
+    h.client.days[_D19] = _V3_WITHOUT_MIDNIGHT
+    for _ in range(2):
+        await h.sync.async_run()
+        for sid in (SID_ALL, _SID_HEAT, _SID_THERMAL_ALL):
+            assert _day_total(h, sid, _D19) == Decimal("23")
+            _assert_sums_continuous(h, sid)
+
+
+async def test_zero_hour_does_not_let_thermal_rows_add_to_the_daily_total(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+    h.client.days[_D19] = hourly_data(_D19, value=lambda d, x: "0", hours=[12])
+    await h.sync.async_run()
+
+    h.client.days[_D19] = None
+    h.client.daily = None
+    h.client.thermal = {_D19: _thermal_day_payload(_D19, range(23), heat_elec=1.0, dhw_elec=0.0)}
+    await h.sync.async_run()
+
+    assert _day_total(h, SID_ALL, _D19) == Decimal("23")
+    _assert_sums_continuous(h, SID_ALL)
+
+
+async def test_total_recovers_after_the_categories(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", energy_sync.CANDIDATE_RULE_FIXED_UTC1)
+    h = _harness(hass, start_date="2026-06-18", days={_D19: None}, daily={_D19: "23"})
+    await h.sync.async_run(initial=True)
+    electricity = [e for e in _V3_WITHOUT_MIDNIGHT["electricityInfoDTOS"] if e["type"] != "all"]
+    h.client.days[_D19] = {**_V3_WITHOUT_MIDNIGHT, "electricityInfoDTOS": electricity}
+    await h.sync.async_run()
+    h.client.days[_D19] = _V3_WITHOUT_MIDNIGHT
+    await h.sync.async_run()
+
+    for sid in (SID_ALL, _SID_HEAT):
+        assert _day_total(h, sid, _D19) == Decimal("23")

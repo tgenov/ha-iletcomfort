@@ -360,3 +360,53 @@ async def test_cop_mean_statistics_round_trip_in_real_recorder(
     updated = dict(await _mean_rows())
     hour3 = datetime(2026, 6, 19, 3, tzinfo=WARSAW).timestamp()
     assert updated[hour3] == pytest.approx(4.85)
+
+
+async def test_recovered_v3_replaces_fallback_rows_in_the_recorder(
+    recorder_mock: Any, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fallback hours become 0 kWh and the sums of the later day move (#577)."""
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+    )
+
+    rule = energy_sync.CANDIDATE_RULE_FIXED_UTC1
+    monkeypatch.setattr(energy_sync, "LABEL_TIME_RULE", rule)
+    day = date(2026, 6, 19)
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    host = make_host(hass, entry)
+    thermal = {
+        "totalPowerReport": {
+            "powerReportList": [
+                {"periodOfTime": f"{day} {hour:02d}:04:15", "theHeatingPower": 1.0}
+                for hour in range(23)
+            ]
+        }
+    }
+    client = FakeEnergyClient(
+        lambda: host.client.access_token,
+        start_date="2026-06-18",
+        days={day: None},
+        thermal={day: thermal},
+    )
+    sync = EnergyHistorySync(
+        hass, entry, host, client=client,  # type: ignore[arg-type]
+        store=RecorderStatisticsStore(hass), sleep=RecordingSleep(), now=lambda: NOW,
+    )
+
+    async def day_total() -> float:
+        await async_wait_recording_done(hass)
+        rows = await _rows(hass, SID_ALL)
+        assert _continuous(rows)
+        return sum(
+            state for start, state, _ in rows if datetime.fromtimestamp(start, rule.tz).date() == day
+        )
+
+    await sync.async_run(initial=True)
+    assert await day_total() == pytest.approx(23)
+
+    client.days[day] = hourly_data(day, value=lambda d, h: "2", hours=range(12, 24))
+    for _ in range(2):
+        await sync.async_run()
+        assert await day_total() == pytest.approx(24)

@@ -236,6 +236,31 @@ recorder. The session rules are in AGENTS.md §3.
   rows (so a day synced hourly while it was "today" is never overwritten or
   double-counted when its hourly endpoint later turns `null`). `today` itself
   never uses the daily fallback. Diagnostics report `counts.daily_fallback_days`.
+- **Recovery after a fallback (#577).** When v3 supplies a day again, the
+  fallback rows of that day must not add to its total. The recorder does not
+  store the source of a row, so the sync infers it. A stored `all` hour without
+  a category row at the same hour comes from `/thermal/analysis/result`, which
+  supplies only `all`. If the first hour of a past day is the only row with
+  energy, it is a daily total. The sync writes 0 kWh to such an hour if v3 does not supply it.
+  - Why 0 kWh: the recorder has no call to delete one row, and the import
+    reader refuses a row without a `state`. Here 0 means "no part of the day
+    total", not a measured value.
+  - v3 is the authority also when its response is not complete. The day total
+    is then too low until v3 sends the other hours. The alternative mixes two
+    sources in one day and can count energy two times.
+  - If v3 sends only zeros, fallback hours that v3 does not supply stay. Some
+    units get zeros from v3, so zeros do not show that v3 supplies the day.
+  - The thermal-analysis rows are not added to a day that already has a daily
+    total. The sync finds this total by a category row at the same hour. If the
+    daily response had only `all`, the rows are added and the day is too high.
+  - Limits: without category data, thermal-analysis rows are not replaced. A
+    real v3 hour without any valid category value looks the same as a fallback
+    hour. A statistic with energy only in the first hour of a past day looks the
+    same as a daily total: that hour can be lost, and the thermal-analysis
+    fallback does not fill that day. COP rows have no 0 value and stay.
+  - An import of only day D can write the 23:00Z thermal-analysis hour into day
+    D+1 (UTC+1). An import of D+1 corrects it when v3 supplies the
+    totals and the categories of that day.
 - **Progress.** The last completed day is in `entry.data`
   (`energy_backfill_day`). Reasons: the repository already keeps a latched
   observation there (`CONF_KJRH120L_ZONE1_CAPABLE`), Home Assistant saves
