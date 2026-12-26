@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.71.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.71.0...v0.71.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **energy:** replace fallback rows when the v3 energy data recovers ([#578](https://github.com/tgenov/ha-iletcomfort/issues/578)) ([6ef367f](https://github.com/tgenov/ha-iletcomfort/commit/6ef367fcd0dace6d5f71d98c93c5c188bbb49859))
+
 ## [0.71.0](https://github.com/tgenov/ha-iletcomfort/compare/v0.70.0...v0.71.0) (2026-12-20)
 
 
