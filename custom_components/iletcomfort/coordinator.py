@@ -720,6 +720,19 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
             zone1_latched=self.kjrh120l_zone1_capable,
         )
 
+        # Fetch optional cloud live power BEFORE merging the poll snapshot so
+        # there is no ``await`` between ``on_poll_complete`` and returning
+        # ``state``: an MQTT 0x04 or 0x01 push arriving while ``getEnergyLatest``
+        # is in flight is then already recorded in ``health_machine`` and never
+        # overwritten by a pre-push snapshot (#129).
+        meta = self.appliance_meta
+        sn = meta.get("sn") if isinstance(meta, dict) else None
+        latest_power = await self._energy_latest.async_poll(
+            region=self._region,
+            sn=sn if isinstance(sn, str) else None,
+            allows_background_polling=self.health_machine.policy.allows_background_polling,
+        )
+
         self._observe_kjrh120l_zone1(status)
 
         transition = self.health_machine.on_poll_complete(
@@ -735,13 +748,6 @@ class ILetComfortCoordinator(DataUpdateCoordinator[HeatPumpState | None]):
         self._apply_transition(transition, publish=False)
         assert transition.state is not None
         state = transition.state
-        meta = self.appliance_meta
-        sn = meta.get("sn") if isinstance(meta, dict) else None
-        latest_power = await self._energy_latest.async_poll(
-            region=self._region,
-            sn=sn if isinstance(sn, str) else None,
-            allows_background_polling=self.health_machine.policy.allows_background_polling,
-        )
         if latest_power is not None:
             state = dataclasses.replace(
                 state,
