@@ -380,3 +380,173 @@ async def test_coordinator_shares_single_energy_client_across_consumers(
     energy_cls.assert_called_once()
     assert sync._client is energy_client
     assert via_getter is energy_client
+
+
+def _atw_energy_body(
+    *, total_kwh: int, thermal_kwh: int, outdoor_temp: int, flags: int = 0x01
+) -> bytes:
+    """Build a minimal valid 20-byte ATW 0x04 energy push body."""
+    body = bytearray(20)
+    body[0] = 0x04
+    body[1] = flags
+    body[2:6] = total_kwh.to_bytes(4, "big")
+    body[6:10] = thermal_kwh.to_bytes(4, "big")
+    body[10] = outdoor_temp & 0xFF
+    body[11] = 50  # tank_temp
+    body[12] = 30  # tw_in
+    body[13] = 50  # tw_out
+    body[14] = 48  # t1s
+    return bytes(body)
+
+
+def _atw_status_body(*, mode: int = 1, set_temp: int = 50, flags: int = 0x05) -> bytes:
+    """Build a minimal valid 25-byte ATW 0x01 status body."""
+    body = bytearray(25)
+    body[0] = 0x01
+    body[1] = flags
+    body[2] = 0x75
+    body[3] = 0x90
+    body[4] = mode
+    body[5] = mode
+    body[6] = set_temp
+    body[7] = 30
+    body[8] = 50
+    body[9] = 48
+    return bytes(body)
+
+
+def _make_atw_combined_coordinator(
+    hass: HomeAssistant,
+) -> tuple[ILetComfortCoordinator, MagicMock]:
+    """Create an ATW (171H120F) coordinator in HA-primary combined mode (#129)."""
+    from custom_components.iletcomfort.const import CONF_HA_PRIMARY_PUSH
+    from custom_components.iletcomfort.protocols.atw import decode_atw_status
+
+    data = {
+        CONF_EMAIL: "user@example.com",
+        CONF_PASSWORD: "secret",
+        CONF_APPLIANCE_CODE: "APPL1",
+        CONF_REGION: REGION_EU,
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=data,
+        options={CONF_HA_PRIMARY_PUSH: True},
+        version=2,
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.iletcomfort.coordinator.ILetComfortClient") as cls:
+        coord = ILetComfortCoordinator(hass, entry)
+    coord.appliance_meta = {
+        "applianceCode": "APPL1",
+        "sn8": "171H120F",
+        "sn": "0000C3171H120FTESTSERIAL01",
+    }
+    status_body = _atw_status_body(mode=1, set_temp=50, flags=0x05)
+    client = cls.return_value
+    client.access_token = "tok-1"
+    client.async_query_status = AsyncMock(
+        return_value=decode_atw_status(status_body)
+    )
+    # Schedule-template 0x02 frame (forces ATW 0x10/0x0A probe path).
+    client.async_query_sensors = AsyncMock(
+        return_value=ITSSensors(raw_body=bytes([0x02, 0x00] + [0x03, 0x28, 0, 0, 0, 0] * 6))
+    )
+    # Reject 0x10/0x0A/0x05/0x07 probes so counter_source latches to push.
+    from custom_components.iletcomfort.api import ApiError
+
+    client.async_query_optional_probe = AsyncMock(
+        side_effect=ApiError("System error", code=1214)
+    )
+    # Pretend push link is live so handle_energy / handle_status accept frames.
+    coord.push_supervisor._client = MagicMock()
+    coord.push_supervisor._link_token = None
+    return coord, client
+
+
+async def test_poll_preserves_push_energy_arriving_during_energy_latest(
+    hass: HomeAssistant,
+) -> None:
+    """Live MQTT 0x04 arriving while getEnergyLatest is in flight must not regress (#129)."""
+    coord, _client = _make_atw_combined_coordinator(hass)
+    energy_client = MagicMock()
+    energy_client.async_get_energy_latest = AsyncMock(return_value=SOLIUS_412_IDLE)
+
+    old_0x04 = _atw_energy_body(total_kwh=15958, thermal_kwh=36380, outdoor_temp=7)
+    new_0x04 = _atw_energy_body(total_kwh=15959, thermal_kwh=36383, outdoor_temp=6)
+
+    with (
+        patch(
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
+            return_value=energy_client,
+        ),
+        patch(
+            "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+        ),
+        patch.object(coord.push_supervisor, "on_poll_finished"),
+    ):
+        # First poll latches counter_source="push" and populates coord.data.
+        coord.data = await coord._poll()
+        # Deliver the earlier live 0x04 frame (TE=15958, TTE=36380, T4=7 C).
+        coord.push_supervisor.handle_energy(old_0x04, retain=False)
+        assert coord.data is not None
+        assert coord.data.total_energy_kwh == 15958
+        assert coord.data.total_thermal_energy_kwh == 36380
+        assert coord.data.sensors is not None
+        assert coord.data.sensors.t4_temp == 7.0
+
+        # Simulate a live 0x04 arriving mid-poll while getEnergyLatest is awaiting.
+        async def _slow_energy_latest(_sn: str) -> dict:
+            coord.push_supervisor.handle_energy(new_0x04, retain=False)
+            assert coord.data is not None
+            assert coord.data.total_energy_kwh == 15959
+            return SOLIUS_412_IDLE
+
+        energy_client.async_get_energy_latest = AsyncMock(side_effect=_slow_energy_latest)
+
+        poll_state = await coord._poll()
+
+    assert poll_state.total_energy_kwh == 15959
+    assert poll_state.total_thermal_energy_kwh == 36383
+    assert poll_state.sensors is not None
+    assert poll_state.sensors.t4_temp == 6.0
+    assert poll_state.instant_power_kw == 0.0
+    assert poll_state.instant_thermal_power_kw is None
+
+
+async def test_poll_preserves_push_status_arriving_during_energy_latest(
+    hass: HomeAssistant,
+) -> None:
+    """Live MQTT 0x01 arriving while getEnergyLatest is in flight must win over poll (#129)."""
+    from custom_components.iletcomfort.protocols.atw import decode_atw_status
+
+    coord, _client = _make_atw_combined_coordinator(hass)
+    energy_client = MagicMock()
+    energy_client.async_get_energy_latest = AsyncMock(return_value=SOLIUS_412_IDLE)
+
+    pushed_status = decode_atw_status(
+        _atw_status_body(mode=1, set_temp=55, flags=0x05)
+    )
+
+    with (
+        patch(
+            "custom_components.iletcomfort.coordinator.EnergyCloudClient",
+            return_value=energy_client,
+        ),
+        patch(
+            "custom_components.iletcomfort.coordinator.asyncio.sleep", new=AsyncMock()
+        ),
+        patch.object(coord.push_supervisor, "on_poll_finished"),
+    ):
+        coord.data = await coord._poll()
+
+        async def _slow_energy_latest(_sn: str) -> dict:
+            coord.push_supervisor.handle_status(pushed_status)
+            return SOLIUS_412_IDLE
+
+        energy_client.async_get_energy_latest = AsyncMock(side_effect=_slow_energy_latest)
+
+        poll_state = await coord._poll()
+
+    assert poll_state.status.t5s_def == 55.0
+    assert poll_state.status_source == "push"
