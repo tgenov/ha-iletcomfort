@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.71.2](https://github.com/tgenov/ha-iletcomfort/compare/v0.71.1...v0.71.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **coordinator:** run getEnergyLatest before on_poll_complete to prevent push regression ([#129](https://github.com/tgenov/ha-iletcomfort/issues/129)) ([#582](https://github.com/tgenov/ha-iletcomfort/issues/582)) ([aeba9c8](https://github.com/tgenov/ha-iletcomfort/commit/aeba9c8f8943149dbd4cca072ae550d243fb7d2f))
+
 ## [0.71.1](https://github.com/tgenov/ha-iletcomfort/compare/v0.71.0...v0.71.1) (2026-12-26)
 
 
